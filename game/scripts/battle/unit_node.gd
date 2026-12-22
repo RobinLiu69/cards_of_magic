@@ -11,6 +11,7 @@ const VFX := preload("res://scripts/battle/vfx.gd")
 var uid := -1
 var card_id := ""
 var owner_seat := -1
+var click_pos := Vector2.ZERO      # 最近一次點擊的畫面座標
 var kind := "summon"      # summon / hero / device
 var info := {}
 var team_color := Color.WHITE
@@ -257,6 +258,7 @@ func _build_body() -> void:
 
 func _on_input_event(_cam, event: InputEvent, _pos, _normal, _idx) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		click_pos = (event as InputEventMouseButton).position
 		clicked.emit(self)
 
 

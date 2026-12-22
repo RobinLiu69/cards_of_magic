@@ -63,7 +63,7 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	if n <= 2:
 		unit_scale = 1.2
 		camera.position = Vector3(0, 10.2, 11.6)
-		camera.look_at(Vector3(0, 0, 1.1), Vector3.UP)
+		camera.look_at(Vector3(0, 0, 0.45), Vector3.UP)
 	else:
 		camera.position = Vector3(0, 16.5, 14.6)
 		camera.look_at(Vector3(0, 0, 1.0), Vector3.UP)
@@ -886,7 +886,7 @@ func _ev_game_over(ev: Dictionary) -> void:
 	var buttons := []
 	if callbacks.has("rematch") and (callbacks["rematch"] as Callable).is_valid():
 		buttons.append(["再來一局", callbacks["rematch"]])
-	buttons.append(["返回", func(): ui_leave()])
+	buttons.append([str(callbacks.get("leave_text", "返回主選單")), func(): ui_leave()])
 	hud.show_game_over(title, sub, UiTheme.GOLD_BRIGHT if won else Color(0.85, 0.75, 0.75), buttons)
 
 
@@ -960,6 +960,7 @@ func _show_request(req: Dictionary) -> void:
 		_:
 			_answer(null)
 			return
+	hud.set_tucked(mode in ["unit", "player", "distribute"])
 	if kind == "unit" or kind == "player" or kind == "distribute":
 		Sfx.play("ui_hover", -2.0, 0.7)
 	_refresh_highlights()
@@ -974,6 +975,7 @@ func _answer(ans) -> void:
 	attack_src = -1
 	dist_picks.clear()
 	hud.clear_prompt()
+	hud.set_tucked(false)
 	hud.close_dialog()
 	hud.set_playable([])
 	hud.set_action_buttons({})
@@ -997,6 +999,13 @@ func _refresh_highlights() -> void:
 		units[uid].set_highlight("")
 	for uid in devices:
 		devices[uid].set_highlight("")
+	var marked := []
+	if not pending_req.is_empty() and mode in ["attack_select", "unit", "distribute", "player"]:
+		for p in players:
+			var h = units.get(hero_uid(int(p["seat"])))
+			if h != null and _clickable(h):
+				marked.append(int(p["seat"]))
+	hud.mark_frames(marked, _friendly_intent(str(pending_req.get("intent", ""))))
 	if pending_req.is_empty():
 		return
 	match mode:
@@ -1033,10 +1042,47 @@ func _refresh_highlights() -> void:
 					units[hu].set_highlight(col2)
 
 
+## 這個單位在目前的決策中點了有沒有作用
+func _clickable(node) -> bool:
+	var uid: int = node.uid
+	match mode:
+		"action", "attack_select":
+			var legal: Dictionary = pending_req["legal"]
+			return (mode == "attack_select" and uid in legal["attack"].get(attack_src, [])) or legal["attack"].has(uid) \
+				or uid in legal.get("device", []) or uid in legal.get("ability", [])
+		"unit", "distribute":
+			return uid in pending_req.get("targets", [])
+		"player":
+			return node.kind == "hero" and node.owner_seat in pending_req.get("seats", [])
+	return false
+
+
+## 前排單位擋住後排時，沿著滑鼠射線找第一個「點了有作用」的單位
+func _resolve_click(node):
+	if _clickable(node):
+		return node
+	var mouse: Vector2 = node.click_pos
+	var from := camera.project_ray_origin(mouse)
+	var q := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(mouse) * 80.0)
+	var skip: Array[RID] = []
+	var space := get_world_3d().direct_space_state
+	for i in 8:
+		q.exclude = skip
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			break
+		var other = (hit["collider"] as Node).get_parent()
+		if other != null and other.has_method("set_highlight") and _clickable(other):
+			return other
+		skip.append(hit["rid"])
+	return node
+
+
 func _on_unit_clicked(node) -> void:
 	if pending_req.is_empty():
 		hud.show_preview(node.card_id, node.info)
 		return
+	node = _resolve_click(node)
 	var uid: int = node.uid
 	match mode:
 		"action", "attack_select":
@@ -1141,17 +1187,25 @@ func ui_answer(ans) -> void:
 	_answer(ans)
 
 
+## 點玩家資訊框等於點該玩家的英雄
 func ui_frame_clicked(seat: int) -> void:
-	if mode == "player" and seat in pending_req.get("seats", []):
-		_answer(seat)
-	elif mode == "attack_select":
-		var hu := hero_uid(seat)
-		if hu in pending_req["legal"]["attack"].get(attack_src, []):
-			_answer({"type": "attack", "attacker": attack_src, "target": hu})
+	var h = units.get(hero_uid(seat))
+	if h != null and not pending_req.is_empty() and mode != "action" and _clickable(h):
+		_on_unit_clicked(h)
 	elif mode == "unit":
 		var hu2 := hero_uid(seat)
 		if hu2 in pending_req.get("targets", []):
 			_answer(hu2)
+
+
+func on_chat(who: String, text: String) -> void:
+	hud.add_log("%s：%s" % [who, text], Color(0.6, 0.9, 1.0))
+	hud.popup_chat(who, text)
+
+
+func ui_chat(text: String) -> void:
+	if callbacks.has("chat"):
+		callbacks["chat"].call(text)
 
 
 func ui_speed(v: float) -> void:

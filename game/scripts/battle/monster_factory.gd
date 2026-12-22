@@ -18,6 +18,8 @@ static func mat(color: Color, emission := 0.0, rough := 0.6, metal := 0.0, unsha
 	var key := "%s|%.2f|%.2f|%.2f|%s" % [color.to_html(), emission, rough, metal, unshaded]
 	if _mats.has(key):
 		return _mats[key]
+	if not unshaded and color.s < 0.25 and color.v > 0.78:
+		color = Color.from_hsv(color.h, color.s, color.v * 0.8, color.a)     # 白色在強光下會過曝，稍微壓暗
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = rough

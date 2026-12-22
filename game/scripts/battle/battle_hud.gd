@@ -17,6 +17,7 @@ var hand_root: Control
 var hand_views: Array = []  # CardView
 var hand_hover: Control = null
 var playable: Array = []
+var tucked := false
 var end_btn: Button
 var power_btn: Button
 var revive_btn: Button
@@ -99,7 +100,7 @@ func _build_top() -> void:
 	right.size = Vector2(330, 44)
 	right.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(right)
-	log_btn = UiTheme.button("紀錄", 17, 72, 40)
+	log_btn = UiTheme.button("紀錄／聊天" if view.callbacks.has("chat") else "紀錄", 17, 72, 40)
 	log_btn.pressed.connect(func(): log_panel.visible = not log_panel.visible)
 	right.add_child(log_btn)
 	piles_btn = UiTheme.button("牌堆", 17, 72, 40)
@@ -156,7 +157,7 @@ func _build_top() -> void:
 	var leave := UiTheme.button("離開對戰", 19, 240, 44)
 	leave.pressed.connect(func():
 		menu_panel.visible = false
-		confirm_dialog("確定要離開對戰嗎？（連線對戰中離開會由電腦接手）", func(): view.ui_leave()))
+		confirm_dialog(str(view.callbacks.get("leave_warning", "確定要離開對戰嗎？")), func(): view.ui_leave()))
 	mv.add_child(leave)
 
 
@@ -225,11 +226,37 @@ func _build_frames() -> void:
 		extra.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 		extra.custom_minimum_size = Vector2(216, 0)
 		v.add_child(extra)
+		_ignore_mouse(v)
+		var mark := Panel.new()
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark.visible = false
+		root.add_child(mark)
 		panel.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				view.ui_frame_clicked(seat))
 		frames[seat] = {"panel": panel, "style": style, "fill": fill, "shield": shield_fill, "hp": hp_text,
-			"stats": stats, "extra": extra, "color": color, "pname": pname}
+			"stats": stats, "extra": extra, "color": color, "pname": pname, "mark": mark}
+
+
+func _ignore_mouse(n: Control) -> void:
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c in n.get_children():
+		if c is Control:
+			_ignore_mouse(c)
+
+
+## 標出可以點選的玩家資訊框（紅色＝攻擊目標，綠色＝有利效果）
+func mark_frames(seats: Array, friendly: bool) -> void:
+	for seat in frames:
+		var m: Panel = frames[seat]["mark"]
+		m.visible = seat in seats
+		if m.visible:
+			var col := Color(0.4, 1.0, 0.5) if friendly else Color(1.0, 0.3, 0.25)
+			var st := UiTheme.box(Color(0, 0, 0, 0), col, 3, 13)
+			st.shadow_color = Color(col.r, col.g, col.b, 0.35)
+			st.shadow_size = 8
+			st.draw_center = false
+			m.add_theme_stylebox_override("panel", st)
 
 
 func position_frames(screen_pos: Dictionary) -> void:
@@ -237,6 +264,9 @@ func position_frames(screen_pos: Dictionary) -> void:
 	for seat in frames:
 		var f: Dictionary = frames[seat]
 		var panel: PanelContainer = f["panel"]
+		var mark: Panel = f["mark"]
+		mark.position = panel.position - Vector2(5, 5)
+		mark.size = panel.size + Vector2(10, 10)
 		if seat == local_seat:
 			panel.position = Vector2(16, ss.y - panel.size.y - 16)
 			continue
@@ -370,7 +400,21 @@ func _make_hand_card(c: Dictionary) -> Control:
 	cv.pressed.connect(func(v): view.ui_hand_clicked(v.uid))
 	cv.right_pressed.connect(func(v): show_preview(v.card_id, {}))
 	cv.hovered.connect(_on_hand_hover)
+	if tucked:
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return cv
+
+
+## 選目標時把手牌收低，並讓滑鼠穿過去，才點得到自己的英雄
+func set_tucked(on: bool) -> void:
+	if tucked == on:
+		return
+	tucked = on
+	if on:
+		hand_hover = null
+	for cv in hand_views:
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE if on else Control.MOUSE_FILTER_STOP
+	_layout_hand(true)
 
 
 func _layout_hand(animate: bool) -> void:
@@ -388,7 +432,9 @@ func _layout_hand(animate: bool) -> void:
 		var off := i - (n - 1) * 0.5
 		var target := Vector2(x0 + i * spacing, -h * 0.72 + absf(off) * absf(off) * 2.0)
 		var rot := deg_to_rad(off * 2.2)
-		if cv == hand_hover:
+		if tucked:
+			target.y = -h * 0.2
+		elif cv == hand_hover:
 			target.y = -h
 			rot = 0.0
 		cv.z_index = 50 if cv == hand_hover else i
@@ -403,6 +449,8 @@ func _layout_hand(animate: bool) -> void:
 
 
 func _on_hand_hover(cv, on: bool) -> void:
+	if tucked:
+		return
 	if on:
 		hand_hover = cv
 	elif hand_hover == cv:
@@ -466,18 +514,16 @@ func set_action_buttons(legal: Dictionary) -> void:
 
 func _build_prompt() -> void:
 	prompt_panel = UiTheme.panel(Color(0.08, 0.06, 0.14, 0.92), UiTheme.GOLD, 12)
-	prompt_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	prompt_panel.position = Vector2(-380, 58)
-	prompt_panel.custom_minimum_size = Vector2(760, 0)
+	prompt_panel.custom_minimum_size = Vector2(370, 0)
 	prompt_panel.visible = false
 	root.add_child(prompt_panel)
-	var h := UiTheme.hbox(12)
-	prompt_panel.add_child(h)
+	var pv := UiTheme.vbox(10)
+	prompt_panel.add_child(pv)
 	prompt_label = UiTheme.label("", 20, UiTheme.TEXT, 600)
-	prompt_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	prompt_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(prompt_label)
+	pv.add_child(prompt_label)
+	var h := UiTheme.hbox(12)
+	pv.add_child(h)
 	prompt_confirm = UiTheme.button("確定", 18, 96, 44)
 	prompt_confirm.pressed.connect(func(): view.ui_confirm())
 	h.add_child(prompt_confirm)
@@ -487,13 +533,14 @@ func _build_prompt() -> void:
 
 
 func show_prompt(text: String, cancellable := false, confirm_text := "") -> void:
-	prompt_label.text = text
+	prompt_label.text = UiTheme.wrap_cjk(text, UiTheme.font(600), 20, 318)
 	prompt_cancel.visible = cancellable
 	prompt_confirm.visible = confirm_text != ""
 	prompt_confirm.text = confirm_text
 	prompt_panel.visible = true
 	prompt_panel.reset_size()
-	prompt_panel.position.x = -prompt_panel.size.x * 0.5
+	# 放在右側「結束回合」下方，避免蓋住場上的目標
+	prompt_panel.position = Vector2(screen_size().x - prompt_panel.size.x - 18, screen_size().y * 0.55)
 
 
 func clear_prompt() -> void:
@@ -742,13 +789,31 @@ func _build_log() -> void:
 	log_text.scroll_following = true
 	log_text.bbcode_enabled = true
 	log_text.add_theme_font_size_override("normal_font_size", 15)
-	log_panel.add_child(log_text)
+	var lv := UiTheme.vbox(6)
+	log_panel.add_child(lv)
+	lv.add_child(log_text)
+	if view.callbacks.has("chat"):
+		var chat := LineEdit.new()
+		chat.placeholder_text = "聊天：輸入後按 Enter"
+		chat.max_length = 200
+		chat.add_theme_font_size_override("font_size", 16)
+		chat.keep_editing_on_text_submit = true
+		chat.text_submitted.connect(func(t):
+			view.ui_chat(t)
+			chat.clear())
+		lv.add_child(chat)
 
 
 func add_log(text: String, color := Color(0.92, 0.88, 0.8)) -> void:
 	log_text.append_text("[color=#%s]%s[/color]\n" % [color.to_html(false), text.replace("[", "［").replace("]", "］")])
 	if log_text.get_paragraph_count() > 300:
 		log_text.remove_paragraph(0)
+
+
+func popup_chat(who: String, text: String) -> void:
+	if log_panel.visible:
+		return
+	popup_at(Vector2(18, screen_size().y * 0.62), "%s：%s" % [who, text.left(40)], Color(0.7, 0.92, 1.0), 20)
 
 
 func show_preview(card_id: String, info: Dictionary) -> void:

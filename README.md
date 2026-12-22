@@ -1,16 +1,70 @@
-# cards_of_magic
+# 魔法卡牌對戰（Cards of Magic）
 
-卡牌遊戲的設計資料，目前收錄五個派系：元素法師、邪靈術士、聖光法師、奧術學者、污毒派系。
+用 Godot 4.8 製作的 3D 奇幻卡牌對戰遊戲。五個派系、10 位可出戰的英雄、91 張卡；召喚出來的怪物會真的站在競技場上打架，場地也會跟著元素、瘟疫和派系改變。
 
-完整卡表請看 [卡牌設計總表](docs/cards.md)。
+![四人對戰](docs/images/battle.jpg)
+
+- 2～4 人各自為戰：單人打電腦，或開房跟朋友連線（空位可以放電腦）
+- 組牌組、抽卡包、用粉塵合成、圖鑑與英雄故事
+- 卡牌內容見 [卡牌設計總表](docs/cards.md)，規則與每張卡的判定見 [規則](docs/rules.md)
+
+## 執行
+
+1. 下載 [Godot 4.8](https://godotengine.org/download)（一般版，不需要 .NET 版）。
+2. 開啟 Godot，按「匯入」，選擇 `game/project.godot`。第一次匯入素材要等一下。
+3. 按 F5 執行。
+
+也可以用指令執行：
+
+```bash
+godot --path game
+```
+
+給朋友玩時，可以在 Godot 的「專案 → 匯出」直接匯出 Windows、Linux 或 macOS 版（第一次要先依提示下載匯出範本）。設定已經寫在 `game/export_presets.cfg`，輸出到 `export/`，匯出前要先建立對應的子資料夾。
+
+## 連線對戰
+
+一個人當主機，其他人連進來。預設使用 **UDP 24680**。
+
+| 情況 | 做法 |
+| --- | --- |
+| 同一個 Wi-Fi 或區域網路 | 主機按「連線對戰 → 建立房間」，把畫面上的位址告訴朋友 |
+| 不同網路 | 主機在房間按「開放外網」，請路由器自動轉發連接埠；路由器不支援時，手動轉發 UDP 24680 |
+| 沒辦法轉發連接埠 | 大家一起用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的位址加入 |
+
+- 每個人的遊戲版本與 `cards.json` 必須相同，否則主機會拒絕加入。
+- 規則只在主機上執行，玩家只會收到自己看得到的資訊，收不到別人的手牌內容。
+- 玩家中途斷線由電腦接手。主機離開則對戰結束。
+- Windows 第一次開房時，防火牆會詢問，要按「允許」。
+
+## 操作
+
+| 操作 | 效果 |
+| --- | --- |
+| 點手牌 | 出牌；需要目標時再點目標 |
+| 點自己的召喚物，再點目標 | 攻擊 |
+| 點裝置 | 使用裝置 |
+| 右鍵、Esc | 取消選擇 |
+| 空白鍵 | 結束回合 |
+| 滑鼠停在卡牌或單位上 | 放大顯示卡牌 |
+| F11 | 全螢幕 |
 
 ## 檔案
 
 | 路徑 | 說明 |
 | --- | --- |
-| `game/data/cards.json` | 卡牌資料（派系、英雄、卡牌），遊戲與總表共用，修改卡牌請改這裡 |
-| `docs/cards.md` | 卡牌設計總表，由腳本產生 |
+| `game/data/cards.json` | 卡牌資料，遊戲與總表共用 |
+| `game/data/game_config.json` | 稀有度、張數例外、入門牌組、抽卡價格與機率 |
+| `game/scripts/core/` | 規則引擎、卡牌效果、電腦對手 |
+| `game/scripts/net/` | 房間與連線 |
+| `game/scripts/battle/` | 3D 戰場、怪物模型、法術特效、對戰介面 |
+| `game/scripts/ui/` | 選單、組牌、抽卡、圖鑑 |
+| `game/tests/` | 自動測試 |
+| `docs/rules.md` | 規則與判定 |
+| `docs/cards.md` | 卡牌總表，由腳本產生 |
 | `scripts/build_docs.py` | 檢查卡牌資料並重新產生總表 |
+| `scripts/build_audio.py` | 合成音效與配樂 |
+| `scripts/build_fonts.py` | 產生只含遊戲用字的中文字型 |
 
 ## 修改卡牌
 
@@ -22,7 +76,11 @@ python3 scripts/build_docs.py
 
 資料有誤（例如 id 重複、召喚物缺少數值）時，腳本會列出問題且不產生總表。
 
-## 資料格式
+- 數值（血量、攻擊力）改了就會生效。
+- 法術和特殊能力的效果寫在 `game/scripts/core/effects.gd`，只改卡面文字不會改變效果。
+- 用到新的中文字時，要用 `scripts/build_fonts.py` 重新產生字型，否則那個字會改用系統字型顯示。用法寫在腳本開頭。
+
+### 資料格式
 
 | 欄位 | 說明 |
 | --- | --- |
@@ -35,3 +93,27 @@ python3 scripts/build_docs.py
 | `text` | 卡牌效果 |
 | `stages` | 任務的各階段條件 `condition` 與獎勵 `reward` |
 | `ability`、`lore` | 英雄的能力與背景故事 |
+
+## 測試
+
+電腦對電腦模擬多場對戰，檢查規則引擎有沒有錯誤：
+
+```bash
+godot --headless --path game -s tests/sim_test.gd
+```
+
+在同一台電腦測試連線，先開主機：
+
+```bash
+godot --headless --path game tests/net_test.tscn -- --role=host --humans=1 --ai=1
+```
+
+再開另一個終端機加入：
+
+```bash
+godot --headless --path game tests/net_test.tscn -- --role=client --name=小明
+```
+
+## 素材授權
+
+字型取自 Noto Sans TC 與 Noto Serif TC（SIL Open Font License，見 `game/assets/fonts/OFL.txt`）。模型、特效、音效與配樂都由本專案的程式產生。

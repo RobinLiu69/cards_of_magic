@@ -18,6 +18,7 @@ const OPENING_HAND := 3
 const DRAW_PER_TURN := 2
 const TURN_CAP := 240
 const MAX_ACTIONS_PER_TURN := 150
+const PLAGUE_CAP := 999            # 避免僵局時層數無限翻倍
 
 const TAUNT := ["clay_spirit_king", "wraith", "light_aegis", "arcane_dog", "arcane_jackal", "arcane_bear", "filth_pig"]
 const CHARGE := ["underworld_king", "arcane_pig", "arcane_bison", "plague_rat"]
@@ -1283,6 +1284,7 @@ func add_shield(u: Card, n: int) -> void:
 
 
 func add_plague(p: Player, n: int, src_seat := -1) -> void:
+	n = mini(n, PLAGUE_CAP - p.plague)
 	if n <= 0 or not p.alive:
 		return
 	p.plague += n

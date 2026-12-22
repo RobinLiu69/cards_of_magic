@@ -71,7 +71,7 @@ func _find_spot():
 		var p := Vector3(cos(a) * r, 0, sin(a) * r)
 		if p.z > 8.6:                      # 太靠近鏡頭會擋住手牌
 			continue
-		if p.distance_to(hero) < 1.9:
+		if Vector2(p.x - hero.x, p.z - hero.z).length() < 2.1:
 			continue
 		var ok := true
 		for s in zone["slots"]:

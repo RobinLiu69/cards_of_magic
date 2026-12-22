@@ -45,7 +45,6 @@ static func play(view, ev: Dictionary) -> void:
 			Sfx.play("water")
 			var zone_seat: int = view.seat_of_unit(int(ev["targets"][0])) if not (ev.get("targets", []) as Array).is_empty() else seat
 			var zc: Vector3 = view.zone_center(zone_seat)
-			var from: Vector3 = zc.lerp(Vector3.ZERO, -0.35) if zc.length() > 0.1 else Vector3(0, 0, -5)
 			await vfx.wave(Vector3.ZERO.lerp(zc, 0.2), zc + (zc.normalized() * 2.5), ELEM_COLORS["water"], 6.0, 0.75)
 			for u in view.units_of_seat(zone_seat):
 				vfx.burst(view.unit_center_node(u), Color(0.6, 0.85, 1.0), 20, 3.0, 0.2, 0.6)

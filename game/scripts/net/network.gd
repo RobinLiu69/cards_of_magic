@@ -125,6 +125,11 @@ func _shutdown(reason: String) -> void:
 
 func _exit_tree() -> void:
 	leave()
+	if _upnp_thread != null:
+		var u = _upnp_thread.wait_to_finish()
+		_upnp_thread = null
+		if u != null:
+			u.delete_port_mapping(port, "UDP")
 
 
 # ---------------------------------------------------------------- 席位
@@ -227,8 +232,9 @@ func send_chat(text: String) -> void:
 
 func _relay_chat(who: String, text: String) -> void:
 	chat_received.emit(who, text)
+	var online := multiplayer.get_peers()
 	for s in seats:
-		if s["kind"] == "human":
+		if s["kind"] == "human" and int(s["peer"]) in online:
 			_h_chat.rpc_id(int(s["peer"]), who, text)
 
 
@@ -251,8 +257,9 @@ func start_blocker() -> String:
 func _broadcast_lobby() -> void:
 	if not is_host():
 		return
+	var online := multiplayer.get_peers()
 	for i in seats.size():
-		if seats[i]["kind"] == "human":
+		if seats[i]["kind"] == "human" and int(seats[i]["peer"]) in online:
 			_h_lobby.rpc_id(int(seats[i]["peer"]), _public_seats(), i)
 	lobby_changed.emit()
 
@@ -293,6 +300,7 @@ func start_match(seed_value := -1) -> String:
 	add_child(match_node)
 	match_node.events.connect(func(b): events.emit(b))
 	match_node.request.connect(func(r): request.emit(r))
+	match_node.ended.connect(func(_w): _on_match_ended())
 	in_match = true
 	match_node.start(list, seed_value)
 	var info: Dictionary = match_node.info()
@@ -313,6 +321,15 @@ static func ai_participant(ai_name: String, faction: String, level: int, rng: Ra
 		"deck": DeckRules.expand(DeckRules.starter(CardDB, faction))}
 
 
+## 對戰分出勝負：房間重新開放，玩家可以回來準備下一場
+func _on_match_ended() -> void:
+	in_match = false
+	for s in seats:
+		if s["kind"] == "human":
+			s["ready"] = false
+	_broadcast_lobby()
+
+
 func _stop_match() -> void:
 	in_match = false
 	if match_node != null:
@@ -325,11 +342,9 @@ func _stop_match() -> void:
 ## 主機：結束對戰，所有人回到房間
 func back_to_lobby() -> void:
 	if is_host():
+		if in_match:
+			_on_match_ended()
 		_stop_match()
-		for s in seats:
-			if s["kind"] == "human":
-				s["ready"] = false
-		_broadcast_lobby()
 	else:
 		in_match = false
 
@@ -376,7 +391,7 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	if match_node != null:
 		var seat: int = match_node.peer_dropped(id)
-		if seat >= 0:
+		if seat >= 0 and in_match:
 			_relay_chat("系統", "%s 斷線了，由電腦接手" % match_node.seats[seat]["name"])
 	var i := _seat_of_peer(id)
 	if i > 0:
@@ -476,7 +491,7 @@ func _h_lobby(public_seats: Array, you: int) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _h_rejected(reason: String) -> void:
-	_shutdown(reason)
+	_shutdown.call_deferred(reason)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -505,12 +520,15 @@ func _h_chat(who: String, text: String) -> void:
 ## 本機可供區網連線的 IPv4 位址
 func lan_addresses() -> Array:
 	var out := []
+	var others := []
 	for a in IP.get_local_addresses():
 		if a.count(".") != 3 or a.begins_with("127.") or a.begins_with("169.254."):
 			continue
 		if a.begins_with("192.168.") or a.begins_with("10.") or _is_172_private(a) or a.begins_with("100."):
 			out.append(a)
-	return out
+		else:
+			others.append(a)
+	return out if not out.is_empty() else others
 
 
 func _is_172_private(a: String) -> bool:
@@ -528,7 +546,7 @@ func open_upnp() -> void:
 	_upnp_thread.start(_upnp_work.bind(port))
 
 
-func _upnp_work(p: int) -> void:
+func _upnp_work(p: int):
 	var u := UPNP.new()
 	var status := ""
 	var ok := false
@@ -540,13 +558,15 @@ func _upnp_work(p: int) -> void:
 			status = "路由器拒絕自動開放，請手動轉發 UDP %d" % p
 	else:
 		status = "找不到支援 UPnP 的路由器，請手動轉發 UDP %d 或使用虛擬區網" % p
-	_upnp_done.call_deferred(u if ok else null, status)
+	_upnp_done.call_deferred(status)
+	return u if ok else null
 
 
-func _upnp_done(u, status: String) -> void:
-	if _upnp_thread != null:
-		_upnp_thread.wait_to_finish()
-		_upnp_thread = null
+func _upnp_done(status: String) -> void:
+	if _upnp_thread == null:
+		return
+	var u = _upnp_thread.wait_to_finish()
+	_upnp_thread = null
 	if mode != "host":
 		if u != null:
 			u.delete_port_mapping(port, "UDP")

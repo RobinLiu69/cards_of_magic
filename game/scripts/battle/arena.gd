@@ -399,7 +399,8 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var forward := -outward
 		var right := Vector3(-outward.z, 0, outward.x)
 		var row_r := 3.3 if n == 2 else (4.3 if n == 3 else 4.7)
-		var hero_r := 6.2 if n == 2 else (7.6 if n == 3 else 7.9)
+		var hero_r := (6.0 if k == 0 else 6.8) if n == 2 else (7.6 if n == 3 else 7.9)
+		var dais := 0.35 if k == 0 else (0.95 if n == 2 else 0.65)     # 高台：讓英雄不被前排召喚物擋住
 		var gap := 1.75 if n == 2 else (1.6 if n == 3 else 1.5)
 		var stagger := 0.0 if k == 0 or n == 2 or absf(outward.x) < 0.3 else 0.62   # 側邊玩家交錯排列，避免前後遮擋
 		var slots := []
@@ -414,7 +415,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 			devs.append(outward * (hero_r - 0.3 - lvl * 0.95) + right * side * dx)
 		var z := {
 			"seat": seat, "angle": ang, "outward": outward, "forward": forward, "right": right,
-			"hero_pos": outward * hero_r, "slots": slots, "device_slots": devs,
+			"hero_pos": outward * hero_r + Vector3(0, dais, 0), "slots": slots, "device_slots": devs,
 			"color": SEAT_COLORS[seat % SEAT_COLORS.size()],
 			"target": {}, "current": {}, "emitters": {},
 		}
@@ -422,12 +423,25 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 			z["target"][key] = 0.0
 			z["current"][key] = 0.0
 		_build_zone_emitters(z)
+		_build_dais(outward * hero_r, dais, z["color"])
 		var tp := TerrainProps.new()
 		add_child(tp)
 		tp.setup(z, n)
 		z["props"] = tp
 		zones.append(z)
 	_push_floor_uniforms()
+
+
+func _build_dais(pos: Vector3, h: float, color: Color) -> void:
+	var stone := MF.mat(Color(0.34, 0.31, 0.38), 0.0, 0.9)
+	var dark := MF.mat(Color(0.23, 0.21, 0.27), 0.0, 0.95)
+	var n := Node3D.new()
+	n.position = pos
+	add_child(n)
+	if h > 0.5:
+		MF.part(n, MF.cyl(1.5, 1.62, h * 0.5, 8), dark, Vector3(0, h * 0.25, 0), Vector3(0, 22.5, 0))
+	MF.part(n, MF.cyl(1.22, 1.32, h, 8), stone, Vector3(0, h * 0.5, 0), Vector3(0, 22.5, 0))
+	MF.part(n, MF.cyl(1.24, 1.24, 0.05, 8), MF.mat(color.darkened(0.25), 0.5), Vector3(0, h - 0.06, 0), Vector3(0, 22.5, 0))
 
 
 func zone_of(seat: int) -> Dictionary:
@@ -452,6 +466,7 @@ func slot_position(seat: int, index: int, count: int) -> Vector3:
 
 func _build_zone_emitters(z: Dictionary) -> void:
 	var center: Vector3 = (z["hero_pos"] as Vector3).lerp(z["slots"][2], 0.45)
+	center.y = 0.0
 	var spec := {
 		"fire": [Color(1.0, 0.45, 0.12, 0.9), Vector3(0, 1.5, 0), 0.14, Vector3(0, 0.5, 0), 3.5],
 		"water": [Color(0.55, 0.8, 1.0, 0.35), Vector3(0, 0.25, 0), 0.6, Vector3.ZERO, 3.5],

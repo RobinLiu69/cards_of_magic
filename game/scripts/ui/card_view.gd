@@ -325,6 +325,11 @@ func set_count(n: int) -> void:
 		_count_lbl.add_theme_color_override("font_color", Color.WHITE if n > 0 else Color(1, 0.4, 0.4))
 
 
+func set_count_text(text: String) -> void:
+	if _count_lbl != null:
+		_count_lbl.text = text
+
+
 func set_highlight(on: bool) -> void:
 	highlight = on
 	if _glow != null:

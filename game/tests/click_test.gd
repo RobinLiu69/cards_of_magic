@@ -1,0 +1,217 @@
+extends Node
+## 真人操作測試：用滑鼠事件從主選單開始，一路點到對戰結束、再來一場、返回。
+## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1 --speed=3 --max=300 --shots=資料夾
+
+const Main := preload("res://scenes/main.tscn")
+
+var opts := {}
+var main
+var elapsed := 0.0
+var clicks := 0
+var missed := {}
+var kinds := {}
+var handled := -1
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--") and a.contains("="):
+			opts[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
+	Profile.data = Profile.default_data()
+	Profile.data["selected_deck"] = int(opts.get("deck", "0"))
+	Profile.data["settings"]["anim_speed"] = float(opts.get("speed", "3"))
+	main = Main.instantiate()
+	add_child(main)
+	await _wait(1.0)
+	await _press("單人對戰")
+	await _wait(0.5)
+	await _press("%d 位" % int(opts.get("opponents", "1")))
+	await _press("開始對戰")
+	await _wait(1.0)
+	if main.view == null:
+		print("FAIL 沒有進入對戰")
+		get_tree().quit(1)
+		return
+	await _play()
+	await _wait(2.0)
+	print("CLICKS %d kinds=%s missed=%s gold=%d stats=%s" % [clicks, str(kinds), str(missed), int(Profile.data["gold"]), str(Profile.data["stats"])])
+	await _wait(2.0)
+	await _shot("end")
+	if main.view.finished:
+		await _press("返回主選單")
+		await _wait(0.8)
+		print("SCREEN after leave: ", main.screen_name)
+	print("CLICK TEST DONE")
+	get_tree().quit(0)
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+
+
+func _play() -> void:
+	var shot_i := 0
+	while main.view != null and not main.view.finished and elapsed < float(opts.get("max", "300")):
+		var v = main.view
+		if v.pending_req.is_empty() or int(v.pending_req["id"]) == handled:
+			await get_tree().process_frame
+			continue
+		var req: Dictionary = v.pending_req
+		var id := int(req["id"])
+		var kind := str(req["kind"])
+		var ans = v._auto_answer(req)
+		var tag := kind if kind != "action" else "action:" + str(ans["type"])
+		kinds[tag] = int(kinds.get(tag, 0)) + 1
+		await _wait(0.25)
+		if int(kinds[tag]) == 1 or (kind != "action" and int(kinds[tag]) <= 2):
+			await _shot("%02d_%s" % [shot_i, tag.replace(":", "_")])
+			shot_i += 1
+		var ok := false
+		for attempt in 3:
+			if v.pending_req.is_empty() or int(v.pending_req["id"]) != id:
+				ok = true
+				break
+			await _do(v, req, ans)
+			await _wait(0.12)
+			ok = v.finished or v.pending_req.is_empty() or int(v.pending_req["id"]) != id
+			if ok:
+				break
+			v.ui_cancel() if v.mode == "attack_select" else null
+		if not ok:
+			missed[tag] = int(missed.get(tag, 0)) + 1
+			await _shot("miss_%d_%s" % [id, tag.replace(":", "_")])
+			print("MISS ", tag, " ans=", ans)
+			for key in (["attacker", "target"] if tag == "action:attack" else []):
+				await _explain(v, int(ans[key]))
+			if kind == "unit":
+				await _explain(v, int(ans))
+			v._answer(ans)
+		handled = id
+
+
+func _do(v, req: Dictionary, ans) -> void:
+	match str(req["kind"]):
+		"action":
+			match str(ans["type"]):
+				"play":
+					for cv in v.hud.hand_views:
+						if cv.uid == int(ans["uid"]):
+							var r: Rect2 = cv.get_global_rect()
+							await _click(Vector2(r.position.x + 14, minf(r.position.y + 40, get_viewport().get_visible_rect().size.y - 12)))
+				"attack":
+					await _click_unit(v, int(ans["attacker"]))
+					await _wait(0.1)
+					await _click_unit(v, int(ans["target"]))
+				"device":
+					await _click_unit(v, int(ans["uid"]))
+				"end_turn":
+					await _press("結束回合")
+		"unit":
+			await _click_unit(v, int(ans))
+		"player":
+			await _click_unit(v, v.hero_uid(int(ans)))
+		"distribute":
+			for u in ans:
+				await _click_unit(v, int(u))
+		"option":
+			await _press(str(req["options"][int(ans)]))
+		"number":
+			await _press("確定")
+		"yesno":
+			await _press("是" if ans else "否")
+		"rps":
+			await _press(str(v.hud.RPS_LABELS[int(ans)]))
+		"cards":
+			for u in ans:
+				var cv = _find_card(v.hud.root, int(u))
+				if cv != null:
+					await _click(cv.get_global_rect().get_center())
+			await _press("確定")
+
+
+## 說明某個單位為什麼點不到：畫面位置、射線打到誰、哪個介面擋住
+func _explain(v, uid: int) -> void:
+	var n = v.units.get(uid, v.devices.get(uid))
+	if n == null:
+		print("   uid %d 不在場上" % uid)
+		return
+	var pos: Vector2 = v.camera.unproject_position(n.center_position())
+	var from: Vector3 = v.camera.project_ray_origin(pos)
+	var q := PhysicsRayQueryParameters3D.create(from, from + v.camera.project_ray_normal(pos) * 80.0)
+	var hit: Dictionary = v.get_world_3d().direct_space_state.intersect_ray(q)
+	var who := "無"
+	if not hit.is_empty():
+		var o = (hit["collider"] as Node).get_parent()
+		who = str(o.get("card_id"))
+	await _click(pos)
+	print("   %s 位置=%s 射線=%s 介面=%s mode=%s" % [n.card_id, str(pos), who, str(get_viewport().gui_get_hovered_control()), v.mode])
+
+
+func _find_card(n: Node, uid: int):
+	for c in n.get_children():
+		if c.get("card_id") != null and c.get("uid") == uid and c is Control and not (c in main.view.hud.hand_views):
+			return c
+		var r = _find_card(c, uid)
+		if r != null:
+			return r
+	return null
+
+
+func _click_unit(v, uid: int) -> void:
+	var n = v.units.get(uid, v.devices.get(uid))
+	if n == null:
+		return
+	await _click(v.camera.unproject_position(n.center_position()))
+
+
+## 點擊畫面上文字相符、可以按的按鈕
+func _press(text: String) -> bool:
+	var b := _find_button(get_tree().root, text)
+	if b == null:
+		print("NO BUTTON ", text)
+		return false
+	await _click(b.get_global_rect().get_center())
+	return true
+
+
+func _find_button(n: Node, text: String) -> Button:
+	var found: Button = null
+	for c in n.get_children():
+		if c is Button and (c as Button).text.begins_with(text) and (c as Button).is_visible_in_tree() and not (c as Button).disabled:
+			found = c
+		var r := _find_button(c, text)
+		if r != null:
+			found = r
+	return found
+
+
+func _click(pos: Vector2) -> void:
+	clicks += 1
+	var m := InputEventMouseMotion.new()
+	m.position = pos
+	m.global_position = pos
+	Input.parse_input_event(m)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = pos
+		e.global_position = pos
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+	await get_tree().process_frame
+
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func _shot(id: String) -> void:
+	if not opts.has("shots") or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [opts["shots"], id])

@@ -1,0 +1,144 @@
+extends Node
+## 連線測試：同一台機器開多個程式，走完整個主程式流程（房間 → 對戰 → 結算 → 返回房間）。
+##
+## 主機：godot --headless --path game tests/net_test.tscn -- --role=host --port=24999 --humans=2 --ai=1
+## 客戶：godot --headless --path game tests/net_test.tscn -- --role=client --port=24999 --name=小明
+## --fuzz=1  客戶端改送亂七八糟的資料，確認主機不會壞掉
+## --quit_at=5  客戶端在第幾個詢問後直接斷線
+## --rounds=2  打幾場
+
+const Main := preload("res://scenes/main.tscn")
+const DeckRules := preload("res://scripts/core/deck_rules.gd")
+
+var opts := {}
+var main
+var role := ""
+var started := 0
+var finished_rounds := 0
+var requests := 0
+var rng := RandomNumberGenerator.new()
+var elapsed := 0.0
+var max_time := 120.0
+var waiting_return := false
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--") and a.contains("="):
+			opts[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
+	role = str(opts.get("role", "host"))
+	max_time = float(opts.get("max", "120"))
+	rng.seed = int(opts.get("seed", "1"))
+	main = Main.instantiate()
+	add_child(main)
+	main.show_screen("online")
+	Net.match_started.connect(_on_started)
+	Net.request.connect(_on_request)
+	Net.closed.connect(func(r):
+		print("%s CLOSED %s" % [role, r])
+		if role == "client":
+			_done(3 if opts.get("expect_closed", "0") != "1" else 0))
+	Net.chat_received.connect(func(w, t): print("%s CHAT %s: %s" % [role, w, t]))
+	var port := int(opts.get("port", "24999"))
+	var faction: String = CardDB.faction_ids[int(opts.get("faction", "0")) % 5]
+	var deck: Dictionary = DeckRules.starter(CardDB, faction)
+	Profile.data["selected_deck"] = int(opts.get("faction", "0")) % 5
+	if role == "host":
+		var err: String = Net.host(port, "主機", deck)
+		print("host HOST '%s'" % err)
+		for i in range(1, 4):
+			var humans := int(opts.get("humans", "1"))
+			var ais := int(opts.get("ai", "0"))
+			Net.set_seat_kind(i, "open" if i <= humans else ("ai" if i <= humans + ais else "closed"))
+		main.screen._build_lobby()
+	else:
+		await get_tree().create_timer(float(opts.get("delay", "1.0"))).timeout
+		Net.joined.connect(func():
+			print("%s JOINED seat=%d" % [role, Net.my_seat])
+			if opts.get("fuzz", "0") == "1":
+				_fuzz_lobby(deck)
+			Net.send_chat("你好，我是%s" % opts.get("name", "客戶")))
+		if opts.get("badhello", "0") == "1":
+			CardDB.cards["fire_spirit"]["attack"] = 99
+		var err2: String = Net.join("127.0.0.1", port, str(opts.get("name", "客戶")), deck)
+		print("client JOIN '%s'" % err2)
+
+
+func _fuzz_lobby(deck: Dictionary) -> void:
+	for bad in [null, 5, "x", [1, 2], {"hero": 3, "cards": [1]}, {"hero": "patty", "cards": {"fire_spirit": "a", "nope": 3, 5: 1e18}}, {"cards": {"rabbit": -4}}]:
+		Net._c_deck.rpc_id(1, bad)
+		Net._c_ready.rpc_id(1, bad)
+		Net._c_chat.rpc_id(1, bad)
+		Net._c_answer.rpc_id(1, bad, bad)
+		Net._c_hello.rpc_id(1, bad, bad, bad, bad)
+	Net._c_concede.rpc_id(1)
+	Net.set_deck(deck)
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	if elapsed > max_time:
+		var v = main.view
+		print("%s TIMEOUT started=%d queue=%s lobby=%s" % [role, started, str(v.queue.size()) if v != null else "-", str(Net.start_blocker()) if role == "host" else "-"])
+		_done(2)
+		return
+	if role == "client" and Net.my_seat >= 0 and main.view == null and Net.my_seat < Net.seats.size():
+		var me: Dictionary = Net.seats[Net.my_seat]
+		if not me.get("ready", false) and str(me.get("error", "")) == "" and Engine.get_process_frames() % 20 == 0:
+			Net.set_ready(true)
+	if role == "host" and main.view == null and started < int(opts.get("rounds", "1")):
+		var open := 0
+		for s in Net.seats:
+			if s["kind"] == "open":
+				open += 1
+		if (open == 0 or started > 0) and Net.start_blocker() == "":
+			print("host START '%s'" % Net.start_match(int(opts.get("seed", "1")) + started))
+	if main.view != null and main.view.finished and not waiting_return:
+		waiting_return = true
+		finished_rounds += 1
+		print("%s FINISHED round=%d requests=%d" % [role, finished_rounds, requests])
+		await get_tree().create_timer(1.0).timeout
+		if finished_rounds >= int(opts.get("rounds", "1")):
+			await get_tree().create_timer(3.0 if role == "host" else 0.5).timeout
+			_done(0)
+			return
+		main._leave_online()
+		waiting_return = false
+
+
+func _on_started(info: Dictionary) -> void:
+	started += 1
+	main.view.autoplay = opts.get("fuzz", "0") != "1"
+	main.view.base_speed = 30.0
+	main.view.vfx.speed = 30.0
+	print("%s MATCH you=%d players=%s" % [role, int(info["you"]), str(info["players"].map(func(p): return p["name"] + "/" + p["hero"]))])
+
+
+func _on_request(req: Dictionary) -> void:
+	requests += 1
+	if role == "host" and opts.has("leave_at") and requests >= int(opts["leave_at"]):
+		print("host LEAVES mid-match")
+		main._leave_online()
+		_done(0)
+		return
+	if role == "client" and opts.has("quit_at") and requests >= int(opts["quit_at"]):
+		print("client QUIT mid-match")
+		get_tree().quit(0)
+		return
+	if opts.get("fuzz", "0") != "1":
+		return
+	var junk := [null, "abc", [], {}, -99, 1e30, NAN, [[1]], {"type": 5}, {"type": "play", "uid": "x"}, {"type": "attack", "attacker": [], "target": {}},
+		{"type": "play"}, [null, null], true, Vector3.ONE, {"type": "device", "uid": -1}, {"type": "revive", "uid": 1.5}]
+	Net._c_answer.rpc_id(1, "bad", 1)
+	Net._c_answer.rpc_id(1, int(req["id"]) + 7, 1)
+	var pick = junk[rng.randi_range(0, junk.size() - 1)]
+	var legal = req.get("legal", {})
+	if req["kind"] == "action" and not (legal.get("play", []) as Array).is_empty() and rng.randf() < 0.6:
+		pick = {"type": "play", "uid": legal["play"][0]}
+	Net._c_answer.rpc_id(1, int(req["id"]), pick)
+
+
+func _done(code: int) -> void:
+	print("%s DONE code=%d elapsed=%.1f" % [role, code, elapsed])
+	Net.leave()
+	get_tree().quit(code)
