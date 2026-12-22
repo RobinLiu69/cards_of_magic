@@ -1,0 +1,131 @@
+extends SceneTree
+## 無頭模擬測試：所有座位都是 AI，跑很多局檢查不會當掉、狀態合法。
+## 用法：godot --headless --path game -s tests/sim_test.gd -- [局數] [起始種子]
+
+const CardDBScript := preload("res://scripts/core/card_db.gd")
+const EngineScript := preload("res://scripts/core/engine.gd")
+const AIScript := preload("res://scripts/core/ai.gd")
+const DeckRules := preload("res://scripts/core/deck_rules.gd")
+
+var db
+var problems := []
+var current_game := 0
+
+
+func _init() -> void:
+	db = CardDBScript.new()
+	var args := OS.get_cmdline_user_args()
+	var games := int(args[0]) if args.size() > 0 else 200
+	var seed0 := int(args[1]) if args.size() > 1 else 1
+	var wins := {}
+	var turns_total := 0
+	var capped := 0
+	var started := Time.get_ticks_msec()
+	var played_ids := {}
+	for g in games:
+		current_game = g
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed0 + g * 7919
+		var n := rng.randi_range(2, 4)
+		var cfg := {"seed": seed0 + g, "players": []}
+		for i in n:
+			var faction: String = db.faction_ids[rng.randi_range(0, db.faction_ids.size() - 1)]
+			var deck: Dictionary
+			if rng.randf() < 0.5:
+				deck = DeckRules.starter(db, faction)
+				var hs: Array = db.heroes_of(faction)
+				deck["hero"] = hs[rng.randi_range(0, hs.size() - 1)]
+			else:
+				deck = DeckRules.random_deck(db, faction, rng)
+			var errs := DeckRules.validate(db, deck)
+			if not errs.is_empty():
+				problems.append("game %d: invalid deck %s" % [g, str(errs)])
+			cfg["players"].append({"name": "AI%d" % i, "hero": deck["hero"], "deck": DeckRules.expand(deck)})
+		var E = EngineScript.new()
+		E.setup(db, cfg)
+		for i in n:
+			E.set_controller(i, AIScript.new(seed0 * 31 + g * 13 + i, 1 if (g + i) % 3 else 0))
+		E.flushed.connect(func(batch): _check(E, batch, played_ids))
+		E.run()
+		if not E.game_over:
+			problems.append("game %d: engine suspended (coroutine waiting)" % g)
+			continue
+		var w: int = E.winner
+		var key: String = "draw" if w < 0 else E.players[w].hero_id
+		wins[key] = wins.get(key, 0) + 1
+		turns_total += E.turn_number
+		if E.turn_number >= E.TURN_CAP:
+			capped += 1
+			var desc := []
+			for pl in E.players:
+				desc.append("%s hp%d sh%d pl%d b%d h%d d%d %s" % [pl.hero_id, pl.hero.hp, pl.hero.shield, pl.plague, pl.board.size(), pl.hand.size(), pl.deck.size() + pl.discard.size(), "alive" if pl.alive else "dead"])
+			print("capped game %d: %s" % [g, ", ".join(desc)])
+	var ms := Time.get_ticks_msec() - started
+	print("games=%d avg_turns=%.1f capped=%d time=%dms" % [games, float(turns_total) / maxi(games, 1), capped, ms])
+	var keys := wins.keys()
+	keys.sort()
+	for k in keys:
+		print("  win %s: %d" % [k, wins[k]])
+	var never := []
+	for cid in db.card_ids:
+		if not played_ids.has(cid):
+			never.append(cid)
+	print("cards never used: ", never)
+	if problems.is_empty():
+		print("SIM OK")
+		quit(0)
+	else:
+		for p in problems.slice(0, 30):
+			print("PROBLEM: ", p)
+		print("SIM FAILED (%d problems)" % problems.size())
+		quit(1)
+
+
+func _check(E, batch: Array, played_ids: Dictionary) -> void:
+	for ev in batch:
+		match ev["t"]:
+			"play":
+				played_ids[ev["card"]["id"]] = true
+			"device":
+				played_ids[ev["id"]] = true
+			"summon":
+				played_ids[ev["unit"]["id"]] = true
+			"quest":
+				played_ids[ev["quest"]["id"]] = true
+			"sync":
+				_invariants(E)
+	# 過濾快照必須可以建立，且不洩漏他人手牌
+	var fb: Array = E.filter_batch(batch, 0)
+	for ev in fb:
+		if ev["t"] == "sync":
+			for pd in ev["state"]["players"]:
+				if pd["seat"] != 0 and pd.has("hand"):
+					problems.append("game %d: hand leaked" % current_game)
+		if ev["t"] == "draw" and ev["seat"] != 0 and ev.has("cards"):
+			problems.append("game %d: draw leaked" % current_game)
+
+
+func _invariants(E) -> void:
+	var seen := {}
+	for p in E.players:
+		var zones := {"hand": p.hand, "deck": p.deck, "discard": p.discard, "sacrificed": p.sacrificed,
+			"board": p.board, "device": p.devices, "quest": p.quests}
+		if p.board.size() > E.MAX_BOARD:
+			problems.append("game %d: board overflow" % current_game)
+		if p.plague < 0:
+			problems.append("game %d: negative plague" % current_game)
+		if p.hero.shield > p.hero.max_hp:
+			problems.append("game %d: shield over max" % current_game)
+		for z in zones:
+			for c in zones[z]:
+				if seen.has(c.uid):
+					problems.append("game %d: card %s in two zones" % [current_game, c.id])
+				seen[c.uid] = true
+				if c.zone != z:
+					problems.append("game %d: zone mismatch %s %s!=%s" % [current_game, c.id, c.zone, z])
+				if c.owner != p.seat:
+					problems.append("game %d: owner mismatch %s" % [current_game, c.id])
+		if p.alive:
+			for u in p.board:
+				if E.eff_hp(u) <= 0 and not E.game_over:
+					pass

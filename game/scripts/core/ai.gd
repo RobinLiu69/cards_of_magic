@@ -1,0 +1,704 @@
+extends RefCounted
+## 啟發式 AI 控制器。decide() 為同步函式（不 await），因此全 AI 對局可以瞬間跑完。
+## 只讀取公開資訊與自己的手牌。
+
+var rng := RandomNumberGenerator.new()
+var level := 1          # 0 = 簡單（會亂來）、1 = 普通
+var _tried := {}
+var _tried_turn := -1
+
+
+func _init(seed_value := 0, lvl := 1) -> void:
+	rng.seed = seed_value if seed_value != 0 else randi()
+	level = lvl
+
+
+func decide(E, req: Dictionary):
+	var seat: int = req["seat"]
+	match str(req.get("kind", "")):
+		"action":
+			return choose_action(E, seat, req)
+		"unit":
+			return choose_unit(E, seat, req)
+		"player":
+			return choose_player(E, seat, req)
+		"option":
+			return choose_option(E, seat, req)
+		"number":
+			return choose_number(E, seat, req)
+		"cards":
+			return choose_cards(E, seat, req)
+		"distribute":
+			return choose_distribute(E, seat, req)
+		"yesno":
+			return choose_yesno(E, seat, req)
+		"rps":
+			return rng.randi_range(0, 2)
+	return null
+
+
+# ---------------------------------------------------------------- 評估工具
+
+func summon_value(E, u) -> float:
+	if u.is_hero:
+		return 0.0
+	var v: float = E.eff_atk(u) * 1.5 + maxi(E.eff_hp(u), 0) * 0.5 + u.shield * 0.3
+	if E.has_taunt(u):
+		v += 2.0
+	match u.id:
+		"water_spirit", "wood_spirit", "gate_of_light", "arcane_stag", "fire_spirit", "earth_spirit":
+			v += 3.0
+		"clay_spirit_king", "imp", "underworld_king", "stray_cat", "angel_statue":
+			v += 2.0
+	return v
+
+
+func is_enemy(u, seat: int) -> bool:
+	return u.owner != seat
+
+
+func immune_to(E, u, kind: String, area := false) -> bool:
+	var owner = E.players[u.owner]
+	if E.has_temp(u, "invincible"):
+		return true
+	if area and owner.barrier:
+		return true
+	if u.is_hero and E.quest_stage(owner, "evangelism") >= 2 and not owner.board.is_empty():
+		return true
+	if u.id == "filth_pig" and not u.is_hero and kind == "spell" and owner.plague > 0:
+		return true
+	return false
+
+
+## 對單一目標造成 amount 傷害的價值（越高越好；打自己為負）
+func damage_score(E, seat: int, u, amount: int, kind := "spell") -> float:
+	if amount <= 0:
+		return -1.0
+	if immune_to(E, u, kind):
+		return -50.0
+	var total: int = E.eff_hp(u) + u.shield
+	if not is_enemy(u, seat):
+		if u.is_hero:
+			return -60.0 - amount * 3
+		return -20.0 - summon_value(E, u) * 2
+	if u.is_hero:
+		var s: float = 12.0 + mini(amount, total) * 1.5 + (20 - E.eff_hp(u)) * 0.4
+		if total <= amount and not E.has_temp(u, "undying"):
+			s += 80.0
+		return s
+	if total <= amount and not E.has_temp(u, "undying"):
+		return 25.0 + summon_value(E, u) * 2.0
+	return 6.0 + mini(amount, total) * 0.8 + summon_value(E, u) * 0.2
+
+
+func best_damage(E, seat: int, amount: int, kind := "spell") -> float:
+	var best := -1.0
+	for u in E.all_units():
+		best = maxf(best, damage_score(E, seat, u, amount, kind))
+	return best
+
+
+func heal_need(E, seat: int, amount: int, exclude_hero := false) -> float:
+	var best := 0.0
+	for u in E.units_of(E.players[seat]):
+		if exclude_hero and u.is_hero:
+			continue
+		if not E.can_heal_unit(u):
+			continue
+		var miss: int = u.max_hp - u.hp
+		var gain := float(mini(miss, amount))
+		if u.is_hero:
+			gain *= 1.5
+		best = maxf(best, gain)
+	return best
+
+
+func card_value(E, seat: int, c) -> float:
+	var d: Dictionary = E.cdef(c.id)
+	match d.get("type", ""):
+		"summon":
+			return float(d.get("health", 0)) * 0.5 + float(d.get("attack", 0)) + 2.0
+		"device":
+			return 6.0
+		"quest":
+			return 9.0
+	if c.id == "arcane_energy":
+		return 2.0
+	if c.id == "disrupt":
+		return 7.0
+	return 4.5
+
+
+func strongest_enemy(E, seat: int, seats: Array) -> int:
+	var best := -1
+	var best_v := -9999.0
+	for s in seats:
+		if s == seat:
+			continue
+		var q = E.players[s]
+		var v: float = q.hero.hp + q.hero.shield * 0.5 + q.board.size() * 3 + q.hand.size()
+		if v > best_v:
+			best_v = v
+			best = s
+	if best < 0 and not seats.is_empty():
+		best = seats[0]
+	return best
+
+
+# ---------------------------------------------------------------- 主動作
+
+func choose_action(E, seat: int, req: Dictionary) -> Dictionary:
+	if _tried_turn != E.turn_number:
+		_tried_turn = E.turn_number
+		_tried = {}
+	var p = E.players[seat]
+	var legal: Dictionary = req["legal"]
+	var best := {"type": "end_turn"}
+	var best_s := 0.5
+	for uid in legal["play"]:
+		var key := "play:%d" % uid
+		if _tried.get(key, 0) >= 1:
+			continue
+		var s := score_play(E, p, E.units[uid]) + noise()
+		if s > best_s:
+			best_s = s
+			best = {"type": "play", "uid": uid}
+	for uid in legal["device"]:
+		var key2 := "device:%d" % uid
+		if _tried.get(key2, 0) >= 1:
+			continue
+		var s2 := score_device(E, p, E.units[uid]) + noise()
+		if s2 > best_s:
+			best_s = s2
+			best = {"type": "device", "uid": uid}
+	for uid in legal["ability"]:
+		if 40.0 > best_s:
+			best_s = 40.0
+			best = {"type": "ability", "uid": uid}
+	if legal["hero_power"]:
+		var s3 := score_hero_power(E, p)
+		if s3 > best_s:
+			best_s = s3
+			best = {"type": "hero_power"}
+	for uid in legal["revive"]:
+		if _tried.get("revive:%d" % uid, 0) >= 1:
+			continue
+		var s4 := 30.0 if p.hero.hp > 8 else -1.0
+		if s4 > best_s:
+			best_s = s4
+			best = {"type": "revive", "uid": uid}
+	for att in legal["attack"]:
+		var u = E.units[att]
+		var amount: int = E.eff_atk(u)
+		var tbest := -999.0
+		var tuid := -1
+		for t in legal["attack"][att]:
+			var ts := damage_score(E, seat, E.units[t], amount, "attack")
+			if ts > tbest:
+				tbest = ts
+				tuid = t
+		if tuid >= 0 and tbest > 0:
+			var s5 := 20.0 + tbest * 0.3 + noise()
+			if level == 0 and rng.randf() < 0.25:
+				s5 = 0.0
+			if s5 > best_s:
+				best_s = s5
+				best = {"type": "attack", "attacker": att, "target": tuid}
+	var bt: String = best["type"]
+	if bt == "play" or bt == "device" or bt == "revive":
+		var k := "%s:%d" % [bt, best["uid"]]
+		_tried[k] = _tried.get(k, 0) + 1
+	return best
+
+
+func noise() -> float:
+	if level == 0:
+		return rng.randf_range(-12.0, 12.0)
+	return rng.randf_range(-1.5, 1.5)
+
+
+func score_hero_power(E, p) -> float:
+	for c in p.hand:
+		if E.ctype(c) == "spell" and E.can_play_card(p, c):
+			return 45.0
+	return -1.0
+
+
+func score_play(E, p, c) -> float:
+	var seat: int = p.seat
+	var d: Dictionary = E.cdef(c.id)
+	match d.get("type", ""):
+		"summon":
+			var s := 40.0 + float(d.get("attack", 0)) * 2.0 + float(d.get("health", 0))
+			match c.id:
+				"underworld_king":
+					s += 25.0 if E.sac_total() > 8 else 0.0
+				"imp":
+					s += mini(E.sac_total(), 8) * 2.0
+				"light_wisp":
+					s += 8.0 if heal_need(E, seat, 5) >= 3 else 0.0
+				"gate_of_light":
+					s += 15.0
+				"twin_demon":
+					s += 10.0
+				"stray_cat":
+					s += mini(E.plague_total(), 10) * 2.0
+			s -= int(E.ENERGY_COST.get(c.id, 0)) * 3.0
+			return s
+		"device":
+			match c.id:
+				"crow_doctor_mask":
+					return 55.0 if (p.plague > 0 or p.faction == "plague") else 30.0
+				"doom_necklace":
+					return 40.0
+			return 50.0
+		"quest":
+			return 100.0
+	return score_spell(E, p, c)
+
+
+func score_spell(E, p, c) -> float:
+	var seat: int = p.seat
+	match c.id:
+		"fireball":
+			return 10.0 + best_damage(E, seat, 4 + E.count_board(p, "fire_spirit")) * 0.8
+		"greater_fireball":
+			return best_damage(E, seat, 10) * 0.8 - 6.0
+		"water_ball":
+			return 14.0 + best_damage(E, seat, 1) * 0.4
+		"tidal_wave":
+			return area_player_score(E, seat, 3, true) - 6.0
+		"absorb":
+			return 14.0 + heal_need(E, seat, 3) * 3.0
+		"flourish":
+			return 12.0 if p.board.size() >= 2 else 4.0
+		"blow_away":
+			var bv := 0.0
+			for u in E.all_summons():
+				if u.owner != seat:
+					bv = maxf(bv, summon_value(E, u))
+			return bv * 2.5 - 4.0 if bv >= 5.0 else -1.0
+		"storm":
+			var n := 0
+			for s in E.other_alive_seats(seat):
+				if not E.players[s].hand.is_empty():
+					n += 1
+			return 6.0 + n * 6.0
+		"rockfall":
+			return area_player_score(E, seat, 3, false)
+		"stone_skin":
+			return 4.0 + E.units_of(p).size() * 2.0
+		"shadow_strike":
+			var x: int = mini(E.sac_total(), 8)
+			return best_damage(E, seat, x) * 0.8 if x > 0 else -1.0
+		"soul_drain":
+			var best := -1.0
+			for u in E.all_units():
+				if E.eff_hp(u) >= 2 or immune_to(E, u, "spell"):
+					continue
+				if u.owner != seat:
+					best = maxf(best, 120.0 if u.is_hero else 30.0 + summon_value(E, u) * 2.0)
+				elif not u.is_hero:
+					best = maxf(best, 6.0)
+			return best
+		"soul_chain":
+			for dv in E.all_devices():
+				if dv.owner != seat and dv.id != "holy_sword":
+					return 30.0
+			return -1.0
+		"wither":
+			return 6.0 + best_damage(E, seat, 3) * 0.8
+		"fel_overload":
+			return 22.0 if p.hero.hp > 10 else -1.0
+		"raise_dead":
+			var cnt := 0
+			for sc in p.sacrificed:
+				if E.ctype(sc) == "summon":
+					cnt += 1
+			return 20.0 + 8.0 * mini(cnt, 3) if cnt > 0 else -1.0
+		"redemption":
+			return 35.0
+		"sanctuary":
+			return 8.0 if not p.board.is_empty() else -1.0
+		"judgment":
+			var ts: Array = E.fx.judgment_targets()
+			if ts.is_empty():
+				return 12.0
+			var jb := -1.0
+			for u in ts:
+				if u.owner != seat:
+					jb = maxf(jb, 35.0 + summon_value(E, u) * 2.0 if not u.is_hero else 150.0)
+			return jb
+		"hope":
+			return 8.0 + heal_need(E, seat, 2) * 3.0
+		"guidance":
+			return 1.0
+		"heal":
+			if p.plague >= 2:
+				return 22.0
+			var hn := heal_need(E, seat, 5, true)
+			return 8.0 + hn * 3.0 if hn > 0 else -1.0
+		"manna":
+			return 15.0
+		"divine_protection":
+			return 25.0 if p.hero.shield == 0 else 15.0
+		"wisdom":
+			return 22.0
+		"barrier":
+			return 6.0
+		"arcane_charge":
+			return 12.0 + best_damage(E, seat, 1) * 0.5
+		"foresight":
+			return 24.0
+		"arcane_missiles":
+			return 8.0 + p.energy_discarded * 5.0
+		"arcane_cleave":
+			var e: int = mini(3, E.energy_available(p))
+			return best_damage(E, seat, e * 3) * 0.8 - e
+		"arcane_energy":
+			for hc in p.hand:
+				if E.ENERGY_COST.has(hc.id) or hc.id == "arcane_cleave":
+					return 3.0
+			for dv in p.devices:
+				if dv.id == "arcane_gun":
+					return 3.0
+			return 8.0 + best_damage(E, seat, 1) * 0.4
+		"sudden_death":
+			var sb := -1.0
+			for u in E.all_units():
+				var q = E.players[u.owner]
+				var amt: int = 4 + q.plague * 2
+				if u.is_hero:
+					amt = int(amt / 2.0)
+				sb = maxf(sb, damage_score(E, seat, u, amt))
+			return sb * 0.8
+		"weather_vane":
+			return 3.0
+		"pestilence":
+			if E.has_device(p, "crow_doctor_mask") or E.count_board(p, "stray_cat") > 0:
+				return 15.0
+			return -1.0
+		"sick_leave":
+			return 22.0
+		"bestow":
+			return 18.0 + 4.0 * mini(3, p.plague)
+		"spread_fear":
+			return 8.0
+		"plague_reversal":
+			return 10.0 if p.plague >= 2 else -1.0
+		"pandemic":
+			return 35.0 if E.has_device(p, "crow_doctor_mask") else 22.0
+		"mutation":
+			var mp := 0
+			for s in E.other_alive_seats(seat):
+				mp = maxi(mp, E.players[s].plague)
+			return 12.0 + 4.0 * mp if mp >= 2 else -1.0
+		"bio_spread":
+			var mu := 0
+			for s in E.other_alive_seats(seat):
+				mu = maxi(mu, E.units_of(E.players[s]).size())
+			return 14.0 + 3.0 * mu
+	return 10.0
+
+
+func area_player_score(E, seat: int, amount: int, include_hero: bool) -> float:
+	var best := -1.0
+	for q in E.alive_players():
+		if q.seat == seat:
+			continue
+		var s := 0.0
+		var units: Array = E.units_of(q) if include_hero else q.board
+		for u in units:
+			if immune_to(E, u, "spell", true):
+				continue
+			s += maxf(damage_score(E, seat, u, amount), 0.0) * 0.6
+		best = maxf(best, s)
+	return best
+
+
+func score_device(E, p, d) -> float:
+	var seat: int = p.seat
+	match d.id:
+		"flame_totem":
+			var diff := 0.0
+			for u in E.all_units():
+				if u.id == "fire_spirit":
+					continue
+				diff += (1.0 if u.owner != seat else -1.2)
+				if not u.is_hero and E.eff_hp(u) + u.shield <= 1:
+					diff += (3.0 if u.owner != seat else -3.0)
+			return diff * 5.0 if diff > 0 else -1.0
+		"stream_totem":
+			return 8.0
+		"moss_totem":
+			return 15.0 if not p.board.is_empty() else 5.0
+		"hurricane_totem":
+			return 10.0 if p.hand.size() <= 2 else -1.0
+		"rockslide_totem":
+			return 5.0 + best_damage(E, seat, 2, "effect") * 0.7
+		"doom_necklace":
+			return 18.0
+		"arcane_battery":
+			for hc in p.hand:
+				if E.ENERGY_COST.has(hc.id) or hc.id == "arcane_cleave":
+					return 12.0
+			return 4.0
+		"old_tome":
+			return 25.0
+		"arcane_gun":
+			return best_damage(E, seat, 4, "effect") * 0.8 - 2.0
+		"quack_luggage":
+			return 25.0 if p.hero.hp <= 15 else 14.0
+		"terminal_care":
+			return 20.0 if p.plague >= 4 and p.hand.size() <= 2 and p.board.is_empty() else -1.0
+		"gas_device":
+			var gp := 0
+			for s in E.other_alive_seats(seat):
+				gp = maxi(gp, E.players[s].plague)
+			return 15.0 + 4.0 * mini(gp, 5) if gp >= 2 else -1.0
+		"holy_sword":
+			var sb := -1.0
+			for u in E.all_summons():
+				sb = maxf(sb, damage_score(E, seat, u, p.sword_dmg, "effect"))
+			return 10.0 + sb * 0.6 if sb > 0 else -1.0
+		"blessed_disciple":
+			return 14.0
+		"silent_disciple":
+			return 16.0
+	return 5.0
+
+
+# ---------------------------------------------------------------- 目標選擇
+
+func choose_unit(E, seat: int, req: Dictionary) -> int:
+	var ts: Array = req["targets"]
+	var intent: String = req.get("intent", "")
+	var amount: int = int(req.get("amount", 0))
+	var best := -1
+	var best_s := -99999.0
+	for uid in ts:
+		var u = E.units[uid]
+		var s := unit_score(E, seat, u, intent, amount, req)
+		if s > best_s:
+			best_s = s
+			best = uid
+	if best < 0 and not ts.is_empty():
+		best = ts[0]
+	return best
+
+
+func unit_score(E, seat: int, u, intent: String, amount: int, req: Dictionary) -> float:
+	var own: bool = u.owner == seat
+	match intent:
+		"damage", "damage_area":
+			return damage_score(E, seat, u, maxi(amount, 1))
+		"sudden_death":
+			var q = E.players[u.owner]
+			var amt: int = 4 + q.plague * 2
+			if u.is_hero:
+				amt = int(amt / 2.0)
+			return damage_score(E, seat, u, amt)
+		"heal":
+			if not E.can_heal_unit(u):
+				return -50.0
+			var miss: int = u.max_hp - u.hp
+			var g := float(mini(miss, maxi(amount, 1)))
+			if u.is_hero:
+				g *= 1.5
+			return g if own else -g - 5.0
+		"buff", "protect":
+			if not own:
+				return -20.0 - summon_value(E, u)
+			return summon_value(E, u) + (0.5 if not u.is_hero else 0.0)
+		"bounce":
+			if own:
+				return -10.0 - summon_value(E, u)
+			return summon_value(E, u)
+		"kill":
+			if own:
+				return -100.0 if u.is_hero else -10.0 - summon_value(E, u)
+			return 200.0 if u.is_hero else 10.0 + summon_value(E, u)
+		"spirit_cost", "sacrifice_own":
+			return -summon_value(E, u)
+		"device_target":
+			if own:
+				return -30.0
+			return 10.0 + (5.0 if u.uses_left != 0 else 0.0)
+		"reversal":
+			if not own:
+				return -10.0
+			return 5.0 if u.is_hero else summon_value(E, u) * 0.2
+	return (5.0 if not own else -5.0)
+
+
+func choose_player(E, seat: int, req: Dictionary) -> int:
+	var seats: Array = req["seats"]
+	var intent: String = req.get("intent", "")
+	var best := -1
+	var best_s := -99999.0
+	for s in seats:
+		var q = E.players[s]
+		var own: bool = s == seat
+		var v := 0.0
+		match intent:
+			"plague_add", "mutation", "gas", "bio_spread":
+				if own:
+					v = -50.0
+				else:
+					v = q.hero.hp * 0.5 + q.board.size() * 2.0
+					if intent == "mutation" or intent == "gas":
+						v += q.plague * 5.0
+					if intent == "gas" and q.hero.hp <= mini(q.plague, 5) * 2:
+						v += 60.0
+					if intent == "bio_spread":
+						v += E.units_of(q).size() * 4.0
+			"damage_area":
+				v = -100.0 if own else area_one(E, seat, q, int(req.get("amount", 3)), true)
+			"damage_area_summons":
+				v = -100.0 if own else area_one(E, seat, q, int(req.get("amount", 3)), false)
+			"cleanse":
+				v = 50.0 if own else -q.plague
+			"draw_other":
+				v = -(q.hero.hp + q.board.size() * 3.0)
+			"discard_other", "rps_target":
+				v = q.hand.size() * 2.0 + q.hero.hp * 0.2
+			_:
+				v = -50.0 if own else q.hero.hp * 0.5 + q.board.size() * 2.0
+		if v > best_s:
+			best_s = v
+			best = s
+	if best < 0 and not seats.is_empty():
+		best = seats[0]
+	return best
+
+
+func area_one(E, seat: int, q, amount: int, include_hero: bool) -> float:
+	var s := 0.0
+	var units: Array = E.units_of(q) if include_hero else q.board
+	for u in units:
+		s += maxf(damage_score(E, seat, u, amount), 0.0)
+	return s
+
+
+func choose_option(E, seat: int, req: Dictionary) -> int:
+	var p = E.players[seat]
+	var n: int = req.get("options", []).size()
+	match str(req.get("intent", "")):
+		"wisp":
+			return 1 if p.plague > 0 else 0
+		"heal_mode":
+			return 1 if p.plague >= 2 else 0
+		"manna":
+			if heal_need(E, seat, 3) >= 2:
+				return 0
+			for u in p.board:
+				if u.hp < u.max_hp and E.can_heal_unit(u):
+					return 2
+			return 1
+		"luggage":
+			return 0 if p.hero.hp <= 14 else 1
+		"rescue":
+			return 0
+	return 0 if n > 0 else -1
+
+
+func choose_number(E, seat: int, req: Dictionary) -> int:
+	var mn: int = int(req.get("min", 0))
+	var mx: int = int(req.get("max", 0))
+	match str(req.get("intent", "")):
+		"plague_pass":
+			var p = E.players[seat]
+			if E.has_device(p, "crow_doctor_mask"):
+				return mx
+			var loss := mx
+			if E.ubuntu_active() and p.hero.hp < 15:
+				loss *= 2
+			if p.hero.hp + p.hero.shield - loss >= 10 and mx <= 4:
+				return mx
+			return mn
+	return mx
+
+
+func choose_cards(E, seat: int, req: Dictionary):
+	var infos: Array = req.get("cards", [])
+	var mn: int = int(req.get("min", 0))
+	var mx: int = int(req.get("max", 1))
+	var intent: String = req.get("intent", "")
+	var scored := []
+	for ci in infos:
+		var c = E.units[int(ci["uid"])]
+		var v := card_value(E, seat, c)
+		match intent:
+			"sacrifice_cost":
+				match c.id:
+					"wither":
+						v = -10.0
+					"twin_demon", "wraith":
+						v = -5.0
+					"rabbit":
+						v = -6.0 if E.players[seat].hero_id == "professor_elun" else 0.5
+			"revive":
+				var d: Dictionary = E.cdef(c.id)
+				v = -(float(d.get("attack", 0)) * 2.0 + float(d.get("health", 0)))
+		scored.append([v, int(ci["uid"])])
+	var keep_high := intent == "keep"
+	scored.sort_custom(func(a, b): return a[0] > b[0] if keep_high else a[0] < b[0])
+	var n := mn
+	if intent == "revive" and mx > 0:
+		n = maxi(mn, 1)
+	n = clampi(n, mn, mx)
+	var out := []
+	for i in n:
+		out.append(scored[i][1])
+	return out
+
+
+func choose_distribute(E, seat: int, req: Dictionary) -> Array:
+	var ts: Array = req["targets"]
+	var total: int = int(req.get("total", 0))
+	var remaining := {}
+	for uid in ts:
+		var u = E.units[uid]
+		remaining[uid] = E.eff_hp(u) + u.shield
+	var out := []
+	for i in total:
+		var best = ts[0]
+		var best_s := -99999.0
+		for uid in ts:
+			var u = E.units[uid]
+			if u.owner == seat or immune_to(E, u, "spell"):
+				continue
+			if remaining[uid] <= 0:
+				continue
+			var s := 0.0
+			if u.is_hero:
+				s = 10.0 + (20 - remaining[uid]) * 0.5
+				if remaining[uid] <= 1:
+					s += 80.0
+			else:
+				s = 30.0 + summon_value(E, u) - remaining[uid] * 4.0
+			if s > best_s:
+				best_s = s
+				best = uid
+		out.append(best)
+		remaining[best] = remaining.get(best, 0) - 1
+	return out
+
+
+func choose_yesno(E, seat: int, req: Dictionary) -> bool:
+	match str(req.get("intent", "")):
+		"counter":
+			for uid in req.get("targets", []):
+				var u = E.units.get(int(uid))
+				if u != null and u.owner == seat:
+					return true
+			return str(req.get("spell", "")) in ["pandemic", "mutation", "judgment", "greater_fireball", "raise_dead"]
+		"wisdom_discard":
+			var p = E.players[seat]
+			if E.energy_in_hand(p) >= 2:
+				return true
+			for hc in p.hand:
+				if E.ENERGY_COST.has(hc.id):
+					return false
+			return true
+	return true

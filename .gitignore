@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# Godot
+game/.godot/
+*.import.tmp
+export/

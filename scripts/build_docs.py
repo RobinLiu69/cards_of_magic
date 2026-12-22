@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""檢查 data/cards.json，並依其內容產生 docs/cards.md。
+"""檢查 game/data/cards.json，並依其內容產生 docs/cards.md。
 
 用法：python3 scripts/build_docs.py
 """
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = ROOT / "data" / "cards.json"
+DATA_PATH = ROOT / "game" / "data" / "cards.json"
 DOC_PATH = ROOT / "docs" / "cards.md"
 
 TYPE_ORDER = ["summon", "spell", "quest", "device"]
@@ -159,7 +159,7 @@ def render(data):
         return [c for c in cards if c["faction"] == faction_id and c["type"] == card_type]
 
     lines = [
-        "<!-- 此檔案由 scripts/build_docs.py 依 data/cards.json 產生，請勿直接編輯。 -->",
+        "<!-- 此檔案由 scripts/build_docs.py 依 game/data/cards.json 產生，請勿直接編輯。 -->",
         "",
         "# 卡牌設計總表",
         "",
@@ -211,7 +211,7 @@ def main():
     data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
     errors = validate(data)
     if errors:
-        print("data/cards.json 有問題：", file=sys.stderr)
+        print("game/data/cards.json 有問題：", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1

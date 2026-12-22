@@ -1,4 +1,4 @@
-<!-- 此檔案由 scripts/build_docs.py 依 data/cards.json 產生，請勿直接編輯。 -->
+<!-- 此檔案由 scripts/build_docs.py 依 game/data/cards.json 產生，請勿直接編輯。 -->
 
 # 卡牌設計總表
 

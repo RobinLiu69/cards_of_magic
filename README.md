@@ -8,13 +8,13 @@
 
 | 路徑 | 說明 |
 | --- | --- |
-| `data/cards.json` | 卡牌資料（派系、英雄、卡牌），修改卡牌請改這裡 |
+| `game/data/cards.json` | 卡牌資料（派系、英雄、卡牌），遊戲與總表共用，修改卡牌請改這裡 |
 | `docs/cards.md` | 卡牌設計總表，由腳本產生 |
 | `scripts/build_docs.py` | 檢查卡牌資料並重新產生總表 |
 
 ## 修改卡牌
 
-編輯 `data/cards.json` 後執行：
+編輯 `game/data/cards.json` 後執行：
 
 ```bash
 python3 scripts/build_docs.py
