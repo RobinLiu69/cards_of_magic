@@ -1,0 +1,109 @@
+extends Node
+## 一場對戰：在本機（單機或連線主機）執行規則引擎，把事件分送給各座位。
+
+signal events(batch: Array)       # 本機視角的事件（已過濾他人手牌）
+signal request(req: Dictionary)   # 需要本機玩家回答的詢問
+signal ended(winner: int)
+
+const EngineScript := preload("res://scripts/core/engine.gd")
+const AIScript := preload("res://scripts/core/ai.gd")
+const LocalController := preload("res://scripts/core/local_controller.gd")
+const RemoteController := preload("res://scripts/net/remote_controller.gd")
+
+var E = null
+var local_seat := -1
+var local_ctl = null
+var remotes := {}        # seat -> RemoteController
+var seats: Array = []
+var aborted := false
+
+
+## seat_list: [{"kind": "local"/"ai"/"remote", "name", "hero", "deck": [卡牌 id], "peer": int, "ai_level": int}]
+func start(seat_list: Array, seed_value := -1) -> void:
+	seats = seat_list
+	var cfg := {"seed": seed_value if seed_value >= 0 else randi(), "players": []}
+	for s in seat_list:
+		cfg["players"].append({"name": str(s["name"]), "hero": str(s["hero"]), "deck": (s["deck"] as Array).duplicate()})
+	E = EngineScript.new()
+	E.setup(CardDB, cfg)
+	for i in seat_list.size():
+		var s: Dictionary = seat_list[i]
+		match str(s.get("kind", "ai")):
+			"local":
+				local_seat = i
+				local_ctl = LocalController.new()
+				local_ctl.requested.connect(func(r): request.emit(r))
+				E.set_controller(i, local_ctl)
+			"remote":
+				var rc = RemoteController.new(int(s["peer"]), i)
+				remotes[i] = rc
+				E.set_controller(i, rc)
+			_:
+				E.set_controller(i, AIScript.new(randi(), int(s.get("ai_level", 1))))
+	E.flushed.connect(_on_flushed)
+	_run.call_deferred()
+
+
+func info() -> Dictionary:
+	var plist := []
+	for i in seats.size():
+		var s: Dictionary = seats[i]
+		var hid := str(s["hero"])
+		plist.append({"seat": i, "name": str(s["name"]), "hero": hid, "faction": str(CardDB.heroes[hid].get("faction", "")), "kind": str(s.get("kind", "ai"))})
+	return {"you": local_seat, "players": plist}
+
+
+func _run() -> void:
+	await E.run()
+	if not aborted:
+		ended.emit(int(E.winner))
+
+
+func _on_flushed(batch: Array) -> void:
+	if aborted:
+		return
+	events.emit(E.filter_batch(batch, local_seat))
+	for seat in remotes:
+		var rc = remotes[seat]
+		if rc.connected:
+			Net.send_events(rc.peer_id, E.filter_batch(batch, seat))
+
+
+func answer(req_id: int, ans) -> void:
+	if local_ctl != null:
+		local_ctl.answer(req_id, ans)
+
+
+func remote_answer(peer_id: int, req_id: int, ans) -> void:
+	for seat in remotes:
+		if remotes[seat].peer_id == peer_id:
+			remotes[seat].receive(req_id, ans)
+
+
+func concede(seat: int) -> void:
+	if E == null or E.game_over:
+		return
+	E.concede(seat)
+	if seat == local_seat and local_ctl != null:
+		local_ctl.concede()
+	elif remotes.has(seat):
+		remotes[seat].concede()
+
+
+func peer_dropped(peer_id: int) -> int:
+	for seat in remotes:
+		if remotes[seat].peer_id == peer_id and remotes[seat].connected:
+			remotes[seat].drop()
+			return seat
+	return -1
+
+
+## 中止對戰（離開畫面時呼叫）：讓引擎協程結束，避免懸置
+func abort() -> void:
+	aborted = true
+	if E != null:
+		E.game_over = true
+		if local_ctl != null:
+			local_ctl.concede()
+		for seat in remotes:
+			remotes[seat].concede()

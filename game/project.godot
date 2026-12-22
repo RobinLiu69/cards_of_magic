@@ -17,6 +17,7 @@ CardDB="*res://scripts/core/card_db.gd"
 Profile="*res://scripts/profile/profile.gd"
 Sfx="*res://scripts/audio/sfx.gd"
 Net="*res://scripts/net/network.gd"
+Portraits="*res://scripts/ui/portraits.gd"
 
 [display]
 

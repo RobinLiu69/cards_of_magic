@@ -114,6 +114,7 @@ var elimination_order: Array = []
 var pending: Array = []
 var controllers := {}
 var req_counter := 0
+var conceded: Array = []
 
 
 # ---------------------------------------------------------------- 建立
@@ -203,9 +204,17 @@ func ask(seat: int, req: Dictionary):
 	sync()
 	var ctl = controllers.get(seat)
 	var ans = null
-	if ctl != null:
+	if ctl != null and not (seat in conceded):
 		ans = await ctl.decide(self, req)
 	return sanitize(req, ans)
+
+
+## 投降：該玩家之後的決策都自動略過，並在下一次死亡檢查時淘汰
+func concede(seat: int) -> void:
+	if seat < 0 or seat >= players.size() or seat in conceded or not players[seat].alive or game_over:
+		return
+	conceded.append(seat)
+	note("%s 投降了" % players[seat].name)
 
 
 func sanitize(req: Dictionary, ans):
@@ -286,7 +295,7 @@ func sanitize(req: Dictionary, ans):
 					out2.append(ts[0])
 			return out2
 		"yesno":
-			return bool(ans) if ans != null else false
+			return ans if typeof(ans) == TYPE_BOOL else (_is_num(ans) and int(ans) != 0)
 		"rps":
 			return clampi(int(ans) if _is_num(ans) else 0, 0, 2)
 	return ans
@@ -633,7 +642,9 @@ func pregame() -> void:
 
 func take_turn(seat: int) -> void:
 	var p: Player = players[seat]
-	if not p.alive:
+	if seat in conceded and p.alive:
+		eliminate(p)
+	if not p.alive or game_over:
 		return
 	turn_number += 1
 	if seat == first_seat or round_number == 0:
@@ -1489,6 +1500,9 @@ func destroy(u: Card) -> void:
 # ---------------------------------------------------------------- 死亡
 
 func check_deaths() -> void:
+	for s in conceded:
+		if players[s].alive and not game_over:
+			eliminate(players[s])
 	var guard := 0
 	while guard < 80 and not game_over:
 		guard += 1
