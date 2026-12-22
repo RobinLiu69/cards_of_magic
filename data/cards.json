@@ -1,0 +1,877 @@
+{
+  "types": {
+    "summon": "召喚物",
+    "spell": "法術",
+    "quest": "任務",
+    "device": "裝置"
+  },
+  "elements": {
+    "fire": "火",
+    "water": "水",
+    "wood": "木",
+    "wind": "風",
+    "earth": "土"
+  },
+  "factions": [
+    {
+      "id": "elemental",
+      "name": "元素法師"
+    },
+    {
+      "id": "warlock",
+      "name": "邪靈術士"
+    },
+    {
+      "id": "holy",
+      "name": "聖光法師"
+    },
+    {
+      "id": "arcane",
+      "name": "奧術學者"
+    },
+    {
+      "id": "plague",
+      "name": "污毒派系",
+      "mechanics": [
+        {
+          "name": "瘟疫",
+          "rules": [
+            "期間無法以任何形式回血。",
+            "可疊加，玩家間分開計算。",
+            "抽牌後、開始動作前，自身場上所有單位的血量降低「傳遞之數量」，並將該數量的瘟疫效果傳遞給右方玩家。",
+            "傳遞數量自選：可為0，不可為負數或超過自身瘟疫層數。"
+          ]
+        }
+      ]
+    }
+  ],
+  "heroes": [
+    {
+      "id": "bell",
+      "name": "追獵者貝爾",
+      "faction": "elemental",
+      "ability": "若本回合打出過兩張魔法，則可使用一次：下一張打出的魔法牌觸發兩次。",
+      "lore": "他身上的熊是熱燃火精靈的前一個附身體，而現在的他已經不僅僅是個普通的人類了"
+    },
+    {
+      "id": "patty",
+      "name": "派蒂",
+      "faction": "elemental",
+      "ability": "召喚元素時，使該召喚物獲得額外2點血量。",
+      "lore": "人們已經很久未看到她，有人說她已經瘋了，但也有人認為，她已經與自然同在"
+    },
+    {
+      "id": "professor_elun",
+      "name": "俄倫教授",
+      "faction": "warlock",
+      "ability": "每次將「兔子」獻祭時，抽一張牌。",
+      "lore": "死亡是難以克服的，但他仍在不停的嘗試，拉回那已失去的愛"
+    },
+    {
+      "id": "lelaiye",
+      "name": "亡者勒萊耶",
+      "faction": "warlock",
+      "ability": "自己的召喚物死亡時會直接獻祭；冥王若擊倒任何單位，則將被擊倒的召喚物獻祭。",
+      "lore": "死吧！讓萬民為地獄歌頌！"
+    },
+    {
+      "id": "tewen",
+      "name": "醫者特溫",
+      "faction": "holy",
+      "ability": "若有其他英雄瀕臨死亡，你可以使用與治療有關的法術以救活他；若成功，則直接進入你的回合。",
+      "lore": "神聖的意志驅使他前行，他會用微光照亮能照亮的一切"
+    },
+    {
+      "id": "mule",
+      "name": "被拯救者姆勒",
+      "faction": "holy",
+      "ability": "你的回合造成的第一次傷害，使你獲得4點護盾，但其值不超過最大血量。",
+      "lore": "死命的戰鬥並沒有任何目的，不過是回報那大天使對他的庇佑"
+    },
+    {
+      "id": "rhine_maxwell",
+      "name": "萊茵‧麥斯威爾",
+      "faction": "arcane",
+      "ability": "回合開始時，若抽到奧術能量，則再抽一張。此效果不會重複。",
+      "lore": "鄉村的青年，擁有強大的魔法天賦和不屈的意志"
+    },
+    {
+      "id": "ernest",
+      "name": "鬥聖歐尼斯特",
+      "faction": "arcane",
+      "ability": "每個回合內，每使用四張奧術牌，抽一張牌。每回合最多觸發三次。",
+      "lore": "他沒有輸過任何一場魔法決鬥，人們畏懼他血染的短杖"
+    },
+    {
+      "id": "sadin",
+      "name": "魔術師薩丁",
+      "faction": null,
+      "ability": null,
+      "lore": "在亮麗的舞台上完成謝幕，掌聲如雷，卻無人察覺真正的魔術早已悄然開始"
+    },
+    {
+      "id": "sata",
+      "name": "竊賊薩塔",
+      "faction": null,
+      "ability": null,
+      "lore": "人們注目著台上魔幻般的表演，他則搖搖晃晃的穿過觀眾席，面帶歉意"
+    },
+    {
+      "id": "ubuntu",
+      "name": "烏邦托",
+      "faction": "plague",
+      "ability": "當有玩家血量低於15時，該玩家所受到的瘟疫效果×2。",
+      "lore": "神秘的巫醫，念叨著要創造美麗新世界，無人知曉到底是他跟著瘟疫還是瘟疫跟著他"
+    },
+    {
+      "id": "dora",
+      "name": "朵拉",
+      "faction": "plague",
+      "ability": "前三回合，每一回合自由分配兩層瘟疫（共計六層），並多抽一張牌。",
+      "lore": "當瘟疫漫步整個世界，我們也就完成了我們的使命"
+    }
+  ],
+  "cards": [
+    {
+      "id": "fire_spirit",
+      "name": "火精靈",
+      "faction": "elemental",
+      "type": "summon",
+      "element": "fire",
+      "health": 2,
+      "attack": 3,
+      "text": "火元素魔法額外造成1點傷害。"
+    },
+    {
+      "id": "water_spirit",
+      "name": "水精靈",
+      "faction": "elemental",
+      "type": "summon",
+      "element": "water",
+      "health": 2,
+      "attack": 3,
+      "text": "回合開始時，額外抽一張牌。"
+    },
+    {
+      "id": "wood_spirit",
+      "name": "木精靈",
+      "faction": "elemental",
+      "type": "summon",
+      "element": "wood",
+      "health": 2,
+      "attack": 3,
+      "text": "回合開始時，恢復己方所有單位2點血量。"
+    },
+    {
+      "id": "wind_spirit",
+      "name": "風精靈",
+      "faction": "elemental",
+      "type": "summon",
+      "element": "wind",
+      "health": 2,
+      "attack": 3,
+      "text": "被斬殺時，直接回到手中。"
+    },
+    {
+      "id": "earth_spirit",
+      "name": "土精靈",
+      "faction": "elemental",
+      "type": "summon",
+      "element": "earth",
+      "health": 2,
+      "attack": 3,
+      "text": "己方單位造成傷害時，獲得1點護盾。"
+    },
+    {
+      "id": "clay_spirit_king",
+      "name": "黏土精靈王",
+      "faction": "elemental",
+      "type": "summon",
+      "health": 6,
+      "attack": 2,
+      "text": "友方召喚物中每有一個精靈，為它提供1點額外傷害。嘲諷。"
+    },
+    {
+      "id": "spirit_amalgam",
+      "name": "精靈混合體",
+      "faction": "elemental",
+      "type": "summon",
+      "health": 1,
+      "attack": 1,
+      "text": "可以被視為任一精靈被棄置。"
+    },
+    {
+      "id": "fireball",
+      "name": "火球術",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "fire",
+      "text": "造成4點傷害。"
+    },
+    {
+      "id": "greater_fireball",
+      "name": "大火球術",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "fire",
+      "text": "棄置一隻火精靈，造成10點傷害。"
+    },
+    {
+      "id": "water_ball",
+      "name": "水球術",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "water",
+      "text": "對任意數量的目標造成共三次1點傷害。"
+    },
+    {
+      "id": "tidal_wave",
+      "name": "浪潮",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "water",
+      "text": "棄置一隻水精靈，對一個英雄及其所有召喚物造成3點傷害。"
+    },
+    {
+      "id": "absorb",
+      "name": "吸收",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "wood",
+      "text": "為一個單位恢復3點血量，抽一張牌。"
+    },
+    {
+      "id": "flourish",
+      "name": "茁壯",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "wood",
+      "text": "棄置一隻木精靈，使一個單位繼承該木精靈的血量及攻擊力。"
+    },
+    {
+      "id": "blow_away",
+      "name": "吹飛",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "wind",
+      "text": "將一個召喚物重新放回其英雄的手中。"
+    },
+    {
+      "id": "storm",
+      "name": "風暴",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "wind",
+      "text": "棄置一隻風精靈，除自己以外的所有英雄各從手牌中選一張牌丟棄。"
+    },
+    {
+      "id": "rockfall",
+      "name": "落石術",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "earth",
+      "text": "對一個英雄的所有召喚物造成3點傷害。"
+    },
+    {
+      "id": "stone_skin",
+      "name": "堅石術",
+      "faction": "elemental",
+      "type": "spell",
+      "element": "earth",
+      "text": "棄置一隻土精靈，自己的所有單位獲得2點護盾。"
+    },
+    {
+      "id": "flame_totem",
+      "name": "烈焰圖騰",
+      "faction": "elemental",
+      "type": "device",
+      "element": "fire",
+      "text": "可使用三次，一回合一次。全場除火精靈以外的所有單位受到1點傷害。"
+    },
+    {
+      "id": "stream_totem",
+      "name": "流水圖騰",
+      "faction": "elemental",
+      "type": "device",
+      "element": "water",
+      "text": "可使用三次，一回合一次。丟棄一張牌，抽出一張牌。"
+    },
+    {
+      "id": "moss_totem",
+      "name": "苔樹圖騰",
+      "faction": "elemental",
+      "type": "device",
+      "element": "wood",
+      "text": "可使用三次，一回合一次。讓任一單位暫時獲得嘲諷一回合，並獲得+2/+2。"
+    },
+    {
+      "id": "hurricane_totem",
+      "name": "颶風圖騰",
+      "faction": "elemental",
+      "type": "device",
+      "element": "wind",
+      "text": "可使用三次，一回合一次。將自己的手牌丟棄，然後抽出相同數量的牌。"
+    },
+    {
+      "id": "rockslide_totem",
+      "name": "岩崩圖騰",
+      "faction": "elemental",
+      "type": "device",
+      "element": "earth",
+      "text": "可使用三次，一回合一次。對一個單位造成2點傷害，自己的英雄獲得2點護盾。"
+    },
+    {
+      "id": "elemental_staff",
+      "name": "元素法杖",
+      "faction": "elemental",
+      "type": "device",
+      "text": "攜帶後，元素系列的恢復血量或造成傷害額外增加1點。此效果不可被重複觸發。"
+    },
+    {
+      "id": "rabbit",
+      "name": "兔子",
+      "faction": "warlock",
+      "type": "summon",
+      "health": 2,
+      "attack": 1,
+      "text": "此牌最多可以攜帶四張。"
+    },
+    {
+      "id": "imp",
+      "name": "小鬼",
+      "faction": "warlock",
+      "type": "summon",
+      "health": 2,
+      "attack": 0,
+      "text": "攻擊額外獲得X點傷害，X為場上所有獻祭的卡牌數量，最高為八點。"
+    },
+    {
+      "id": "wraith",
+      "name": "怨魂",
+      "faction": "warlock",
+      "type": "summon",
+      "health": 5,
+      "attack": 1,
+      "text": "嘲諷。若這張牌被獻祭，在自己的回合可以將其重新放於場上，並使英雄受到2點傷害。"
+    },
+    {
+      "id": "underworld_king",
+      "name": "冥王",
+      "faction": "warlock",
+      "type": "summon",
+      "health": 8,
+      "attack": 8,
+      "text": "快攻。若場上所有獻祭的卡牌未超過8張，則無法攻擊。"
+    },
+    {
+      "id": "twin_demon",
+      "name": "雙生惡魔",
+      "faction": "warlock",
+      "type": "summon",
+      "health": 2,
+      "attack": 3,
+      "text": "被獻祭或被召喚時，將牌庫中另一個雙生惡魔牽動。"
+    },
+    {
+      "id": "shadow_strike",
+      "name": "暗襲",
+      "faction": "warlock",
+      "type": "spell",
+      "text": "造成X點傷害，X為場上所有獻祭的卡牌數量，最高為八點。"
+    },
+    {
+      "id": "soul_drain",
+      "name": "靈魂汲取",
+      "faction": "warlock",
+      "type": "spell",
+      "text": "選擇一個血量低於2的單位，將其獻祭，抽一張牌；如果對象為己方單位，多抽一張。"
+    },
+    {
+      "id": "soul_chain",
+      "name": "靈魂鎖鏈",
+      "faction": "warlock",
+      "type": "spell",
+      "text": "將自己的一張牌獻祭，將一個英雄的一個裝置獻祭。"
+    },
+    {
+      "id": "wither",
+      "name": "凋零",
+      "faction": "warlock",
+      "type": "spell",
+      "text": "這張牌若被獻祭，則造成3點傷害。"
+    },
+    {
+      "id": "fel_overload",
+      "name": "邪能超載",
+      "faction": "warlock",
+      "type": "spell",
+      "text": "損失2點血量，抽兩張牌，將其中一張獻祭。"
+    },
+    {
+      "id": "raise_dead",
+      "name": "死靈重現",
+      "faction": "warlock",
+      "type": "spell",
+      "text": "獻祭2張手牌，從自己的獻祭區復生最多三隻召喚物，其血量總和不可超過10。"
+    },
+    {
+      "id": "doom_necklace",
+      "name": "厄運項鍊",
+      "faction": "warlock",
+      "type": "device",
+      "text": "可使用三次，一回合一次。與一人猜拳：若獲勝，對手將一張牌獻祭；若失敗，將此裝置獻祭。"
+    },
+    {
+      "id": "ritual_scepter",
+      "name": "祭祀權杖",
+      "faction": "warlock",
+      "type": "device",
+      "text": "每有卡牌被獻祭時，對一個單位造成1點傷害。此效果不可被重複觸發。"
+    },
+    {
+      "id": "gate_of_light",
+      "name": "光之門",
+      "faction": "holy",
+      "type": "summon",
+      "health": 6,
+      "attack": 0,
+      "text": "每回合可以使用一次：抽一張牌。"
+    },
+    {
+      "id": "light_wisp",
+      "name": "光靈",
+      "faction": "holy",
+      "type": "summon",
+      "health": 2,
+      "attack": 0,
+      "text": "放置於場上時，為一個單位恢復5點血量或淨化三層瘟疫。"
+    },
+    {
+      "id": "light_aegis",
+      "name": "光明護翼",
+      "faction": "holy",
+      "type": "summon",
+      "health": 1,
+      "attack": 0,
+      "text": "嘲諷。其獲得等同你英雄護盾總量的額外血量。"
+    },
+    {
+      "id": "guardian_beast",
+      "name": "祐獸",
+      "faction": "holy",
+      "type": "summon",
+      "health": 7,
+      "attack": 0,
+      "text": "若結束回合時為滿血狀態，那麼直到下個回合，獲得嘲諷且其血量不會低於1。"
+    },
+    {
+      "id": "angel_statue",
+      "name": "天使聖石像",
+      "faction": "holy",
+      "type": "summon",
+      "health": 8,
+      "attack": 8,
+      "text": "若我方英雄處於未滿血狀態，則無法攻擊。"
+    },
+    {
+      "id": "redemption",
+      "name": "救贖",
+      "faction": "holy",
+      "type": "spell",
+      "text": "從棄牌區將一個召喚物放置於場上區；若希望，也可以選擇獻祭區。"
+    },
+    {
+      "id": "sanctuary",
+      "name": "庇護",
+      "faction": "holy",
+      "type": "spell",
+      "text": "使任一個召喚物無敵一回合，但嘲諷會暫時解除。"
+    },
+    {
+      "id": "judgment",
+      "name": "審判",
+      "faction": "holy",
+      "type": "spell",
+      "text": "斬殺一個以下單位：血量低於等於2、攻擊力大於等於8、一名擁有10張手牌的英雄。使你的聖劍傷害及護盾+1。"
+    },
+    {
+      "id": "hope",
+      "name": "希望",
+      "faction": "holy",
+      "type": "spell",
+      "text": "為一個單位恢復2點血量；若此單位回至滿血，則再觸發一次。"
+    },
+    {
+      "id": "guidance",
+      "name": "引導",
+      "faction": "holy",
+      "type": "spell",
+      "text": "結束這個回合，抽兩張牌。"
+    },
+    {
+      "id": "heal",
+      "name": "治療",
+      "faction": "holy",
+      "type": "spell",
+      "text": "為一個非己方英雄的單位恢復5點血量，或淨化三層瘟疫。"
+    },
+    {
+      "id": "manna",
+      "name": "靈糧",
+      "faction": "holy",
+      "type": "spell",
+      "text": "三選一：恢復3點血量；使你聖劍的傷害及護盾+1；全部的召喚物各恢復1點血量。"
+    },
+    {
+      "id": "divine_protection",
+      "name": "加護",
+      "faction": "holy",
+      "type": "spell",
+      "text": "我方英雄獲得3點護盾；如果打出時處於沒有護盾的狀態，獲得6點護盾。"
+    },
+    {
+      "id": "evangelism",
+      "name": "佈道四方",
+      "faction": "holy",
+      "type": "quest",
+      "text": "此牌可以在開始遊戲前布置於場上。",
+      "stages": [
+        {
+          "condition": "攜帶兩個「信徒」",
+          "reward": "抽兩張牌"
+        },
+        {
+          "condition": "使用信徒效果5次",
+          "reward": "你的場上若還有召喚物，英雄則將免疫所有傷害"
+        },
+        {
+          "condition": "使用信徒效果8次",
+          "reward": "信徒改為兩倍效果"
+        }
+      ]
+    },
+    {
+      "id": "cure_plague",
+      "name": "醫治瘟疫",
+      "faction": "holy",
+      "type": "quest",
+      "text": "此牌可以在開始遊戲前布置於場上。",
+      "stages": [
+        {
+          "condition": "為任意單位恢復血量或淨化瘟疫2次",
+          "reward": "抽兩張牌"
+        },
+        {
+          "condition": "為任意單位恢復血量或淨化瘟疫4次",
+          "reward": "你的回血效果將會賦予召喚物+2攻擊力"
+        },
+        {
+          "condition": "為任意英雄恢復血量5次",
+          "reward": "你的回血效果附加等值護盾，但其值不超過最大血量"
+        }
+      ]
+    },
+    {
+      "id": "blessed_disciple",
+      "name": "祝福的信徒",
+      "faction": "holy",
+      "type": "device",
+      "text": "每回合可使用一次，首回合不可使用。使一名除自己以外的玩家抽一張牌。"
+    },
+    {
+      "id": "silent_disciple",
+      "name": "沉默的信徒",
+      "faction": "holy",
+      "type": "device",
+      "text": "每回合可使用一次，首回合不可使用。使一名除自己以外的玩家丟棄一張牌。"
+    },
+    {
+      "id": "holy_sword",
+      "name": "聖劍",
+      "faction": "holy",
+      "type": "device",
+      "text": "一回合一次，且僅可對召喚物發動。造成1點傷害，獲得1點護盾。"
+    },
+    {
+      "id": "arcane_cat",
+      "name": "奧術貓",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 3,
+      "attack": 1,
+      "text": "每次你消耗奧術能量時，他會獲得+1攻擊力。"
+    },
+    {
+      "id": "arcane_dog",
+      "name": "奧術狗",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 5,
+      "attack": 1,
+      "text": "嘲諷。"
+    },
+    {
+      "id": "arcane_jackal",
+      "name": "奧術豺狼",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 6,
+      "attack": 2,
+      "text": "棄置一張奧術能量以召喚。嘲諷。"
+    },
+    {
+      "id": "arcane_pig",
+      "name": "奧術豬",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 3,
+      "attack": 5,
+      "text": "棄置一張奧術能量以召喚。快攻。"
+    },
+    {
+      "id": "arcane_bear",
+      "name": "奧術熊",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 6,
+      "attack": 2,
+      "text": "棄置兩張奧術能量以召喚。嘲諷。受到敵方傷害會使己方英雄抽一張牌。"
+    },
+    {
+      "id": "arcane_bison",
+      "name": "奧術野牛",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 4,
+      "attack": 4,
+      "text": "棄置兩張奧術能量以召喚。快攻。攻擊若斬殺敵方，你的下一個召喚物獲得快攻。"
+    },
+    {
+      "id": "arcane_stag",
+      "name": "奧術雄鹿",
+      "faction": "arcane",
+      "type": "summon",
+      "health": 5,
+      "attack": 5,
+      "text": "棄置兩張奧術能量以召喚。回合結束時，對任意數量的任意單位造成共計（1×本回合棄置的「奧術能量」數量）點傷害。"
+    },
+    {
+      "id": "wisdom",
+      "name": "智慧",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "抽一張牌；若棄置一張奧術能量，則再抽一張。"
+    },
+    {
+      "id": "disrupt",
+      "name": "亂魔",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "在非自己的回合可以使用。抵銷一張他人使用的法術類卡牌。"
+    },
+    {
+      "id": "barrier",
+      "name": "結界",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "直到下個自己的回合，我方不會受到範圍傷害。"
+    },
+    {
+      "id": "arcane_charge",
+      "name": "奧術衝鋒",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "對一個單位造成1點傷害，抽一張牌。"
+    },
+    {
+      "id": "foresight",
+      "name": "遠見",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "將五張牌翻出，選擇一張加入手牌；若希望，可以將剩餘四張中任意數量的牌丟棄。"
+    },
+    {
+      "id": "arcane_missiles",
+      "name": "奧術飛彈",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "對任意數量的任意單位造成共計（1×本回合棄置的「奧術能量」數量）點傷害。"
+    },
+    {
+      "id": "arcane_cleave",
+      "name": "奧能劈斬",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "棄置最多三張奧術能量，對一個單位造成（棄置數量×3）點傷害。"
+    },
+    {
+      "id": "arcane_energy",
+      "name": "奧術能量",
+      "faction": "arcane",
+      "type": "spell",
+      "text": "可以無限攜帶。若直接丟出，造成1點傷害。"
+    },
+    {
+      "id": "arcane_battery",
+      "name": "奧術電池",
+      "faction": "arcane",
+      "type": "device",
+      "text": "可使用三次，一回合一次。你的下一個法術所需棄置的奧術能量-1。"
+    },
+    {
+      "id": "old_tome",
+      "name": "老舊的古書",
+      "faction": "arcane",
+      "type": "device",
+      "text": "使用法術後，可選擇將該法術放於此牌後方。可使用三次，一回合一次：將該法術再使用一次。"
+    },
+    {
+      "id": "arcane_gun",
+      "name": "奧術電槍",
+      "faction": "arcane",
+      "type": "device",
+      "text": "可使用三次，一回合一次。棄置一張奧術能量，造成4點傷害。"
+    },
+    {
+      "id": "arcane_staff",
+      "name": "奧術法杖",
+      "faction": "arcane",
+      "type": "device",
+      "text": "使用奧術魔法時，使自己獲得1點護盾。"
+    },
+    {
+      "id": "crow",
+      "name": "烏鴉",
+      "faction": "plague",
+      "type": "summon",
+      "health": 1,
+      "attack": 1,
+      "text": "若死亡，自己獲得一層瘟疫，並飛回手牌。"
+    },
+    {
+      "id": "plague_rat",
+      "name": "瘟疫老鼠",
+      "faction": "plague",
+      "type": "summon",
+      "health": 2,
+      "attack": 3,
+      "text": "攻擊後對該玩家施加瘟疫效果。快攻。"
+    },
+    {
+      "id": "filth_pig",
+      "name": "污豬",
+      "faction": "plague",
+      "type": "summon",
+      "health": 6,
+      "attack": 1,
+      "text": "若自身擁有瘟疫效果，則將無視所有法術傷害。嘲諷。"
+    },
+    {
+      "id": "stray_cat",
+      "name": "浪貓",
+      "faction": "plague",
+      "type": "summon",
+      "health": 3,
+      "attack": 0,
+      "text": "攻擊力依場上總瘟疫層數而增加；若總瘟疫數量高於10，獲得快攻，並停止增加攻擊力。"
+    },
+    {
+      "id": "sudden_death",
+      "name": "驟死",
+      "faction": "plague",
+      "type": "spell",
+      "text": "對一個單位造成（4＋該玩家瘟疫層數×2）點傷害，並傳遞瘟疫效果。英雄受到的傷害減半。"
+    },
+    {
+      "id": "weather_vane",
+      "name": "風向儀",
+      "faction": "plague",
+      "type": "spell",
+      "text": "反轉遊戲的瘟疫傳遞方向（左↔右）。"
+    },
+    {
+      "id": "pestilence",
+      "name": "疫病",
+      "faction": "plague",
+      "type": "spell",
+      "text": "對自己施加兩層瘟疫效果。"
+    },
+    {
+      "id": "sick_leave",
+      "name": "病假期",
+      "faction": "plague",
+      "type": "spell",
+      "text": "抽一張牌；若自身有瘟疫效果，則再多抽一張。"
+    },
+    {
+      "id": "bestow",
+      "name": "轉賜",
+      "faction": "plague",
+      "type": "spell",
+      "text": "將自身至多三層瘟疫效果傳遞給選定的玩家。"
+    },
+    {
+      "id": "spread_fear",
+      "name": "散佈恐懼",
+      "faction": "plague",
+      "type": "spell",
+      "text": "直到自身下一回合，若有玩家（不包含自身）選擇傳遞瘟疫效果，則抽一張牌。"
+    },
+    {
+      "id": "plague_reversal",
+      "name": "疫轉",
+      "faction": "plague",
+      "type": "spell",
+      "text": "指定一個單位，並使下一次的瘟疫效果之傷害改為恢復。"
+    },
+    {
+      "id": "pandemic",
+      "name": "大流行",
+      "faction": "plague",
+      "type": "spell",
+      "text": "棄置一張牌，所有玩家獲得兩層瘟疫。"
+    },
+    {
+      "id": "mutation",
+      "name": "病變",
+      "faction": "plague",
+      "type": "spell",
+      "text": "使一名玩家的瘟疫層數加倍。"
+    },
+    {
+      "id": "bio_spread",
+      "name": "生物傳播",
+      "faction": "plague",
+      "type": "spell",
+      "text": "選定一名玩家，並為其添加等同該玩家場上單位數的瘟疫層數。"
+    },
+    {
+      "id": "quack_luggage",
+      "name": "怪醫行李",
+      "faction": "plague",
+      "type": "device",
+      "text": "可使用三次，一回合一次。棄置一層瘟疫效果（需要一層瘟疫以上才能使用），為自身英雄恢復5點血量或抽一張牌。"
+    },
+    {
+      "id": "terminal_care",
+      "name": "晚期治療",
+      "faction": "plague",
+      "type": "device",
+      "text": "可使用三次，一回合一次。丟棄所有手牌和場上單位，自身損失瘟疫層數點血量，並抽自身瘟疫層數張牌，但清除瘟疫效果。"
+    },
+    {
+      "id": "gas_device",
+      "name": "毒氣裝置",
+      "faction": "plague",
+      "type": "device",
+      "text": "可使用三次，一回合一次。強制玩家結算自身全部瘟疫效果（最多5層）。"
+    },
+    {
+      "id": "crow_doctor_mask",
+      "name": "烏醫面具",
+      "faction": "plague",
+      "type": "device",
+      "text": "使場上自身單位免疫瘟疫效果。"
+    }
+  ]
+}
