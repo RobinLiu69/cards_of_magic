@@ -2,15 +2,15 @@
 
 用 Godot 4.8 製作的 3D 奇幻卡牌對戰遊戲，舞台是克魯德帝國的魔法學院。五個派系、10 位可出戰的英雄、91 張卡；召喚出來的怪物會真的站在決鬥場上打架，場地也會跟著元素、瘟疫和派系改變。整個遊戲長得像學院課本裡活過來的銅版插圖。
 
-![四人對戰](docs/images/battle.jpg)
+![兩人對戰](docs/images/duel.jpg)
 
 - 2～4 人各自為戰：單人打電腦，或開房跟朋友連線（空位可以放電腦）
 - 組牌組、抽卡包、用粉塵合成、圖鑑與英雄故事
 - 卡牌內容見 [卡牌設計總表](docs/cards.md)，規則與每張卡的判定見 [規則](docs/rules.md)，畫風與素材製作見 [美術設定](docs/art_direction.md)
 
-| 主選單 | 卡牌 |
-| --- | --- |
-| ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
+| 四人對戰 | 主選單 | 卡牌 |
+| --- | --- | --- |
+| ![四人對戰](docs/images/battle.jpg) | ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
 
 ## 執行
 
