@@ -10,6 +10,7 @@ const KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark
 var zone := {}
 var half_width := PI / 2
 var props := {}          # key -> [{node, order, pos}]
+static var hide_all := false
 var rng := RandomNumberGenerator.new()
 var t := 0.0
 
@@ -21,6 +22,8 @@ func setup(z: Dictionary, zone_count: int) -> void:
 
 
 func update_weights(w: Dictionary, delta: float) -> void:
+	if hide_all:
+		return
 	t += delta
 	for key in KEYS:
 		var v: float = w.get(key, 0.0)

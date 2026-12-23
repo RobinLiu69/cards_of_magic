@@ -30,3 +30,26 @@ window/stretch/aspect="expand"
 
 renderer/rendering_method="forward_plus"
 anti_aliasing/quality/msaa_3d=2
+
+[shader_globals]
+
+paper_color={
+"type": "color",
+"value": Color(0.898, 0.843, 0.714, 1)
+}
+ink_color={
+"type": "color",
+"value": Color(0.094, 0.082, 0.137, 1)
+}
+shade_color={
+"type": "color",
+"value": Color(0.243, 0.231, 0.388, 1)
+}
+ambient_color={
+"type": "color",
+"value": Color(0.42, 0.41, 0.5, 1)
+}
+paper_fade={
+"type": "vec2",
+"value": Vector2(13, 22)
+}

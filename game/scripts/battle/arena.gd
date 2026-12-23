@@ -1,381 +1,162 @@
 extends Node3D
-## 戰場：天空與燈光、石造競技場、各玩家區域與會隨戰況改變的地形。
+## 戰場：學院裡「法術格鬥戰術學」的教室。石磚地、木板圍欄、奧術結界與場邊的學生。
 ## 地形權重（火、水、木、風、土、瘟疫、聖光、暗影、奧術）由對戰狀態推算，平滑過渡。
 
 const MF := preload("res://scripts/battle/monster_factory.gd")
 const VFX := preload("res://scripts/battle/vfx.gd")
 const TerrainProps := preload("res://scripts/battle/terrain_props.gd")
+const Hall := preload("res://scripts/battle/hall.gd")
+const Ink := preload("res://scripts/battle/ink.gd")
 
-## 競技場下方翻騰的雲海
-const CLOUD_SHADER := """
-shader_type spatial;
-render_mode unshaded, cull_disabled;
-uniform vec3 tint : source_color = vec3(0.34, 0.24, 0.5);
-varying vec3 wpos;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-float fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec2 p = wpos.xz * 0.06;
-	vec2 q = vec2(fbm(p + TIME * 0.018), fbm(p + 5.2 - TIME * 0.014));
-	float n = fbm(p * 1.4 + q * 1.8);
-	float hi = smoothstep(0.42, 0.78, n);
-	vec3 deep = tint * 0.10;
-	vec3 mid = tint * 0.42;
-	vec3 top = mix(tint * 1.25, vec3(1.0, 0.72, 0.62), 0.25);
-	ALBEDO = mix(mix(deep, mid, smoothstep(0.2, 0.55, n)), top, hi * 0.6);
-}
-"""
-
-const SEAT_COLORS := [Color(0.35, 0.65, 1.0), Color(1.0, 0.38, 0.32), Color(0.45, 0.9, 0.4), Color(0.95, 0.7, 0.25)]
+const SEAT_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("3f8a3c"), Color("c98a1f")]
 const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "active", "dead"]
-
-const FLOOR_SHADER := """
-shader_type spatial;
-render_mode cull_back;
-uniform vec4 zone_a[4];
-uniform vec4 zone_b[4];
-uniform vec4 zone_c[4];
-uniform vec4 zone_color[4];
-uniform float zone_angle[4];
-uniform int zone_count = 2;
-uniform vec3 base_color : source_color = vec3(0.27, 0.26, 0.27);
-uniform float plague_global = 0.0;
-varying vec3 wpos;
-
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-float fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
-float adiff(float a, float b) { float d = mod(a - b + 3.14159265, 6.2831853) - 3.14159265; return abs(d); }
-
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-
-void fragment() {
-	vec2 p = wpos.xz;
-	float r = length(p);
-	float th = atan(p.y, p.x);
-	vec4 A = vec4(0.0); vec4 B = vec4(0.0); vec4 C = vec4(0.0); vec4 TC = vec4(0.0);
-	float wsum = 0.0;
-	float half_w = 3.14159265 / float(max(zone_count, 1));
-	for (int i = 0; i < 4; i++) {
-		if (i >= zone_count) break;
-		float d = adiff(th, zone_angle[i]);
-		float w = 1.0 - smoothstep(half_w - 0.22, half_w + 0.22, d);
-		A += zone_a[i] * w; B += zone_b[i] * w; C += zone_c[i] * w; TC += zone_color[i] * w;
-		wsum += w;
-	}
-	if (wsum > 0.0) { A /= wsum; B /= wsum; C /= wsum; TC /= wsum; }
-	float zmask = smoothstep(2.4, 3.0, r) * (1.0 - smoothstep(10.2, 10.8, r));
-	A *= zmask; B *= zmask; C *= zmask;
-
-	// 石板
-	float n = fbm(p * 1.2);
-	vec2 tile = p * 0.85;
-	vec2 g = abs(fract(vec2(tile.x + floor(tile.y) * 0.5, tile.y)) - 0.5);
-	float grout = smoothstep(0.44, 0.5, max(g.x, g.y));
-	vec3 col = base_color * (0.72 + 0.55 * n) * (1.0 - grout * 0.5);
-	float rough = 0.88;
-	float metal = 0.0;
-	vec3 emit = vec3(0.0);
-
-	// 中央法陣
-	float ring1 = smoothstep(0.04, 0.0, abs(r - 2.55));
-	float ring2 = smoothstep(0.025, 0.0, abs(r - 2.25));
-	emit += vec3(0.75, 0.55, 1.0) * (ring1 + ring2) * 0.7;
-	col = mix(col, vec3(0.18, 0.16, 0.22), smoothstep(2.6, 2.5, r) * 0.6);
-	// 外圈
-	col = mix(col, vec3(0.2, 0.19, 0.22), smoothstep(10.4, 10.6, r));
-	emit += vec3(0.9, 0.7, 0.4) * smoothstep(0.03, 0.0, abs(r - 10.45)) * 0.5;
-
-	// 土
-	col = mix(col, vec3(0.42, 0.3, 0.19) * (0.65 + 0.7 * fbm(p * 2.6)), B.x * 0.85);
-	// 木
-	float moss = smoothstep(0.3, 0.62, fbm(p * 1.6 + 3.0));
-	col = mix(col, vec3(0.16, 0.4, 0.1) * (0.7 + 0.6 * fbm(p * 7.0)), A.z * mix(0.45, 1.0, moss));
-	// 水
-	float pud = smoothstep(0.42, 0.56, fbm(p * 0.8 + 7.0));
-	col = mix(col, vec3(0.04, 0.14, 0.3), A.y * pud * 0.9);
-	rough = mix(rough, 0.04, A.y * pud);
-	metal = mix(metal, 0.35, A.y * pud);
-	emit += vec3(0.1, 0.35, 0.7) * A.y * pud * (0.08 + 0.06 * sin(TIME * 1.7 + p.x * 2.0));
-	// 火
-	float crack = smoothstep(0.035, 0.0, abs(fbm(p * 1.35 + 11.0) - 0.5));
-	col = mix(col, col * 0.3, A.x * 0.75);
-	emit += vec3(1.0, 0.33, 0.04) * crack * A.x * (1.3 + 0.6 * sin(TIME * 2.3 + p.x * 1.3));
-	// 風
-	float streak = smoothstep(0.93, 1.0, sin(p.x * 2.4 + p.y * 1.3 + TIME * 2.2 + fbm(p * 1.8) * 5.0));
-	emit += vec3(0.65, 0.95, 0.9) * streak * A.w * 0.5;
-	col = mix(col, col * 1.15 + vec3(0.04), A.w * 0.4);
-	// 瘟疫
-	float pl = clamp(B.y + plague_global * 0.15, 0.0, 1.0);
-	float slime = smoothstep(0.38, 0.62, fbm(p * 1.05 + vec2(TIME * 0.04, -TIME * 0.03)));
-	col = mix(col, vec3(0.2, 0.32, 0.07), pl * (0.35 + 0.65 * slime));
-	emit += vec3(0.28, 0.85, 0.08) * pl * slime * (0.22 + 0.2 * sin(TIME * 3.1 + p.y * 2.4));
-	rough = mix(rough, 0.25, pl * slime);
-	// 聖光
-	emit += vec3(1.0, 0.82, 0.4) * B.z * (0.06 + 0.3 * smoothstep(0.62, 0.92, fbm(p * 2.8 + TIME * 0.08)));
-	col = mix(col, col * vec3(1.15, 1.08, 0.9), B.z * 0.5);
-	// 暗影
-	float vein = smoothstep(0.03, 0.0, abs(fbm(p * 2.1 + 5.0) - 0.5));
-	emit += vec3(0.62, 0.12, 0.95) * vein * B.w * (0.45 + 0.25 * sin(TIME * 1.4 + p.y));
-	col = mix(col, col * vec3(0.75, 0.65, 0.85), B.w * 0.6);
-	// 奧術
-	vec2 ag = abs(fract(p * 1.25) - 0.5);
-	float gridl = smoothstep(0.035, 0.0, min(ag.x, ag.y));
-	emit += vec3(0.3, 0.45, 1.0) * gridl * C.x * (0.6 + 0.4 * sin(TIME * 2.0 + p.x * 0.8 + p.y * 0.5));
-	// 回合中的玩家：隊伍色微光；淘汰：變暗
-	emit += TC.rgb * C.y * 0.10 * zmask;
-	col = mix(col, vec3(dot(col, vec3(0.33))) * 0.45, C.z);
-	emit *= (1.0 - C.z * 0.85);
-
-	ALBEDO = col;
-	ROUGHNESS = rough;
-	METALLIC = metal;
-	EMISSION = emit;
-}
-"""
+const PAPER := Color(0.898, 0.843, 0.714)
+const PAPER_SICK := Color(0.80, 0.82, 0.60)
 
 var zones: Array = []          # 每個玩家區域：Dictionary
 var env: Environment
 var sun: DirectionalLight3D
 var floor_mat: ShaderMaterial
-var center_circle: MeshInstance3D
-var center_mat: ShaderMaterial
+var barrier_mat: ShaderMaterial
 var direction_arrows: Node3D
-var cloud_mat: ShaderMaterial
 var direction := 1
 var plague_total := 0
-var braziers: Array = []
+var radius := 9.2
+var crowd: Array = []
+var lamps: Array = []
+var hits: Array = []           # 結界波紋：[落點, 經過時間]
 var t := 0.0
+var _sick := 0.0
+var _murmur := 3.0
 
 
 func build(player_count: int, local_seat: int, seat_count: int) -> void:
+	radius = 9.2 if player_count == 2 else 11.2
+	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(radius + 4.5, radius + 13.0))
 	_build_environment()
 	_build_floor()
-	_build_ring()
-	_build_backdrop()
+	var h := Hall.duel_hall(self, radius)
+	crowd = h["crowd"]
+	lamps = h["lamps"]
+	_build_barrier()
 	_layout_zones(player_count, local_seat, seat_count)
 
 
 # ---------------------------------------------------------------- 環境
 
+static func make_environment() -> Environment:
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = PAPER
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.7, 0.68, 0.75)
+	e.ambient_light_energy = 0.5
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.glow_enabled = true
+	e.glow_intensity = 0.35
+	e.glow_bloom = 0.0
+	e.glow_hdr_threshold = 1.02
+	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	return e
+
+
 func _build_environment() -> void:
 	var we := WorldEnvironment.new()
-	env = Environment.new()
-	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.07, 0.06, 0.18)
-	sm.sky_horizon_color = Color(0.45, 0.27, 0.42)
-	sm.ground_bottom_color = Color(0.03, 0.02, 0.05)
-	sm.ground_horizon_color = Color(0.3, 0.2, 0.3)
-	sm.sun_angle_max = 20.0
-	sm.sun_curve = 0.1
-	sky.sky_material = sm
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.62, 0.6, 0.72)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.95
-	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.05
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.32, 0.25, 0.42)
-	env.fog_density = 0.008
-	env.fog_sky_affect = 0.25
-	env.ssao_enabled = true
-	env.ssao_intensity = 1.4
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.08
+	env = make_environment()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(0.95, 0.93, 1.0)
-	sun.light_energy = 0.95
+	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.light_energy = 0.85
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 40.0
-	sun.rotation_degrees = Vector3(-52, -35, 0)
+	sun.shadow_blur = 0.6
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 42.0
+	sun.rotation_degrees = Vector3(-46, -38, 0)       # 光從鏡頭左後上方來
 	add_child(sun)
-	var rim := DirectionalLight3D.new()
-	rim.light_color = Color(1.0, 0.6, 0.45)
-	rim.light_energy = 0.35
-	rim.rotation_degrees = Vector3(-20, 150, 0)
-	add_child(rim)
 
 
 func _build_floor() -> void:
 	var mi := MeshInstance3D.new()
-	var m := CylinderMesh.new()
-	m.top_radius = 11.0
-	m.bottom_radius = 11.3
-	m.height = 0.6
-	m.radial_segments = 96
-	m.rings = 1
+	var m := PlaneMesh.new()
+	m.size = Vector2(90, 90)
 	mi.mesh = m
 	floor_mat = ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = FLOOR_SHADER
-	floor_mat.shader = sh
+	floor_mat.shader = preload("res://shaders/floor.gdshader")
+	floor_mat.set_shader_parameter("floor_tex", preload("res://assets/textures/floor.png"))
+	floor_mat.set_shader_parameter("noise_tex", preload("res://assets/textures/noise.png"))
+	floor_mat.set_shader_parameter("ring_r", radius)
 	mi.material_override = floor_mat
-	mi.position = Vector3(0, -0.3, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	center_circle = MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(5.2, 5.2)
-	center_circle.mesh = pm
-	center_mat = ShaderMaterial.new()
-	center_mat.shader = VFX.circle_shader()
-	center_mat.set_shader_parameter("color", Color(0.65, 0.45, 1.0))
-	center_mat.set_shader_parameter("alpha", 0.8)
-	center_mat.set_shader_parameter("glow", 1.2)
-	center_circle.material_override = center_mat
-	center_circle.position = Vector3(0, 0.02, 0)
-	center_circle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(center_circle)
-	# 中央浮空水晶
-	var crystal := MeshInstance3D.new()
-	var cm := SphereMesh.new()
-	cm.radius = 0.35
-	cm.height = 1.1
-	cm.radial_segments = 6
-	cm.rings = 2
-	crystal.mesh = cm
-	crystal.material_override = MF.crystal(Color(0.6, 0.4, 1.0))
-	crystal.position = Vector3(0, 1.4, 0)
-	crystal.name = "Crystal"
-	add_child(crystal)
-	MF.glow_light(self, Color(0.6, 0.45, 1.0), 1.5, 6.0, Vector3(0, 1.6, 0))
-	MF.particles(self, Color(0.7, 0.55, 1.0, 0.6), 30, 2.5, Vector3(0, 0.5, 0), 0.6, 0.12, Vector3.ZERO, 1.6).position = Vector3(0, 0.6, 0)
-	# 瘟疫傳遞方向箭頭
+	# 瘟疫傳遞方向：法陣外圈繞行的箭頭
 	direction_arrows = Node3D.new()
 	direction_arrows.position = Vector3(0, 0.05, 0)
 	add_child(direction_arrows)
-	for i in 6:
-		var a := TAU * i / 6.0
+	for i in 7:
+		var a := TAU * i / 7.0
 		var arrow := MeshInstance3D.new()
 		var pr := PrismMesh.new()
-		pr.size = Vector3(0.35, 0.5, 0.05)
+		pr.size = Vector3(0.22, 0.34, 0.03)
 		arrow.mesh = pr
-		arrow.material_override = MF.mat(Color(0.5, 0.95, 0.35), 1.6, 0.4)
-		arrow.position = Vector3(cos(a) * 1.95, 0.02, sin(a) * 1.95)
+		arrow.material_override = Ink.plain(Color("b98a35"), 0, 1.6)
+		arrow.position = Vector3(cos(a) * 2.62, 0.0, sin(a) * 2.62)
 		arrow.rotation = Vector3(-PI / 2, 0, 0)
 		arrow.rotate_y(-a)
 		arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		direction_arrows.add_child(arrow)
 
 
-func _build_ring() -> void:
-	var stone := MF.mat(Color(0.36, 0.33, 0.38), 0.0, 0.9)
-	var dark := MF.mat(Color(0.22, 0.2, 0.25), 0.0, 0.95)
-	var wall := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 11.0
-	tm.outer_radius = 12.4
-	tm.rings = 96
-	tm.ring_segments = 8
-	wall.mesh = tm
-	wall.material_override = dark
-	wall.scale = Vector3(1, 0.7, 1)
-	wall.position = Vector3(0, 0.1, 0)
-	add_child(wall)
-	for i in 12:
-		var a := TAU * (i + 0.5) / 12.0
-		var pos := Vector3(cos(a) * 12.2, 0, sin(a) * 12.2)
-		if pos.z > 6.0 and absf(pos.x) < 7.0:
-			continue
-		var pillar := Node3D.new()
-		pillar.position = pos
-		add_child(pillar)
-		MF.part(pillar, MF.box(0.9, 0.4, 0.9), stone, Vector3(0, 0.2, 0))
-		MF.part(pillar, MF.cyl(0.32, 0.38, 3.2, 10), stone, Vector3(0, 1.9, 0))
-		MF.part(pillar, MF.box(0.85, 0.3, 0.85), stone, Vector3(0, 3.6, 0))
-		if i % 2 == 0:
-			MF.part(pillar, MF.cyl(0.35, 0.2, 0.35, 10), MF.mat(Color(0.25, 0.2, 0.18), 0.0, 0.7, 0.6), Vector3(0, 3.9, 0))
-			var fire := MF.particles(pillar, Color(1.0, 0.5, 0.15, 0.9), 26, 0.8, Vector3(0, 1.4, 0), 0.25, 0.32, Vector3(0, 0.6, 0), 0.18)
-			fire.position = Vector3(0, 4.1, 0)
-			var l := MF.glow_light(pillar, Color(1.0, 0.55, 0.25), 1.6, 7.0, Vector3(0, 4.4, 0))
-			braziers.append(l)
+func _build_barrier() -> void:
+	var mi := MeshInstance3D.new()
+	var m := CylinderMesh.new()
+	m.top_radius = radius - 0.3
+	m.bottom_radius = radius - 0.3
+	m.height = 4.0
+	m.radial_segments = 72
+	m.rings = 1
+	m.cap_top = false
+	m.cap_bottom = false
+	mi.mesh = m
+	mi.position = Vector3(0, 2.0, 0)
+	barrier_mat = ShaderMaterial.new()
+	barrier_mat.shader = preload("res://shaders/barrier.gdshader")
+	mi.material_override = barrier_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_push_hits()
+
+
+## 法術或重擊的餘波撞上結界
+func ripple(from: Vector3) -> void:
+	var d := Vector3(from.x, 0, from.z)
+	d = Vector3(0, 0, -1) if d.length() < 0.4 else d.normalized()
+	if d.z > 0.5:                                      # 鏡頭這一側看不到，改到對面
+		d.z = -d.z
+	hits.append([d * (radius - 0.3) + Vector3(0, 1.2, 0), 0.0])
+	if hits.size() > 4:
+		hits.pop_front()
+
+
+func _push_hits() -> void:
+	var arr := PackedVector4Array()
+	for i in 4:
+		if i < hits.size():
+			var p: Vector3 = hits[i][0]
+			arr.append(Vector4(p.x, p.y, p.z, hits[i][1]))
 		else:
-			var c := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.22
-			sm.height = 0.7
-			sm.radial_segments = 6
-			sm.rings = 2
-			c.mesh = sm
-			c.material_override = MF.crystal(Color(0.5, 0.55, 1.0))
-			c.position = Vector3(0, 4.3, 0)
-			c.name = "Spin"
-			pillar.add_child(c)
+			arr.append(Vector4(0, 0, 0, -1))
+	barrier_mat.set_shader_parameter("hits", arr)
 
 
-func _build_backdrop() -> void:
-	var sea := MeshInstance3D.new()
-	var sea_mesh := PlaneMesh.new()
-	sea_mesh.size = Vector2(170, 170)
-	sea.mesh = sea_mesh
-	cloud_mat = ShaderMaterial.new()
-	var csh := Shader.new()
-	csh.code = CLOUD_SHADER
-	cloud_mat.shader = csh
-	sea.material_override = cloud_mat
-	sea.position = Vector3(0, -7.0, 0)
-	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(sea)
-	# 競技場下方的浮島岩體
-	var under := MF.mat(Color(0.2, 0.17, 0.23), 0.0, 1.0)
-	MF.part(self, MF.cyl(12.3, 7.0, 3.4, 28), under, Vector3(0, -2.3, 0))
-	MF.part(self, MF.cyl(7.0, 1.0, 5.0, 18), under, Vector3(0, -6.4, 0))
-	var rock := MF.mat(Color(0.12, 0.1, 0.15), 0.0, 1.0)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for i in 26:
-		var a := TAU * i / 26.0 + rng.randf_range(-0.1, 0.1)
-		var d := rng.randf_range(32, 46)
-		var h := rng.randf_range(6, 18)
-		var m := MeshInstance3D.new()
-		m.mesh = MF.cyl(0.0, rng.randf_range(4, 9), h, 6)
-		m.material_override = rock
-		m.position = Vector3(cos(a) * d, h * 0.5 - 2.0, sin(a) * d)
-		m.rotation.y = rng.randf() * TAU
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(m)
-	for i in 7:
-		var a := TAU * i / 7.0 + 0.4
-		var d := rng.randf_range(18, 26)
-		var island := Node3D.new()
-		island.position = Vector3(cos(a) * d, rng.randf_range(5, 10), sin(a) * d)
-		island.name = "Island%d" % i
-		add_child(island)
-		MF.part(island, MF.cyl(rng.randf_range(1.2, 2.2), 0.1, rng.randf_range(1.8, 3.0), 7), rock, Vector3(0, -1.0, 0))
-		MF.part(island, MF.cyl(rng.randf_range(1.3, 2.3), rng.randf_range(1.3, 2.3), 0.35, 7), MF.mat(Color(0.2, 0.3, 0.18), 0.0, 1.0), Vector3(0, 0.1, 0))
-		if i % 2 == 0:
-			var c := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.3
-			sm.height = 1.0
-			sm.radial_segments = 6
-			sm.rings = 2
-			c.mesh = sm
-			c.material_override = MF.crystal(Color(0.4, 0.8, 1.0) if i % 4 == 0 else Color(1.0, 0.5, 0.7))
-			c.position = Vector3(0, 0.9, 0)
-			island.add_child(c)
-	# 星空與漂浮微光
-	var motes := MF.particles(self, Color(0.8, 0.75, 1.0, 0.5), 80, 6.0, Vector3(0, 0.3, 0), 1.0, 0.1, Vector3.ZERO, 12.0)
-	motes.position = Vector3(0, 2.5, 0)
-	motes.visibility_aabb = AABB(Vector3(-20, -5, -20), Vector3(40, 20, 40))
+## 場邊反應：n 名學生歡呼
+func cheer(n := 5) -> void:
+	for i in n:
+		if crowd.is_empty():
+			return
+		var c = crowd.pick_random()
+		if c.action == "":
+			c.play("cheer", randf_range(0.9, 1.6))
 
 
 # ---------------------------------------------------------------- 區域
@@ -433,15 +214,14 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 
 
 func _build_dais(pos: Vector3, h: float, color: Color) -> void:
-	var stone := MF.mat(Color(0.34, 0.31, 0.38), 0.0, 0.9)
-	var dark := MF.mat(Color(0.23, 0.21, 0.27), 0.0, 0.95)
-	var n := Node3D.new()
-	n.position = pos
-	add_child(n)
-	if h > 0.5:
-		MF.part(n, MF.cyl(1.5, 1.62, h * 0.5, 8), dark, Vector3(0, h * 0.25, 0), Vector3(0, 22.5, 0))
-	MF.part(n, MF.cyl(1.22, 1.32, h, 8), stone, Vector3(0, h * 0.5, 0), Vector3(0, 22.5, 0))
-	MF.part(n, MF.cyl(1.24, 1.24, 0.05, 8), MF.mat(color.darkened(0.25), 0.5), Vector3(0, h - 0.06, 0), Vector3(0, 22.5, 0))
+	Hall.prop(self, "dais", pos, 0.0, Vector3(1, h, 1))
+	# 隊伍顏色的鑲邊
+	var rim := MeshInstance3D.new()
+	rim.mesh = MF.cyl(1.31, 1.31, 0.07, 8)
+	rim.material_override = Ink.plain(color, 1, 1.4)
+	rim.position = pos + Vector3(0, h - 0.10, 0)
+	rim.rotation_degrees.y = 22.5
+	add_child(rim)
 
 
 func zone_of(seat: int) -> Dictionary:
@@ -516,28 +296,31 @@ func _process(delta: float) -> void:
 			var w: float = z["current"][key]
 			p.amount_ratio = clampf(w, 0.0, 1.0)
 			p.emitting = w > 0.02
+	var pg := clampf(plague_total / 12.0, 0.0, 1.0)
+	if absf(pg - _sick) > 0.002:
+		_sick = move_toward(_sick, pg, delta * 0.4)
+		var paper := PAPER.lerp(PAPER_SICK, _sick)      # 瘟疫蔓延時，連紙頁都泛黃發霉
+		env.background_color = paper
+		RenderingServer.global_shader_parameter_set("paper_color", paper)
+		changed = true
 	if changed:
 		_push_floor_uniforms()
-	if center_mat != null:
-		center_mat.set_shader_parameter("spin", t * 0.15)
 	if direction_arrows != null:
 		direction_arrows.rotation.y -= delta * 0.35 * direction
-		var target_scale := -1.0 if direction == -1 else 1.0
-		direction_arrows.scale.x = move_toward(direction_arrows.scale.x, target_scale, delta * 3.0)
-	var crystal := get_node_or_null("Crystal")
-	if crystal != null:
-		crystal.rotation.y += delta * 0.6
-		crystal.position.y = 1.4 + sin(t * 1.3) * 0.15
-	for l in braziers:
-		(l as OmniLight3D).light_energy = 1.4 + sin(t * 9.0 + l.get_instance_id() % 7) * 0.15 + randf() * 0.12
-	for c in get_children():
-		if c.name.begins_with("Island"):
-			c.position.y += sin(t * 0.5 + c.get_index()) * delta * 0.15
-	if env != null:
-		var pg := clampf(plague_total / 12.0, 0.0, 1.0)
-		env.fog_light_color = Color(0.32, 0.25, 0.42).lerp(Color(0.22, 0.38, 0.14), pg)
-		env.fog_density = lerpf(0.008, 0.02, pg)
-		cloud_mat.set_shader_parameter("tint", Color(0.34, 0.24, 0.5).lerp(Color(0.24, 0.42, 0.16), pg))
+		direction_arrows.scale.x = move_toward(direction_arrows.scale.x, -1.0 if direction == -1 else 1.0, delta * 3.0)
+	if not hits.is_empty():
+		for h in hits:
+			h[1] += delta * 0.9
+		hits = hits.filter(func(h): return h[1] < 1.0)
+		_push_hits()
+	_murmur -= delta
+	if _murmur <= 0.0:
+		_murmur = randf_range(3.0, 7.0)
+		cheer(1)
+
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("paper_color", PAPER)
 
 
 func _push_floor_uniforms() -> void:
@@ -567,4 +350,5 @@ func _push_floor_uniforms() -> void:
 	floor_mat.set_shader_parameter("zone_color", zcol)
 	floor_mat.set_shader_parameter("zone_angle", zang)
 	floor_mat.set_shader_parameter("zone_count", zones.size())
-	floor_mat.set_shader_parameter("plague_global", clampf(plague_total / 10.0, 0.0, 1.0))
+	floor_mat.set_shader_parameter("plague_global", _sick)
+	floor_mat.set_shader_parameter("circle_dir", float(-direction))
