@@ -30,7 +30,7 @@ var _murmur := 3.0
 
 
 func build(player_count: int, local_seat: int, seat_count: int) -> void:
-	radius = 9.2 if player_count == 2 else 11.2
+	radius = 9.2 if player_count == 2 else 10.3
 	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(radius + 4.5, radius + 13.0))
 	_build_environment()
 	_build_floor()
@@ -178,14 +178,14 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var outward := Vector3(cos(ang), 0, sin(ang))
 		var forward := -outward
 		var right := Vector3(-outward.z, 0, outward.x)
-		var row_r := 2.75 if n == 2 else (4.3 if n == 3 else 4.7)
-		var hero_r := (6.0 if k == 0 else 6.1) if n == 2 else (7.6 if n == 3 else 7.9)
+		var row_r := 2.75 if n == 2 else (3.8 if n == 3 else 4.15)
+		var hero_r := (6.0 if k == 0 else 6.1) if n == 2 else (6.9 if n == 3 else 7.0)
 		var dais := 0.35 if k == 0 else (0.95 if n == 2 else 0.65)     # 高台：讓英雄不被前排召喚物擋住
 		var gap := 1.75 if n == 2 else (1.6 if n == 3 else 1.5)
 		var stagger := 0.0 if k == 0 or n == 2 or absf(outward.x) < 0.3 else 0.62   # 側邊玩家交錯排列，避免前後遮擋
 		var hero_at := outward * hero_r
-		if n == 2 and k == 0:              # 自己的英雄站在左側，像越過肩膀看出去，不擋住場上的召喚物
-			hero_at = outward * 4.3 - right * 4.9 * signf(right.x)
+		if k == 0:                         # 自己的英雄站在左側，像越過肩膀看出去，不擋住場上的召喚物
+			hero_at = outward * (4.3 if n == 2 else 6.5) - right * (4.9 if n == 2 else 4.6) * signf(right.x)
 		var slots := []
 		for i in 5:
 			var off := (i - 2) * gap
@@ -195,8 +195,8 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 			var side := -1.0 if i % 2 == 0 else 1.0
 			var lvl := float(i / 2)
 			var dx := (2.2 if n == 2 else 1.9) + lvl * 0.35
-			if n == 2 and k == 0:
-				devs.append(outward * 4.9 - right * signf(right.x) * (2.5 - i * 1.15))
+			if k == 0:
+				devs.append(outward * (4.9 if n == 2 else 5.9) - right * signf(right.x) * (2.5 - i * 1.15))
 			else:
 				devs.append(outward * (hero_r - 0.3 - lvl * 0.95) + right * side * dx)
 		var z := {

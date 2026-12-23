@@ -245,6 +245,24 @@ def crest(size=512):
     im.resize((size // 2, size // 2), Image.LANCZOS).save(os.path.join(OUT, "crest_ink.png"), optimize=True)
 
 
+def icon(size=256):
+    """視窗與執行檔圖示：深藍皮面書封上的紋章；另存一張開機畫面"""
+    k = 4
+    im = Image.new("RGBA", (size * k, size * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    e = size * k
+    d.rounded_rectangle([0, 0, e - 1, e - 1], e * 0.17, fill=hexrgb(INK) + (255,))
+    d.rounded_rectangle([e * 0.022] * 2 + [e * 0.978] * 2, e * 0.155, fill=hexrgb(GOLD) + (255,))
+    d.rounded_rectangle([e * 0.060] * 2 + [e * 0.940] * 2, e * 0.125, fill=hexrgb(INK) + (255,))
+    d.rounded_rectangle([e * 0.074] * 2 + [e * 0.926] * 2, e * 0.115, fill=hexrgb(NAVY) + (255,))
+    crest_shapes(d, e / 2, e * 0.52, e * 0.415, hexrgb("#e3b653") + (255,), hexrgb(NAVY2) + (255,), hexrgb("#8fd8ff") + (255,))
+    im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, "..", "..", "icon.png"), optimize=True)
+    ink = Image.open(os.path.join(OUT, "crest_ink.png")).convert("RGBA")
+    bg = Image.new("RGBA", ink.size, hexrgb(PAPER) + (255,))
+    bg.alpha_composite(ink)
+    bg.convert("RGB").save(os.path.join(OUT, "splash.png"), optimize=True)
+
+
 def seal(kind, size=128):
     """單位腳邊的數值蠟封：攻擊（銅盾上的劍）、生命（紅蠟滴）、護盾、裝置次數"""
     S = size * 4
@@ -323,7 +341,7 @@ def seals():
         seal(k).save(os.path.join(OUT, f"seal_{k}.png"), optimize=True)
 
 
-ALL = {"seals": seals, "floor": floor, "noise": noise, "paper": paper, "crest": crest, "banner": banner}
+ALL = {"seals": seals, "floor": floor, "noise": noise, "paper": paper, "crest": crest, "icon": icon, "banner": banner}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

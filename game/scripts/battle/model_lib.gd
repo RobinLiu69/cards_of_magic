@@ -44,6 +44,7 @@ static func make(id: String, palette := "arcane", outline := 2.0) -> Dictionary:
 			(m.next_pass as ShaderMaterial).set_shader_parameter("form_height", h)
 		mi.set_surface_override_material(i, m)
 		out["mats"].append(m)
+	root.set_meta("mats", out["mats"])      # 讓材質活得比網格久，釋放時引擎才不會抓到失效的材質
 	return out
 
 

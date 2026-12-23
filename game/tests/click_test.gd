@@ -1,6 +1,6 @@
 extends Node
 ## 真人操作測試：用滑鼠事件從主選單開始，一路點到對戰結束、再來一場、返回。
-## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1 --speed=3 --max=300 --shots=資料夾
+## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1 --speed=3 --max=300 --shots=資料夾 [--lite=1]
 
 const Main := preload("res://scenes/main.tscn")
 
@@ -22,6 +22,8 @@ func _ready() -> void:
 	Profile.data["settings"]["anim_speed"] = float(opts.get("speed", "3"))
 	main = Main.instantiate()
 	add_child(main)
+	if opts.has("lite") and main.backdrop != null:
+		main.backdrop.visible = false
 	await _wait(1.0)
 	await _press("單人對戰")
 	await _wait(0.5)
@@ -32,6 +34,10 @@ func _ready() -> void:
 		print("FAIL 沒有進入對戰")
 		get_tree().quit(1)
 		return
+	if opts.has("lite"):                                       # 只測操作：不畫場地，軟體繪圖也跑得快
+		get_tree().root.scaling_3d_scale = 0.25
+		main.view.arena.sun.shadow_enabled = false
+		main.view.arena.visible = false
 	await _play()
 	await _wait(2.0)
 	print("CLICKS %d kinds=%s missed=%s gold=%d stats=%s" % [clicks, str(kinds), str(missed), int(Profile.data["gold"]), str(Profile.data["stats"])])
@@ -47,6 +53,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	if int(elapsed / 30.0) != int((elapsed - delta) / 30.0):
+		print("%d 秒，點擊 %d 次，%s" % [int(elapsed), clicks, "" if main == null or main.view == null else main.view.hud.turn_label.text])
 
 
 func _play() -> void:
@@ -187,6 +195,7 @@ func _find_button(n: Node, text: String) -> Button:
 
 func _click(pos: Vector2) -> void:
 	clicks += 1
+	pos = get_tree().root.get_final_transform() * pos          # 視窗比畫布小時也點得準
 	var m := InputEventMouseMotion.new()
 	m.position = pos
 	m.global_position = pos

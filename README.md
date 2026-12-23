@@ -1,12 +1,16 @@
 # 魔法卡牌對戰（Cards of Magic）
 
-用 Godot 4.8 製作的 3D 奇幻卡牌對戰遊戲。五個派系、10 位可出戰的英雄、91 張卡；召喚出來的怪物會真的站在競技場上打架，場地也會跟著元素、瘟疫和派系改變。
+用 Godot 4.8 製作的 3D 奇幻卡牌對戰遊戲，舞台是克魯德帝國的魔法學院。五個派系、10 位可出戰的英雄、91 張卡；召喚出來的怪物會真的站在決鬥場上打架，場地也會跟著元素、瘟疫和派系改變。整個遊戲長得像學院課本裡活過來的銅版插圖。
 
 ![四人對戰](docs/images/battle.jpg)
 
 - 2～4 人各自為戰：單人打電腦，或開房跟朋友連線（空位可以放電腦）
 - 組牌組、抽卡包、用粉塵合成、圖鑑與英雄故事
-- 卡牌內容見 [卡牌設計總表](docs/cards.md)，規則與每張卡的判定見 [規則](docs/rules.md)
+- 卡牌內容見 [卡牌設計總表](docs/cards.md)，規則與每張卡的判定見 [規則](docs/rules.md)，畫風與素材製作見 [美術設定](docs/art_direction.md)
+
+| 主選單 | 卡牌 |
+| --- | --- |
+| ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
 
 ## 執行
 
@@ -60,9 +64,13 @@ godot --path game
 | `game/scripts/battle/` | 3D 戰場、怪物模型、法術特效、對戰介面 |
 | `game/scripts/ui/` | 選單、組牌、抽卡、圖鑑 |
 | `game/tests/` | 自動測試 |
+| `game/tools/` | 拍攝卡牌插圖的工具 |
 | `docs/rules.md` | 規則與判定 |
 | `docs/cards.md` | 卡牌總表，由腳本產生 |
+| `docs/art_direction.md` | 畫風、色彩與素材重製方法 |
 | `scripts/build_docs.py` | 檢查卡牌資料並重新產生總表 |
+| `scripts/build_models.py`、`scripts/modelkit/` | 產生 3D 模型 |
+| `scripts/build_textures.py`、`scripts/ui_textures.py` | 產生貼圖、介面與卡框 |
 | `scripts/build_audio.py` | 合成音效與配樂 |
 | `scripts/build_fonts.py` | 產生只含遊戲用字的中文字型 |
 
@@ -116,4 +124,4 @@ godot --headless --path game tests/net_test.tscn -- --role=client --name=小明
 
 ## 素材授權
 
-字型取自 Noto Sans TC 與 Noto Serif TC（SIL Open Font License，見 `game/assets/fonts/OFL.txt`）。模型、特效、音效與配樂都由本專案的程式產生。
+字型取自霞鶩文楷 TC（LXGW WenKai TC）與仙人掌明體（Cactus Classical Serif），皆為 SIL Open Font License，授權全文在 `game/assets/fonts/`。模型、貼圖、卡牌插圖、特效、音效與配樂都由本專案的程式產生。

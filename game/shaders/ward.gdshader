@@ -22,5 +22,5 @@ void fragment() {
 	vec3 c = mix(mid, bright, clamp(edge + g * 0.6 + glint + front, 0.0, 1.0));
 	c = mix(c, deep, line);
 	ALBEDO = c;
-	ALPHA = clamp(0.07 + f * f * 0.32 + g * 0.42 + edge * 0.5 + line + glint * 0.8 + front, 0.0, 1.0) * alpha;
+	ALPHA = clamp(0.02 + f * f * 0.30 + g * (0.10 + f * 0.40) + edge * 0.5 + line + glint * 0.8 + front, 0.0, 1.0) * alpha;
 }

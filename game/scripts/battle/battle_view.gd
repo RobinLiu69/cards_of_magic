@@ -66,9 +66,10 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 		camera.position = Vector3(0, 7.6, 12.0)
 		camera.look_at(Vector3(0, 0.35, -0.55), Vector3.UP)
 	else:
-		camera.fov = 50.0
-		camera.position = Vector3(0, 16.5, 14.6)
-		camera.look_at(Vector3(0, 0, 1.0), Vector3.UP)
+		unit_scale = 1.22
+		camera.fov = 46.0
+		camera.position = Vector3(0, 14.0, 14.6)
+		camera.look_at(Vector3(0, 0, 0.35), Vector3.UP)
 	camera.current = true
 	cam_base = camera.transform
 	vfx = VFX.new(self)
@@ -342,7 +343,7 @@ func _spawn_hero(p: Dictionary):
 	node.scale = Vector3.ONE * unit_scale
 	node.clicked.connect(_on_unit_clicked)
 	node.hovered.connect(_on_unit_hovered)
-	if seat == local_seat and players.size() <= 2:     # 自己的英雄靠左下角：數值移到身側，不被資訊框蓋住
+	if seat == local_seat:     # 自己的英雄靠左下角：數值移到身側，不被資訊框蓋住
 		node.plate.position = Vector3(0.95, 0.30, 0.10)
 	units[int(p["hero_uid"])] = node
 	return node
