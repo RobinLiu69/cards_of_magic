@@ -28,7 +28,7 @@ func open(_args := {}) -> void:
 	var row := UiTheme.hbox(16)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.add_child(row)
-	buy_btn = UiTheme.button("", 24, 340, 64)
+	buy_btn = UiTheme.brass(UiTheme.button("", 24, 340, 64))
 	buy_btn.set_meta("silent", true)
 	buy_btn.pressed.connect(_buy)
 	row.add_child(buy_btn)
@@ -58,37 +58,49 @@ func _show_pack() -> void:
 	pack.pivot_offset = pack.size * 0.5
 	pack.mouse_filter = Control.MOUSE_FILTER_STOP
 	stage.add_child(pack)
-	var p := Panel.new()
-	p.size = pack.size
-	var s := UiTheme.box(Color(0.2, 0.1, 0.38), UiTheme.GOLD_BRIGHT, 5, 16, 26)
-	s.shadow_color = Color(0.6, 0.35, 1.0, 0.55)
-	p.add_theme_stylebox_override("panel", s)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pack.add_child(p)
-	var art := ColorRect.new()
-	art.position = Vector2(16, 60)
-	art.size = Vector2(218, 230)
-	art.material = preload("res://scripts/ui/card_art.gd").material("arcane_missiles")
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pack.add_child(art)
-	var star := UiTheme.title("★", 96)
-	star.position = Vector2(0, 100)
-	star.size = Vector2(250, 140)
-	star.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var book := TextureRect.new()                        # 卡包是一本用緞帶與蠟封封好的《基礎魔導概論》
+	book.texture = preload("res://assets/textures/card_back.webp")
+	book.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	book.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	book.size = pack.size
+	book.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in 4:                                          # 書口的紙頁
+		var page := Panel.new()
+		page.size = pack.size - Vector2(10, 14)
+		page.position = Vector2(15 - k * 2.5, 12 - k * 1.5)
+		page.add_theme_stylebox_override("panel", UiTheme.box(Color("efe5cb"), Color("6b5a40"), 1, 6, 10 if k == 0 else 0))
+		page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pack.add_child(page)
+	pack.add_child(book)
+	for r in [Rect2(0, 262, 250, 26), Rect2(188, 0, 26, 350)]:
+		var ribbon := Panel.new()
+		ribbon.position = r.position
+		ribbon.size = r.size
+		var rs := UiTheme.box(Color("9c2622"), Color("5a1016"), 1, 0)
+		ribbon.add_theme_stylebox_override("panel", rs)
+		ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pack.add_child(ribbon)
+	var wax := TextureRect.new()
+	wax.texture = preload("res://assets/textures/seal_hp.png")
+	wax.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wax.position = Vector2(201 - 41, 275 - 41)
+	wax.size = Vector2(82, 82)
+	wax.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pack.add_child(wax)
+	var star := TextureRect.new()
+	star.texture = preload("res://assets/textures/ui_star.png")
+	star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	star.position = Vector2(201 - 17, 275 - 18)
+	star.size = Vector2(34, 34)
+	star.modulate = Color("ff9a86")
 	star.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pack.add_child(star)
-	var t := UiTheme.title("魔法卡包", 32)
-	t.position = Vector2(0, 8)
-	t.size = Vector2(250, 48)
+	var t := UiTheme.label("魔法卡包", 26, UiTheme.GOLD_BRIGHT, 800, true)
+	t.position = Vector2(0, 26)
+	t.size = Vector2(250, 40)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pack.add_child(t)
-	var b := UiTheme.label("五大派系", 19, UiTheme.GOLD_BRIGHT, 700)
-	b.position = Vector2(0, 302)
-	b.size = Vector2(250, 30)
-	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pack.add_child(b)
 	pack.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and not buy_btn.disabled:
 			_buy())
@@ -129,7 +141,7 @@ func _buy() -> void:
 	tw.tween_property(pack, "rotation", 0.0, 0.05)
 	await tw.finished
 	Sfx.play("pack_open")
-	_burst(stage.size * 0.5, Color(0.8, 0.6, 1.0), 70)
+	_burst(stage.size * 0.5, Color("3f9be0"), 70)
 	var tw2 := pack.create_tween().set_parallel(true)
 	tw2.tween_property(pack, "scale", Vector2(1.5, 1.5), 0.28)
 	tw2.tween_property(pack, "modulate:a", 0.0, 0.28)
@@ -201,7 +213,7 @@ func _flip(i: int, delay: float) -> void:
 		var g := Panel.new()
 		g.size = cv.size + Vector2(20, 20)
 		g.position = Vector2(-10, -10)
-		var s := UiTheme.box(Color(0, 0, 0, 0), col, 4, 20)
+		var s := UiTheme.box(Color(col, 0.35), col, 4, 20)
 		s.shadow_color = Color(col.r, col.g, col.b, 0.55 * GLOW[rarity])
 		s.shadow_size = int(26 * GLOW[rarity])
 		g.add_theme_stylebox_override("panel", s)
@@ -209,9 +221,8 @@ func _flip(i: int, delay: float) -> void:
 		g.show_behind_parent = true
 		cv.add_child(g)
 	var text: String = "新卡！" if r["new"] else ("+%d 粉塵" % int(r["dust"]) if int(r["dust"]) > 0 else "擁有 %d 張" % Profile.owned(str(r["id"])))
-	var tag := UiTheme.label("%s　%s" % [CardDB.RARITY_NAMES[rarity], text], 19, col.lerp(Color.WHITE, 0.25), 800)
-	tag.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	tag.add_theme_constant_override("outline_size", 6)
+	var tag := UiTheme.label("%s　%s" % [CardDB.RARITY_NAMES[rarity], text], 19, col, 800)
+	UiTheme.halo(tag, 7)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.position = Vector2(-20, cv.size.y + 12)
 	tag.size = Vector2(cv.size.x + 40, 30)
@@ -240,8 +251,9 @@ func _burst(pos: Vector2, col: Color, amount: int) -> void:
 	p.scale_amount_min = 3.0
 	p.scale_amount_max = 7.0
 	var g := Gradient.new()
-	g.set_color(0, col.lerp(Color.WHITE, 0.5))
-	g.set_color(1, Color(col.r, col.g, col.b, 0.0))
+	g.set_color(0, col)
+	g.set_color(1, Color(col, 0.0))
+	g.add_point(0.7, col.darkened(0.25))
 	p.color_ramp = g
 	stage.add_child(p)
 	p.emitting = true

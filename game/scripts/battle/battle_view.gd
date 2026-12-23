@@ -526,7 +526,7 @@ func _ev_turn(ev: Dictionary) -> void:
 	var seat := int(ev["seat"])
 	var mine := seat == local_seat
 	Sfx.play("turn")
-	hud.turn_banner("你的回合" if mine else "%s 的回合" % player_name(seat), UiTheme.GOLD_BRIGHT if mine else seat_color(seat).lerp(Color.WHITE, 0.3))
+	hud.turn_banner("你的回合" if mine else "%s 的回合" % player_name(seat), UiTheme.HEAD if mine else seat_color(seat))
 	var h = units.get(hero_uid(seat))
 	if h != null:
 		vfx.magic_circle(h.global_position, seat_palette(seat), 1.7, 1.0)
@@ -542,7 +542,7 @@ func _ev_play(ev: Dictionary) -> void:
 	var who := "%s%s" % [player_name(seat), "（古書）" if ev.get("recast", false) else ""]
 	var dur := 0.75 if ctype == "spell" else 0.45
 	hud.reveal_card(cid, who, dur / vfx.speed, seat == local_seat)
-	hud.add_log("%s 打出「%s」" % [player_name(seat), CardDB.card_name(cid)], seat_color(seat).lerp(Color.WHITE, 0.4))
+	hud.add_log("%s 打出「%s」" % [player_name(seat), CardDB.card_name(cid)], seat_color(seat))
 	await vfx.wait(maxf(dur * 0.8 - 0.28, 0.05))
 	var h = units.get(hero_uid(seat))
 	if h != null and not h.dying:
@@ -817,7 +817,7 @@ func _ev_device(ev: Dictionary) -> void:
 	if n != null:
 		n.glow_pulse(Ink.PALETTES[_pal(n.card_id)][2], vfx.speed)
 		vfx.burst(n.center_position(), _pal(n.card_id), 14, 2.2, 0.18, 0.6, Vector3(0, 1.0, 0))
-	hud.add_log("%s 使用「%s」" % [player_name(int(ev["seat"])), CardDB.card_name(str(ev["id"]))], seat_color(int(ev["seat"])).lerp(Color.WHITE, 0.4))
+	hud.add_log("%s 使用「%s」" % [player_name(int(ev["seat"])), CardDB.card_name(str(ev["id"]))], seat_color(int(ev["seat"])))
 	await vfx.wait(0.3)
 
 
@@ -929,7 +929,7 @@ func _ev_game_over(ev: Dictionary) -> void:
 	if callbacks.has("rematch") and (callbacks["rematch"] as Callable).is_valid():
 		buttons.append(["再來一局", callbacks["rematch"]])
 	buttons.append([str(callbacks.get("leave_text", "返回主選單")), func(): ui_leave()])
-	hud.show_game_over(title, sub, UiTheme.GOLD_BRIGHT if won else Color(0.85, 0.75, 0.75), buttons)
+	hud.show_game_over(title, sub, UiTheme.HEAD if won else UiTheme.DANGER, buttons)
 
 
 func _hero_of(seat: int) -> String:

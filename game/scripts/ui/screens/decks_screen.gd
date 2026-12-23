@@ -32,7 +32,11 @@ func open(args := {}) -> void:
 	for f in CardDB.faction_ids:
 		var b := UiTheme.button(CardDB.faction_name(f), 17, 0, 46)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_color_override("font_color", CardDB.faction_color(f).lerp(Color.WHITE, 0.35))
+		for k in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(k, UiTheme.skin("ui_slip" if k == "normal" else "ui_slip_on"))
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+			b.add_theme_color_override(k, CardDB.faction_color(f))
+		b.add_theme_constant_override("outline_size", 0)
 		var fid: String = f
 		b.pressed.connect(func(): main.show_screen("builder", {"index": -1, "faction": fid}))
 		row.add_child(b)
@@ -56,7 +60,7 @@ func _fill_detail() -> void:
 	var tv := UiTheme.vbox(4)
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(tv)
-	tv.add_child(UiTheme.label(str(d["name"]), 28, UiTheme.GOLD_BRIGHT, 800, true))
+	tv.add_child(UiTheme.label(str(d["name"]), 28, UiTheme.HEAD, 800, true))
 	tv.add_child(UiTheme.label(CardDB.hero_name(str(d["hero"])), 19, UiTheme.TEXT, 700))
 	tv.add_child(dim_label(str(CardDB.card(str(d["hero"])).get("ability", "")), 15, 480))
 	var is_active: bool = selected == int(Profile.data["selected_deck"])

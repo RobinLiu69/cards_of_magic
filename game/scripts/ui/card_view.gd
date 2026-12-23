@@ -6,12 +6,12 @@ signal right_pressed(view)
 signal hovered(view, on)
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
-const CardArt := preload("res://scripts/ui/card_art.gd")
 const BASE := Vector2(200, 290)
+const FRAME := "res://assets/textures/card_%s.webp"
+const SEAL := {"atk": preload("res://assets/textures/seal_atk.png"), "hp": preload("res://assets/textures/seal_hp.png")}
+const NUMERALS := "〇一二三四五六七八九"
 
-static var _grad_cache := {}
 static var _fit_cache := {}
-static var portrait_provider = null   # 具有 get_portrait(id) -> Texture2D 與 portrait_ready 訊號的物件
 
 var card_id := ""
 var uid := -1
@@ -23,17 +23,14 @@ var face_down := false
 var data := {}
 
 var _root: Control
-var _frame: Panel
-var _art: TextureRect
 var _portrait: TextureRect
-var _glyph: Label
 var _name: Label
 var _type: Label
 var _text: Label
-var _atk: PanelContainer
-var _hp: PanelContainer
+var _atk: TextureRect
+var _hp: TextureRect
 var _count_lbl: Label
-var _back: Panel
+var _back: TextureRect
 var _glow: Panel
 
 
@@ -54,181 +51,84 @@ func _build() -> void:
 		c.queue_free()
 	var db = CardDB
 	var d: Dictionary = db.card(card_id)
-	var col: Color = db.card_color(card_id)
 	var rarity: String = db.rarity(card_id) if db.cards.has(card_id) else "common"
+	var hero: bool = db.heroes.has(card_id)
 	_root = Control.new()
 	_root.scale = Vector2(card_scale, card_scale)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 
-	_glow = Panel.new()
-	_glow.position = Vector2(-7, -7)
-	_glow.size = BASE + Vector2(14, 14)
+	_glow = Panel.new()                                   # 可以打出的卡：邊緣滲出魔力的藍光
+	_glow.position = Vector2(-5, -5)
+	_glow.size = BASE + Vector2(10, 10)
 	var gs := StyleBoxFlat.new()
-	gs.bg_color = Color(0, 0, 0, 0)
-	gs.border_color = Color(1.0, 0.85, 0.35)
-	gs.set_border_width_all(4)
-	gs.set_corner_radius_all(16)
-	gs.shadow_color = Color(1.0, 0.8, 0.3, 0.6)
-	gs.shadow_size = 12
+	gs.bg_color = UiTheme.MANA
+	gs.border_color = Color("d8f3ff")
+	gs.set_border_width_all(2)
+	gs.set_corner_radius_all(13)
+	gs.shadow_color = Color(UiTheme.MANA, 0.65)
+	gs.shadow_size = 13
 	_glow.add_theme_stylebox_override("panel", gs)
 	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_glow.visible = highlight
 	_root.add_child(_glow)
 
-	_frame = Panel.new()
-	_frame.size = BASE
-	var fs := StyleBoxFlat.new()
-	fs.bg_color = col.darkened(0.78)
-	fs.border_color = col.lerp(Color.WHITE, 0.15)
-	fs.set_border_width_all(4)
-	fs.set_corner_radius_all(12)
-	fs.shadow_color = Color(0, 0, 0, 0.5)
-	fs.shadow_size = 6
-	fs.anti_aliasing = true
-	_frame.add_theme_stylebox_override("panel", fs)
-	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_frame)
-
-	var inner := Panel.new()
-	inner.position = Vector2(8, 8)
-	inner.size = BASE - Vector2(16, 16)
-	var is_ := StyleBoxFlat.new()
-	is_.bg_color = Color(0.07, 0.055, 0.11)
-	is_.border_color = UiTheme.GOLD.darkened(0.35)
-	is_.set_border_width_all(1)
-	is_.set_corner_radius_all(8)
-	inner.add_theme_stylebox_override("panel", is_)
-	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(inner)
-
-	_art = TextureRect.new()
-	_art.position = Vector2(12, 38)
-	_art.size = Vector2(176, 112)
-	_art.texture = _gradient(col)
-	_art.stretch_mode = TextureRect.STRETCH_SCALE
-	var has_model: bool = db.heroes.has(card_id) or str(d.get("type", "")) in ["summon", "device"]
-	_art.material = CardArt.material(card_id, has_model)
-	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_art)
-
-	_glyph = UiTheme.label(str(d.get("name", "?")).left(1), 58, Color(1, 1, 1, 0.92), 900, true)
-	_glyph.position = _art.position
-	_glyph.size = _art.size
-	_glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_glyph.add_theme_color_override("font_outline_color", col.darkened(0.6))
-	_glyph.add_theme_constant_override("outline_size", 12)
-	_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_glyph)
-
-	_portrait = TextureRect.new()
-	_portrait.position = _art.position
-	_portrait.size = _art.size
+	_root.add_child(_picture(load(FRAME % frame_of(card_id)), Rect2(Vector2.ZERO, BASE)))
+	_portrait = _picture(Portraits.get_portrait(card_id), Rect2(12, 38, 176, 112))
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_portrait)
-	if has_model:
-		_request_portrait()
+	if _portrait.texture == null and Portraits.enabled:
+		Portraits.portrait_ready.connect(_on_portrait_ready)
 
-	var art_border := Panel.new()
-	art_border.position = _art.position - Vector2(2, 2)
-	art_border.size = _art.size + Vector2(4, 4)
-	var ab := StyleBoxFlat.new()
-	ab.bg_color = Color(0, 0, 0, 0)
-	ab.border_color = col.lerp(UiTheme.GOLD, 0.5)
-	ab.set_border_width_all(2)
-	ab.set_corner_radius_all(4)
-	art_border.add_theme_stylebox_override("panel", ab)
-	art_border.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(art_border)
-
-	_name = UiTheme.label(str(d.get("name", card_id)), 19, UiTheme.GOLD_BRIGHT, 800, true)
-	_name.position = Vector2(10, 9)
-	_name.size = Vector2(180, 28)
-	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	_name.add_theme_constant_override("outline_size", 4)
-	_name.clip_text = true
-	_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_name)
+	_name = _line(str(d.get("name", card_id)), 17, UiTheme.CREAM, Rect2(18, 12, 164, 24), 800, true)
+	_name.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12, 0.85))
+	_name.add_theme_constant_override("outline_size", 5)
 
 	var type_text := ""
-	if db.heroes.has(card_id):
-		type_text = "英雄 · %s" % (db.faction_name(str(d.get("faction"))) if d.get("faction") != null else "無派系")
+	if hero:
+		type_text = "英雄・%s" % (db.faction_name(str(d.get("faction"))) if d.get("faction") != null else "無派系")
 	else:
 		type_text = str(db.type_names.get(d.get("type", ""), ""))
 		if d.has("element"):
-			type_text += " · " + str(db.element_names.get(d["element"], ""))
-		type_text += " · " + db.faction_name(str(d.get("faction", "")))
-	_type = UiTheme.label(type_text, 12, col.lerp(Color.WHITE, 0.45), 600)
-	_type.position = Vector2(12, 152)
-	_type.size = Vector2(150, 18)
-	_type.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_type)
+			type_text += "・" + str(db.element_names.get(d["element"], ""))
+		type_text += "・" + db.faction_name(str(d.get("faction", "")))
+	_type = _line(type_text, 11, UiTheme.TEXT_DIM, Rect2(34, 153, 132, 17), 700)
+	var no: int = (db.hero_ids if hero else db.card_ids).find(card_id) + 1
+	var fig := _line("圖%s" % numeral(no) if not hero else "像%s" % numeral(no), 8, UiTheme.TEXT_DIM, Rect2(14, 138, 60, 12), 700)
+	fig.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	fig.add_theme_color_override("font_outline_color", Color(0.95, 0.91, 0.82, 0.9))
+	fig.add_theme_constant_override("outline_size", 3)
 
-	var gem := Panel.new()
-	gem.size = Vector2(12, 12)
-	gem.position = Vector2(176, 156)
-	gem.rotation = deg_to_rad(45)
-	var gstyle := StyleBoxFlat.new()
-	gstyle.bg_color = db.RARITY_COLORS.get(rarity, Color.WHITE)
-	gstyle.border_color = Color(0, 0, 0, 0.6)
-	gstyle.set_border_width_all(1)
-	gem.add_theme_stylebox_override("panel", gstyle)
-	gem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gem.tooltip_text = db.RARITY_NAMES.get(rarity, "")
-	_root.add_child(gem)
+	if not hero:
+		var gem := _picture(preload("res://assets/textures/ui_star.png"), Rect2(170, 153, 17, 17))
+		gem.modulate = db.RARITY_COLORS.get(rarity, Color.WHITE)
+		gem.tooltip_text = db.RARITY_NAMES.get(rarity, "")
+		_root.add_child(gem)
 
-	var body := str(d.get("ability", "")) if db.heroes.has(card_id) else db.full_text(card_id)
-	var text_box := Vector2(172, 78 if d.get("type", "") == "summon" else 104)
+	var body := str(d.get("ability", "") if d.get("ability") != null else "") if hero else str(db.full_text(card_id))
+	var text_box := Vector2(166, 72 if d.get("type", "") == "summon" else 98)
 	var fitted := _fit_text(body, text_box)
-	_text = UiTheme.label(fitted[0], fitted[1], UiTheme.TEXT, 500)
+	_text = UiTheme.label(fitted[0], fitted[1], UiTheme.TEXT, 700)
 	_text.add_theme_constant_override("line_spacing", 0)
 	_text.clip_text = true
 	_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_text.position = Vector2(14, 172)
+	_text.position = Vector2(17, 176)
 	_text.size = text_box
 	_root.add_child(_text)
 
 	if d.get("type", "") == "summon":
-		_atk = _badge(str(int(data.get("atk", d.get("attack", 0)))), Color(0.95, 0.55, 0.15), "攻")
-		_atk.position = Vector2(10, 250)
-		_root.add_child(_atk)
-		_hp = _badge(str(int(data.get("hp", d.get("health", 0)))), Color(0.85, 0.18, 0.2), "血")
-		_hp.position = Vector2(152, 250)
-		_root.add_child(_hp)
+		_atk = _badge("atk", int(data.get("atk", d.get("attack", 0))), Vector2(6, 244), "攻擊力")
+		_hp = _badge("hp", int(data.get("hp", d.get("health", 0))), Vector2(150, 244), "血量")
 
-	_count_lbl = UiTheme.label("", 18, Color.WHITE, 800)
-	_count_lbl.position = Vector2(66, 252)
-	_count_lbl.size = Vector2(68, 30)
-	_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_count_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_count_lbl = _line("", 17, UiTheme.HEAD, Rect2(50, 254, 100, 24), 800)
+	_count_lbl.add_theme_color_override("font_outline_color", Color("f6ecd2"))
 	_count_lbl.add_theme_constant_override("outline_size", 6)
-	_count_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_count_lbl)
 	set_count(count)
 
-	_back = Panel.new()
-	_back.size = BASE
-	var bs := StyleBoxFlat.new()
-	bs.bg_color = Color(0.16, 0.1, 0.3)
-	bs.border_color = UiTheme.GOLD
-	bs.set_border_width_all(5)
-	bs.set_corner_radius_all(12)
-	_back.add_theme_stylebox_override("panel", bs)
-	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var star := UiTheme.label("★", 90, UiTheme.GOLD_BRIGHT, 900, true)
-	star.size = BASE
-	star.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	star.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	star.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_back.add_child(star)
-	var mark := UiTheme.label("魔法卡牌", 18, UiTheme.GOLD, 800, true)
-	mark.position = Vector2(0, 232)
-	mark.size = Vector2(200, 30)
+	_back = _picture(preload("res://assets/textures/card_back.webp"), Rect2(Vector2.ZERO, BASE))
+	var mark := UiTheme.label("基礎魔導概論", 15, UiTheme.GOLD_BRIGHT, 700, true)
+	mark.position = Vector2(0, 220)
+	mark.size = Vector2(200, 24)
 	mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_back.add_child(mark)
@@ -237,12 +137,58 @@ func _build() -> void:
 	_apply_dim()
 
 
+## 卡框依元素或派系
+static func frame_of(id: String) -> String:
+	var d: Dictionary = CardDB.card(id)
+	if d.has("element"):
+		return str(d["element"])
+	var f = d.get("faction")
+	return str(f) if f != null and CardDB.FACTION_COLORS.has(f) else "none"
+
+
+## 課本的圖號：1 → 一、12 → 十二、103 → 一〇三
+static func numeral(n: int) -> String:
+	if n <= 0:
+		return "〇"
+	if n < 100:
+		var t := floori(n / 10.0)
+		return ("" if t == 0 else ("十" if t == 1 else NUMERALS[t] + "十")) + ("" if n % 10 == 0 else NUMERALS[n % 10])
+	var out := ""
+	for c in str(n):
+		out += NUMERALS[int(c)]
+	return out
+
+
+func _picture(tex: Texture2D, r: Rect2) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = tex
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_SCALE
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	t.position = r.position
+	t.size = r.size
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+func _line(text: String, size_px: int, color: Color, r: Rect2, weight := 600, serif := false) -> Label:
+	var l := UiTheme.label(text, size_px, color, weight, serif)
+	l.position = r.position
+	l.size = r.size
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.clip_text = true
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(l)
+	return l
+
+
 ## 依文字量挑選放得下的字級並斷行：回傳 [斷行後文字, 字級]
 static func _fit_text(body: String, box: Vector2) -> Array:
 	var key := "%s|%d" % [body, int(box.y)]
 	if _fit_cache.has(key):
 		return _fit_cache[key]
-	var f: Font = UiTheme.font(500)
+	var f: Font = UiTheme.font(700)
 	var res := [body, 9]
 	for fs in range(14, 8, -1):
 		var wrapped: String = UiTheme.wrap_cjk(body, f, fs, box.x)
@@ -253,65 +199,25 @@ static func _fit_text(body: String, box: Vector2) -> Array:
 	return res
 
 
-func _badge(text: String, color: Color, tip: String) -> PanelContainer:
-	var p := PanelContainer.new()
-	var s := StyleBoxFlat.new()
-	s.bg_color = color.darkened(0.15)
-	s.border_color = Color(1, 0.92, 0.7)
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(19)
-	p.add_theme_stylebox_override("panel", s)
-	p.custom_minimum_size = Vector2(38, 34)
-	p.size = Vector2(38, 34)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := UiTheme.label(text, 20, Color.WHITE, 900)
+## 蠟封或銅牌上的數字
+func _badge(key: String, value: int, pos: Vector2, tip: String) -> TextureRect:
+	var t := _picture(SEAL[key], Rect2(pos, Vector2(44, 44)))
+	t.tooltip_text = tip
+	var l := UiTheme.label(str(value), 21, UiTheme.CREAM, 900)
+	l.size = t.size + Vector2(0, -1)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	l.add_theme_constant_override("outline_size", 5)
-	l.tooltip_text = tip
-	p.add_child(l)
-	return p
-
-
-static func _gradient(col: Color) -> Texture2D:
-	var key := col.to_html()
-	if _grad_cache.has(key):
-		return _grad_cache[key]
-	var g := Gradient.new()
-	g.set_color(0, col.lerp(Color.WHITE, 0.25))
-	g.set_color(1, col.darkened(0.75))
-	g.add_point(0.45, col.darkened(0.2))
-	var t := GradientTexture2D.new()
-	t.gradient = g
-	t.fill = GradientTexture2D.FILL_RADIAL
-	t.fill_from = Vector2(0.5, 0.42)
-	t.fill_to = Vector2(1.05, 1.0)
-	t.width = 128
-	t.height = 96
-	_grad_cache[key] = t
+	l.add_theme_color_override("font_outline_color", Color(0.10, 0.07, 0.12))
+	l.add_theme_constant_override("outline_size", 6)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.add_child(l)
+	_root.add_child(t)
 	return t
 
 
-func _request_portrait() -> void:
-	if portrait_provider == null:
-		return
-	var tex = portrait_provider.get_portrait(card_id)
-	if tex != null:
-		_set_portrait(tex)
-	else:
-		if not portrait_provider.portrait_ready.is_connected(_on_portrait_ready):
-			portrait_provider.portrait_ready.connect(_on_portrait_ready)
-
-
 func _on_portrait_ready(id: String, tex: Texture2D) -> void:
-	if id == card_id and is_instance_valid(self):
-		_set_portrait(tex)
-
-
-func _set_portrait(tex: Texture2D) -> void:
-	_portrait.texture = tex
-	_glyph.visible = false
+	if id == card_id and is_instance_valid(_portrait):
+		_portrait.texture = tex
 
 
 func set_count(n: int) -> void:
@@ -322,7 +228,7 @@ func set_count(n: int) -> void:
 		_count_lbl.text = ""
 	else:
 		_count_lbl.text = "×%d" % n
-		_count_lbl.add_theme_color_override("font_color", Color.WHITE if n > 0 else Color(1, 0.4, 0.4))
+		_count_lbl.add_theme_color_override("font_color", UiTheme.HEAD if n > 0 else UiTheme.DANGER)
 
 
 func set_count_text(text: String) -> void:
@@ -356,7 +262,7 @@ func set_stats(atk: int, hp: int) -> void:
 
 func _apply_dim() -> void:
 	if _root != null:
-		_root.modulate = Color(0.55, 0.55, 0.6) if dimmed else Color.WHITE
+		_root.modulate = Color(0.94, 0.90, 0.82, 0.50) if dimmed else Color.WHITE
 
 
 func _gui_input(event: InputEvent) -> void:

@@ -10,25 +10,25 @@ const CONFIG_PATH := "res://data/game_config.json"
 const NOT_DECKABLE := ["holy_sword", "blessed_disciple", "silent_disciple"]
 
 const FACTION_COLORS := {
-	"elemental": Color(0.95, 0.55, 0.2),
-	"warlock": Color(0.62, 0.25, 0.85),
-	"holy": Color(1.0, 0.86, 0.45),
-	"arcane": Color(0.35, 0.55, 1.0),
-	"plague": Color(0.45, 0.8, 0.3),
+	"elemental": Color("a5521c"),
+	"warlock": Color("5b2f8a"),
+	"holy": Color("9a6d14"),
+	"arcane": Color("2750a0"),
+	"plague": Color("547324"),
 }
 const ELEMENT_COLORS := {
-	"fire": Color(1.0, 0.42, 0.12),
-	"water": Color(0.25, 0.6, 1.0),
-	"wood": Color(0.35, 0.85, 0.35),
-	"wind": Color(0.7, 0.95, 0.9),
-	"earth": Color(0.72, 0.55, 0.32),
+	"fire": Color("b8431a"),
+	"water": Color("1f6c98"),
+	"wood": Color("47752c"),
+	"wind": Color("3f847c"),
+	"earth": Color("85592a"),
 }
 const RARITY_NAMES := {"common": "普通", "rare": "稀有", "epic": "史詩", "legendary": "傳說"}
 const RARITY_COLORS := {
-	"common": Color(0.78, 0.78, 0.8),
-	"rare": Color(0.3, 0.6, 1.0),
-	"epic": Color(0.75, 0.35, 1.0),
-	"legendary": Color(1.0, 0.68, 0.15),
+	"common": Color("8b8475"),
+	"rare": Color("2f7fd0"),
+	"epic": Color("8a3fc0"),
+	"legendary": Color("d98a14"),
 }
 
 var cards := {}
@@ -97,7 +97,7 @@ func hero_name(id: String) -> String:
 
 
 func faction_color(id) -> Color:
-	return FACTION_COLORS.get(id, Color(0.7, 0.7, 0.7))
+	return FACTION_COLORS.get(id, Color("6f675c"))
 
 
 func card_color(id: String) -> Color:

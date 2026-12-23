@@ -34,7 +34,7 @@ func open(_args := {}) -> void:
 	right.add_child(dim_label("多人對戰是各自為戰，最後存活的英雄獲勝。瘟疫會往右邊的玩家傳遞。", 16, 640))
 	error_label = UiTheme.label("", 17, UiTheme.DANGER, 600)
 	right.add_child(error_label)
-	start_btn = UiTheme.button("開始對戰", 28, 0, 70)
+	start_btn = UiTheme.brass(UiTheme.button("開始對戰", 28, 0, 70))
 	start_btn.pressed.connect(_start)
 	right.add_child(start_btn)
 	_build_opponents()

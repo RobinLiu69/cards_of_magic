@@ -218,6 +218,28 @@ def pillar():
     return m
 
 
+def nave_arch():
+    """橫跨穿堂的尖拱肋（跨距 10.8，起拱點在柱頂）"""
+    m, rnd = scenery("nave_arch", H + 6), random.Random(9)
+    hw, ys = 5.4, H - 0.1
+    R0, th = hw * 1.06, 0.62
+    a1 = np.arccos((R0 - hw) / R0)
+    n = 9
+    t = np.linspace(0, a1, n + 1)
+    t2 = np.linspace(0, np.arccos((R0 - hw) / (R0 + th)), n + 1)
+    A = np.column_stack([-(R0 - hw) + R0 * np.cos(t), ys + R0 * np.sin(t)])
+    B = np.column_stack([-(R0 - hw) + (R0 + th) * np.cos(t2), ys + (R0 + th) * np.sin(t2)])
+    for s in (1, -1):
+        for i in range(n):
+            q = [(s * A[i][0], A[i][1]), (s * B[i][0], B[i][1]), (s * B[i + 1][0], B[i + 1][1]), (s * A[i + 1][0], A[i + 1][1])]
+            c = shade(STONE, rnd.uniform(0.86, 1.04))
+            put(m, prism(q, -0.34, 0.34, 0.05, c))
+    top = B[-1][1]
+    put(m, block((0, top - 0.35, 0), (0.30, 0.52, 0.42), 0.06, shade(STONE, 1.05)))
+    put(m, block((0, top - 0.95, 0), (0.17, 0.17, 0.46), 0.05, GOLD), "metal")
+    return m
+
+
 def fence():
     """木板圍欄，一段寬 1.9"""
     m, rnd = scenery("fence", 1.15), random.Random(2)
@@ -315,6 +337,6 @@ def crest_banner():
 
 
 ALL = {
-    "wall_plain": wall_plain, "wall_window": wall_window, "pillar": pillar, "fence": fence, "barrel_target": barrel_target,
+    "wall_plain": wall_plain, "wall_window": wall_window, "pillar": pillar, "nave_arch": nave_arch, "fence": fence, "barrel_target": barrel_target,
     "wand_rack": wand_rack, "lamp": lamp, "dais": dais, "banner_rod": crest_banner,
 }

@@ -14,7 +14,7 @@ var color := Color.WHITE
 
 func setup(deck: Dictionary, i: int, is_selected := false) -> Control:
 	index = i
-	custom_minimum_size = Vector2(0, 84)
+	custom_minimum_size = Vector2(0, 88)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	var faction: String = DeckRules.faction_of(CardDB, deck)
@@ -34,7 +34,7 @@ func setup(deck: Dictionary, i: int, is_selected := false) -> Control:
 	var name_l := UiTheme.label(str(deck.get("name", "牌組")), 21, UiTheme.TEXT, 700)
 	name_l.clip_text = true
 	v.add_child(name_l)
-	v.add_child(UiTheme.label("%s　%s" % [CardDB.faction_name(faction), CardDB.hero_name(hid)], 15, color.lerp(Color.WHITE, 0.4), 600))
+	v.add_child(UiTheme.label("%s　%s" % [CardDB.faction_name(faction), CardDB.hero_name(hid)], 15, color, 700))
 	var errs: Array = DeckRules.validate(CardDB, deck, Profile.collection_limit())
 	var st := UiTheme.label("%d 張　可出戰" % DeckRules.count(deck) if errs.is_empty() else str(errs[0]), 14, UiTheme.GOOD if errs.is_empty() else UiTheme.DANGER, 600)
 	st.clip_text = true
@@ -46,10 +46,7 @@ func setup(deck: Dictionary, i: int, is_selected := false) -> Control:
 
 func set_selected(on: bool) -> void:
 	selected = on
-	var s := UiTheme.box(Color(0.2, 0.14, 0.3, 0.95) if on else Color(0.1, 0.075, 0.17, 0.9), UiTheme.GOLD_BRIGHT if on else color.darkened(0.45), 3 if on else 2, 10, 6 if on else 0)
-	s.content_margin_top = 7
-	s.content_margin_bottom = 7
-	add_theme_stylebox_override("panel", s)
+	add_theme_stylebox_override("panel", UiTheme.skin("ui_slip_on" if on else "ui_slip"))
 
 
 func _gui_input(event: InputEvent) -> void:

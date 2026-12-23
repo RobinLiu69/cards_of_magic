@@ -77,7 +77,7 @@ func open(args := {}) -> void:
 	right.add_child(hero_row)
 	hero_text = dim_label("", 14)
 	right.add_child(hero_text)
-	count_label = UiTheme.label("", 22, UiTheme.GOLD_BRIGHT, 800)
+	count_label = UiTheme.label("", 22, UiTheme.HEAD, 800)
 	right.add_child(count_label)
 	list = scroll_box(right, 4)
 	error_label = UiTheme.label("", 15, UiTheme.DANGER, 600)
@@ -94,7 +94,7 @@ func open(args := {}) -> void:
 		dirty = true
 		_refresh())
 	br.add_child(clear)
-	save_btn = UiTheme.button("儲存", 22, 0, 54)
+	save_btn = UiTheme.brass(UiTheme.button("儲存", 22, 0, 54))
 	save_btn.pressed.connect(_save)
 	right.add_child(save_btn)
 	_fill_heroes()
@@ -115,7 +115,8 @@ func _fill_heroes() -> void:
 		var b := UiTheme.button("", 16, 0, 84)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var on: bool = hid == deck["hero"]
-		b.add_theme_stylebox_override("normal", UiTheme.box(Color(0.2, 0.14, 0.3) if on else Color(0.08, 0.06, 0.13), UiTheme.GOLD_BRIGHT if on else UiTheme.GOLD.darkened(0.5), 3 if on else 2, 8))
+		for k in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(k, UiTheme.skin("ui_slip_on" if on or k == "hover" else "ui_slip"))
 		var v := UiTheme.vbox(0)
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -202,7 +203,9 @@ func _refresh() -> void:
 	ids.sort_custom(func(a, b): return CardDB.card_ids.find(a) < CardDB.card_ids.find(b))
 	for cid in ids:
 		var row := PanelContainer.new()
-		var st := UiTheme.box(CardDB.card_color(cid).darkened(0.72), CardDB.card_color(cid).darkened(0.3), 1, 6)
+		var st := UiTheme.box(Color("f3e9ce"), CardDB.card_color(cid), 0, 0)
+		st.border_width_left = 6
+		st.border_width_bottom = 1
 		st.content_margin_top = 3
 		st.content_margin_bottom = 3
 		row.add_theme_stylebox_override("panel", st)
@@ -213,7 +216,7 @@ func _refresh() -> void:
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rh.add_child(nl)
 		rh.add_child(UiTheme.label(str(CardDB.type_names.get(CardDB.card(cid).get("type", ""), "")), 13, UiTheme.TEXT_DIM, 500))
-		rh.add_child(UiTheme.label("×%d" % int(deck["cards"][cid]), 18, UiTheme.GOLD_BRIGHT, 800))
+		rh.add_child(UiTheme.label("×%d" % int(deck["cards"][cid]), 18, UiTheme.HEAD, 800))
 		var target: String = cid
 		row.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed:
@@ -222,7 +225,7 @@ func _refresh() -> void:
 		list.add_child(row)
 	var total := DeckRules.count(deck)
 	count_label.text = "%d / %d 張" % [total, DeckRules.DECK_SIZE]
-	count_label.add_theme_color_override("font_color", UiTheme.GOOD if total == DeckRules.DECK_SIZE else UiTheme.GOLD_BRIGHT)
+	count_label.add_theme_color_override("font_color", UiTheme.GOOD if total == DeckRules.DECK_SIZE else UiTheme.HEAD)
 	var errs: Array = DeckRules.validate(CardDB, deck, Profile.collection_limit())
 	error_label.text = "" if errs.is_empty() else UiTheme.wrap_cjk(str(errs[0]), UiTheme.font(600), 15, 350)
 
@@ -251,4 +254,4 @@ func _save() -> void:
 	dirty = false
 	var errs: Array = DeckRules.validate(CardDB, deck, Profile.collection_limit())
 	main.show_screen("decks", {"index": idx})
-	main.toast("已儲存" if errs.is_empty() else "已儲存，但還不能出戰：%s" % errs[0], UiTheme.GOLD_BRIGHT if errs.is_empty() else UiTheme.DANGER)
+	main.toast("已儲存" if errs.is_empty() else "已儲存，但還不能出戰：%s" % errs[0], UiTheme.HEAD if errs.is_empty() else UiTheme.DANGER)

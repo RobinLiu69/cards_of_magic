@@ -45,7 +45,7 @@ func _ready() -> void:
 	overlay_root.theme = root.theme
 	layer.add_child(overlay_root)
 	fade = ColorRect.new()
-	fade.color = Color(0, 0, 0, 1)
+	fade.color = Color(UiTheme.PAPER, 1)
 	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay_root.add_child(fade)
@@ -89,8 +89,8 @@ func _fade_in(dur: float) -> void:
 	fade.create_tween().tween_property(fade, "color:a", 0.0, dur)
 
 
-func toast(text: String, color := UiTheme.GOLD_BRIGHT) -> void:
-	var p := UiTheme.panel(Color(0.08, 0.06, 0.15, 0.96), color, 12)
+func toast(text: String, color := UiTheme.HEAD) -> void:
+	var p := UiTheme.panel()
 	var l := UiTheme.label(text, 20, color, 700)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
@@ -134,7 +134,7 @@ func _modal(width := 560.0) -> Control:
 	holder.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay_root.add_child(holder)
 	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.6)
+	bg.color = Color(0.16, 0.12, 0.14, 0.45)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(bg)
@@ -142,7 +142,7 @@ func _modal(width := 560.0) -> Control:
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(cc)
-	var p := UiTheme.panel(Color(0.09, 0.065, 0.16, 0.98), UiTheme.GOLD, 16)
+	var p := UiTheme.panel()
 	p.custom_minimum_size = Vector2(width, 0)
 	cc.add_child(p)
 	var v := UiTheme.vbox(16)

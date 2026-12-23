@@ -1,5 +1,5 @@
 extends Control
-## 選單畫面的共用底層：暗色背景、標題列、返回鈕、金幣顯示。
+## 選單畫面的共用底層：紙色背景、標題列、返回鈕、金幣顯示。
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const CardView := preload("res://scripts/ui/card_view.gd")
@@ -25,8 +25,8 @@ func go_back() -> void:
 func frame(title_text: String, dim := 0.62, show_money := false) -> void:
 	for c in get_children():
 		c.queue_free()
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.02, 0.07, dim)
+	var bg := ColorRect.new()                             # 背景的穿堂淡進紙裡
+	bg.color = Color(UiTheme.PAPER, clampf(dim + 0.16, 0.0, 0.92))
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(bg)
@@ -48,7 +48,7 @@ func frame(title_text: String, dim := 0.62, show_money := false) -> void:
 	var tl := UiTheme.title(title_text, 38)
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tl)
-	money_label = UiTheme.label("", 22, UiTheme.GOLD_BRIGHT, 700)
+	money_label = UiTheme.halo(UiTheme.label("", 22, UiTheme.HEAD, 700))
 	money_label.visible = show_money
 	head.add_child(money_label)
 	refresh_money()
@@ -60,14 +60,14 @@ func refresh_money() -> void:
 
 
 func section(title_text: String, expand := true) -> VBoxContainer:
-	var p := UiTheme.panel(Color(0.07, 0.05, 0.13, 0.9))
+	var p := UiTheme.panel()
 	if expand:
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var v := UiTheme.vbox(10)
 	p.add_child(v)
 	if title_text != "":
-		v.add_child(UiTheme.label(title_text, 22, UiTheme.GOLD_BRIGHT, 700, true))
+		v.add_child(UiTheme.label(title_text, 22, UiTheme.HEAD, 700, true))
 	v.set_meta("panel", p)
 	return v
 
@@ -99,11 +99,13 @@ func toggle_row(options: Array, selected: int, on_pick: Callable, font_size := 1
 		var b := UiTheme.button(str(options[i]), font_size, min_w, 44)
 		b.toggle_mode = true
 		b.button_pressed = i == selected
-		var on_style := UiTheme.box(Color(0.42, 0.28, 0.1), UiTheme.GOLD_BRIGHT, 2, 9, 6)
-		b.add_theme_stylebox_override("pressed", on_style)
-		b.add_theme_stylebox_override("hover_pressed", on_style)
-		for cn in ["font_pressed_color", "font_hover_pressed_color"]:
-			b.add_theme_color_override(cn, Color(1.0, 0.95, 0.8))
+		for k in ["pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(k, UiTheme.skin("ui_brass"))
+		for k in ["font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(k, UiTheme.TEXT)
+		b.toggled.connect(func(on: bool): b.add_theme_constant_override("outline_size", 0 if on else 4))
+		if b.button_pressed:
+			b.add_theme_constant_override("outline_size", 0)
 		buttons.append(b)
 		h.add_child(b)
 	for i in buttons.size():

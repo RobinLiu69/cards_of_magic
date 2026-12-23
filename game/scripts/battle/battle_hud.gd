@@ -4,7 +4,9 @@ extends CanvasLayer
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const CardView := preload("res://scripts/ui/card_view.gd")
 
+const PortraitView := preload("res://scripts/ui/portrait_view.gd")
 const HAND_SCALE := 0.62
+const BAR_W := 196.0
 const RPS_LABELS := ["石頭", "布", "剪刀"]
 
 var view
@@ -90,10 +92,10 @@ func _build_top() -> void:
 	var bar := UiTheme.hbox(10)
 	bar.position = Vector2(16, 12)
 	root.add_child(bar)
-	turn_label = UiTheme.label("準備中…", 20, UiTheme.GOLD_BRIGHT, 700)
-	turn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	turn_label.add_theme_constant_override("outline_size", 6)
-	bar.add_child(turn_label)
+	turn_label = UiTheme.label("準備中…", 19, UiTheme.HEAD, 700)
+	var slip := UiTheme.panel("ui_slip")
+	slip.add_child(turn_label)
+	bar.add_child(slip)
 	var right := UiTheme.hbox(8)
 	right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	right.position = Vector2(-340, 10)
@@ -171,61 +173,58 @@ func _build_frames() -> void:
 	for p in players:
 		var seat: int = p["seat"]
 		var color: Color = view.seat_color(seat)
-		var panel := PanelContainer.new()
-		var style := UiTheme.box(Color(0.07, 0.05, 0.12, 0.88), color.darkened(0.2), 2, 10, 6)
-		style.content_margin_left = 10
-		style.content_margin_right = 10
-		style.content_margin_top = 6
-		style.content_margin_bottom = 6
-		panel.add_theme_stylebox_override("panel", style)
-		panel.custom_minimum_size = Vector2(236, 0)
+		var panel := UiTheme.panel("ui_slip")               # 一張夾著緞帶書籤的名牌
+		panel.custom_minimum_size = Vector2(300, 0)
 		panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		root.add_child(panel)
-		var v := UiTheme.vbox(3)
+		var v := UiTheme.hbox(10)
 		panel.add_child(v)
+		var pv = PortraitView.new()
+		pv.setup(str(p["hero"]), Vector2(64, 78), color.darkened(0.15))
+		pv.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		v.add_child(pv)
+		var col := UiTheme.vbox(2)
+		v.add_child(col)
 		var top := UiTheme.hbox(6)
-		v.add_child(top)
-		var hero_name := UiTheme.label(CardDB.hero_name(str(p["hero"])), 18, CardDB.faction_color(p.get("faction", "")).lerp(Color.WHITE, 0.3), 800, true)
+		col.add_child(top)
+		var hero_name := UiTheme.label(CardDB.hero_name(str(p["hero"])), 17, CardDB.faction_color(p.get("faction", "")), 800, true)
 		top.add_child(hero_name)
-		var pname := UiTheme.label(str(p["name"]) + ("（你）" if seat == local_seat else ""), 14, UiTheme.TEXT_DIM, 500)
+		var pname := UiTheme.label(str(p["name"]) + ("（你）" if seat == local_seat else ""), 13, UiTheme.TEXT_DIM, 500)
 		pname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pname.clip_text = true
 		top.add_child(pname)
 		var bar_bg := Panel.new()
-		bar_bg.custom_minimum_size = Vector2(216, 18)
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color(0.15, 0.05, 0.06)
-		bs.set_corner_radius_all(5)
+		bar_bg.custom_minimum_size = Vector2(BAR_W, 19)
+		var bs := UiTheme.box(Color("cdbb93"), Color("4a3a2c"), 1, 2)
 		bar_bg.add_theme_stylebox_override("panel", bs)
-		v.add_child(bar_bg)
+		col.add_child(bar_bg)
 		var fill := Panel.new()
-		var fs := StyleBoxFlat.new()
-		fs.bg_color = Color(0.85, 0.18, 0.2)
-		fs.set_corner_radius_all(5)
-		fill.add_theme_stylebox_override("panel", fs)
-		fill.size = Vector2(216, 18)
+		fill.add_theme_stylebox_override("panel", UiTheme.box(Color("a92a26"), Color("6a1218"), 1, 2))
+		fill.size = Vector2(BAR_W, 19)
 		bar_bg.add_child(fill)
 		var shield_fill := Panel.new()
-		var ss := StyleBoxFlat.new()
-		ss.bg_color = Color(0.35, 0.65, 1.0, 0.85)
-		ss.set_corner_radius_all(5)
-		shield_fill.add_theme_stylebox_override("panel", ss)
-		shield_fill.size = Vector2(0, 6)
+		shield_fill.add_theme_stylebox_override("panel", UiTheme.box(Color("3f8ad0"), Color("173c70"), 1, 1))
+		shield_fill.size = Vector2(0, 7)
 		shield_fill.position = Vector2(0, 12)
 		bar_bg.add_child(shield_fill)
-		var hp_text := UiTheme.label("20 / 20", 14, Color.WHITE, 800)
-		hp_text.size = Vector2(216, 18)
+		var hp_text := UiTheme.label("20 / 20", 14, UiTheme.CREAM, 800)
+		hp_text.size = Vector2(BAR_W, 19)
 		hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hp_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		hp_text.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-		hp_text.add_theme_constant_override("outline_size", 4)
+		hp_text.add_theme_color_override("font_outline_color", Color("2b1418"))
+		hp_text.add_theme_constant_override("outline_size", 5)
 		bar_bg.add_child(hp_text)
 		var stats := UiTheme.label("", 14, UiTheme.TEXT, 600)
-		v.add_child(stats)
-		var extra := UiTheme.label("", 13, UiTheme.GOLD, 600)
-		extra.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-		extra.custom_minimum_size = Vector2(216, 0)
-		v.add_child(extra)
+		col.add_child(stats)
+		var extra := UiTheme.label("", 13, UiTheme.HEAD, 600)
+		extra.custom_minimum_size = Vector2(BAR_W, 0)
+		extra.visible = false
+		col.add_child(extra)
+		var tab := Panel.new()                              # 座位顏色的書籤帶
+		tab.add_theme_stylebox_override("panel", UiTheme.box(color, color.darkened(0.45), 1, 0))
+		tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tab.size = Vector2(13, 30)
+		root.add_child(tab)
 		_ignore_mouse(v)
 		var mark := Panel.new()
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -234,7 +233,7 @@ func _build_frames() -> void:
 		panel.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				view.ui_frame_clicked(seat))
-		frames[seat] = {"panel": panel, "style": style, "fill": fill, "shield": shield_fill, "hp": hp_text,
+		frames[seat] = {"panel": panel, "tab": tab, "fill": fill, "shield": shield_fill, "hp": hp_text,
 			"stats": stats, "extra": extra, "color": color, "pname": pname, "mark": mark}
 
 
@@ -251,10 +250,10 @@ func mark_frames(seats: Array, friendly: bool) -> void:
 		var m: Panel = frames[seat]["mark"]
 		m.visible = seat in seats
 		if m.visible:
-			var col := Color(0.4, 1.0, 0.5) if friendly else Color(1.0, 0.3, 0.25)
-			var st := UiTheme.box(Color(0, 0, 0, 0), col, 3, 13)
-			st.shadow_color = Color(col.r, col.g, col.b, 0.35)
-			st.shadow_size = 8
+			var col := Color("4f9a34") if friendly else Color("c8321e")
+			var st := UiTheme.box(Color(0, 0, 0, 0), col, 4, 5)
+			st.shadow_color = Color(col, 0.45)
+			st.shadow_size = 9
 			st.draw_center = false
 			m.add_theme_stylebox_override("panel", st)
 
@@ -265,6 +264,7 @@ func position_frames(screen_pos: Dictionary) -> void:
 		var f: Dictionary = frames[seat]
 		var panel: PanelContainer = f["panel"]
 		var mark: Panel = f["mark"]
+		(f["tab"] as Panel).position = panel.position + Vector2(panel.size.x - 28, -8)
 		mark.position = panel.position - Vector2(5, 5)
 		mark.size = panel.size + Vector2(10, 10)
 		if seat == local_seat:
@@ -299,8 +299,10 @@ func update_state(s: Dictionary) -> void:
 		var hp := int(p["hp"])
 		var mx := maxi(int(p["max_hp"]), 1)
 		var sh := int(p["shield"])
-		(f["fill"] as Panel).size = Vector2(216.0 * clampf(float(hp) / mx, 0.0, 1.0), 18)
-		(f["shield"] as Panel).size = Vector2(216.0 * clampf(float(sh) / mx, 0.0, 1.0), 6)
+		(f["fill"] as Panel).size = Vector2(BAR_W * clampf(float(hp) / mx, 0.0, 1.0), 19)
+		(f["shield"] as Panel).size = Vector2(BAR_W * clampf(float(sh) / mx, 0.0, 1.0), 7)
+		(f["shield"] as Panel).visible = sh > 0
+		(f["fill"] as Panel).visible = hp > 0
 		(f["hp"] as Label).text = "%d / %d%s" % [hp, mx, ("　護盾 %d" % sh) if sh > 0 else ""]
 		var parts := ["手牌 %d" % int(p["hand_count"]), "牌庫 %d" % int(p["deck_count"])]
 		if int(p["plague"]) > 0:
@@ -308,7 +310,7 @@ func update_state(s: Dictionary) -> void:
 		if not (p["sacrificed"] as Array).is_empty():
 			parts.append("獻祭 %d" % (p["sacrificed"] as Array).size())
 		(f["stats"] as Label).text = "　".join(parts)
-		(f["stats"] as Label).add_theme_color_override("font_color", Color(0.75, 1.0, 0.5) if int(p["plague"]) > 0 else UiTheme.TEXT)
+		(f["stats"] as Label).add_theme_color_override("font_color", UiTheme.GOOD if int(p["plague"]) > 0 else UiTheme.TEXT)
 		var extra := []
 		for q in p.get("quests", []):
 			extra.append("%s %d/%d" % [CardDB.card_name(str(q["id"])), int(q["stage"]), (CardDB.card(str(q["id"])).get("stages", []) as Array).size()])
@@ -322,23 +324,14 @@ func update_state(s: Dictionary) -> void:
 			extra.append("下一法術雙重觸發")
 		if str(p.get("faction", "")) == "holy":
 			extra.append("聖劍 %d/%d" % [int(p.get("sword_dmg", 1)), int(p.get("sword_shield", 1))])
-		(f["extra"] as Label).text = UiTheme.wrap_tokens(extra, UiTheme.font(600), 13, 216.0)
-		var style: StyleBoxFlat = f["style"]
-		var alive: bool = p["alive"]
-		if not alive:
-			style.border_color = Color(0.3, 0.3, 0.3)
-			(f["panel"] as PanelContainer).modulate = Color(0.55, 0.55, 0.55)
+		(f["extra"] as Label).text = UiTheme.wrap_tokens(extra, UiTheme.font(600), 13, BAR_W)
+		(f["extra"] as Label).visible = not extra.is_empty()
+		var panel: PanelContainer = f["panel"]
+		panel.add_theme_stylebox_override("panel", UiTheme.skin("ui_slip_on" if seat == cur and bool(p["alive"]) else "ui_slip"))
+		panel.modulate = Color.WHITE if p["alive"] else Color(0.86, 0.82, 0.76, 0.72)
+		panel.reset_size()
+		if not p["alive"]:
 			(f["hp"] as Label).text = "淘汰"
-		elif seat == cur:
-			style.border_color = UiTheme.GOLD_BRIGHT
-			style.set_border_width_all(3)
-			style.shadow_color = Color(1.0, 0.8, 0.3, 0.45)
-			style.shadow_size = 12
-		else:
-			style.border_color = (f["color"] as Color).darkened(0.2)
-			style.set_border_width_all(2)
-			style.shadow_color = Color(0, 0, 0, 0.5)
-			style.shadow_size = 6
 	turn_label.text = "第 %d 輪　%s 的回合　瘟疫向%s傳遞" % [int(s.get("round", 0)), cur_name, "右" if int(s.get("direction", 1)) == 1 else "左"]
 	if s.get("game_over", false):
 		turn_label.text = "對戰結束"
@@ -503,18 +496,16 @@ func set_action_buttons(legal: Dictionary) -> void:
 	var glow := active and (legal.get("play", []) as Array).is_empty() and (legal.get("attack", {}) as Dictionary).is_empty() \
 		and (legal.get("device", []) as Array).is_empty() and (legal.get("ability", []) as Array).is_empty()
 	if glow:
-		end_btn.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-		end_btn.add_theme_stylebox_override("normal", UiTheme.box(Color(0.35, 0.22, 0.08), UiTheme.GOLD_BRIGHT, 3, 9, 10))
+		UiTheme.brass(end_btn, true)
 	else:
-		end_btn.remove_theme_color_override("font_color")
-		end_btn.remove_theme_stylebox_override("normal")
+		UiTheme.unbrass(end_btn)
 
 
 # ---------------------------------------------------------------- 提示列
 
 func _build_prompt() -> void:
-	prompt_panel = UiTheme.panel(Color(0.08, 0.06, 0.14, 0.92), UiTheme.GOLD, 12)
-	prompt_panel.custom_minimum_size = Vector2(370, 0)
+	prompt_panel = UiTheme.panel()
+	prompt_panel.custom_minimum_size = Vector2(380, 0)
 	prompt_panel.visible = false
 	root.add_child(prompt_panel)
 	var pv := UiTheme.vbox(10)
@@ -559,7 +550,7 @@ func _dialog(title_text: String, width := 640.0, dim := true, util := false) -> 
 	parent_layer.add_child(holder)
 	if dim:
 		var bg := ColorRect.new()
-		bg.color = Color(0, 0, 0, 0.45)
+		bg.color = Color(0.16, 0.12, 0.14, 0.38)
 		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		holder.add_child(bg)
@@ -567,12 +558,12 @@ func _dialog(title_text: String, width := 640.0, dim := true, util := false) -> 
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(center)
-	var panel := UiTheme.panel(Color(0.09, 0.065, 0.16, 0.97), UiTheme.GOLD, 16)
+	var panel := UiTheme.panel()
 	panel.custom_minimum_size = Vector2(width, 0)
 	center.add_child(panel)
 	var v := UiTheme.vbox(14)
 	panel.add_child(v)
-	var t := UiTheme.label(title_text, 22, UiTheme.GOLD_BRIGHT, 700)
+	var t := UiTheme.label(title_text, 23, UiTheme.HEAD, 700, true)
 	t.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
@@ -752,7 +743,7 @@ func show_piles() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	for p in state.get("players", []):
-		list.add_child(UiTheme.label("%s（%s）" % [p["name"], CardDB.hero_name(str(p["hero"]))], 20, UiTheme.GOLD_BRIGHT, 700))
+		list.add_child(UiTheme.label("%s（%s）" % [p["name"], CardDB.hero_name(str(p["hero"]))], 20, UiTheme.HEAD, 700))
 		for zone in [["棄牌區", p["discard"]], ["獻祭區", p["sacrificed"]]]:
 			var names := []
 			var counts := {}
@@ -779,7 +770,7 @@ func show_piles() -> void:
 # ---------------------------------------------------------------- 紀錄、預覽、橫幅
 
 func _build_log() -> void:
-	log_panel = UiTheme.panel(Color(0.05, 0.04, 0.09, 0.9), UiTheme.GOLD.darkened(0.4), 10)
+	log_panel = UiTheme.panel()
 	log_panel.position = Vector2(14, 60)
 	log_panel.custom_minimum_size = Vector2(400, 420)
 	log_panel.visible = false
@@ -804,8 +795,8 @@ func _build_log() -> void:
 		lv.add_child(chat)
 
 
-func add_log(text: String, color := Color(0.92, 0.88, 0.8)) -> void:
-	log_text.append_text("[color=#%s]%s[/color]\n" % [color.to_html(false), text.replace("[", "［").replace("]", "］")])
+func add_log(text: String, color := UiTheme.TEXT) -> void:
+	log_text.append_text("[color=#%s]%s[/color]\n" % [UiTheme.inked(color).to_html(false), text.replace("[", "［").replace("]", "］")])
 	if log_text.get_paragraph_count() > 300:
 		log_text.remove_paragraph(0)
 
@@ -839,7 +830,7 @@ func hide_preview() -> void:
 
 func turn_banner(text: String, color: Color) -> void:
 	banner.text = text
-	banner.add_theme_color_override("font_color", color)
+	banner.add_theme_color_override("font_color", UiTheme.inked(color))
 	var tw: Tween = banner.create_tween()
 	banner.modulate.a = 0.0
 	banner.scale = Vector2(0.8, 0.8)
@@ -853,7 +844,7 @@ func turn_banner(text: String, color: Color) -> void:
 
 func popup_center(text: String, color: Color, size := 40) -> void:
 	var l := UiTheme.title(text, size)
-	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_color", UiTheme.inked(color))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.size = Vector2(1000, 80)
 	var ss := screen_size()
@@ -867,9 +858,7 @@ func popup_center(text: String, color: Color, size := 40) -> void:
 
 
 func popup_at(pos: Vector2, text: String, color: Color, size := 24) -> void:
-	var l := UiTheme.label(text, size, color, 800)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	l.add_theme_constant_override("outline_size", 6)
+	var l := UiTheme.halo(UiTheme.label(text, size, UiTheme.inked(color), 800), 8)
 	l.position = pos
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	reveal_holder.add_child(l)
@@ -892,9 +881,7 @@ func reveal_card(card_id: String, who: String, dur: float, mine: bool) -> void:
 	cv.modulate.a = 0.0
 	cv.pivot_offset = CardView.BASE * sc * 0.5
 	reveal_holder.add_child(cv)
-	var cap := UiTheme.label(who, 18, UiTheme.GOLD_BRIGHT, 700)
-	cap.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	cap.add_theme_constant_override("outline_size", 6)
+	var cap := UiTheme.halo(UiTheme.label(who, 18, UiTheme.HEAD, 700), 8)
 	cap.position = Vector2(0, -30)
 	cv.add_child(cap)
 	var tw: Tween = cv.create_tween()
@@ -918,7 +905,7 @@ func show_game_over(title_text: String, subtitle: String, color: Color, buttons:
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(overlay)
 	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.55)
+	bg.color = Color(UiTheme.PAPER, 0.62)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(bg)
@@ -929,10 +916,10 @@ func show_game_over(title_text: String, subtitle: String, color: Color, buttons:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_child(v)
 	var t := UiTheme.title(title_text, 96)
-	t.add_theme_color_override("font_color", color)
+	t.add_theme_color_override("font_color", UiTheme.inked(color))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var s := UiTheme.label(subtitle, 24, UiTheme.TEXT, 600)
+	var s := UiTheme.halo(UiTheme.label(subtitle, 24, UiTheme.TEXT, 600))
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
 	var h := UiTheme.hbox(18)

@@ -5,7 +5,7 @@
     pip install fonttools
     python3 scripts/build_fonts.py [--src 原始字型資料夾]
 
-原始字型（Noto Sans TC、Noto Serif TC，SIL OFL 授權）不在 repo 裡；
+內文用霞鶩文楷（LXGW WenKai TC），標題用仙人掌明體（Cactus Classical Serif），都是 SIL OFL 授權，原始檔不在 repo 裡；
 沒有指定 --src 時會從 Google Fonts 的 GitHub 下載到 ~/.cache/cards_of_magic_fonts。
 遊戲中沒被收錄的字（例如玩家輸入的名字）會改用系統字型顯示。
 """
@@ -23,13 +23,16 @@ GAME = ROOT / "game"
 OUT_DIR = GAME / "assets" / "fonts"
 BASE_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl"
 SOURCES = {
-    "NotoSansTC[wght].ttf": f"{BASE_URL}/notosanstc/NotoSansTC%5Bwght%5D.ttf",
-    "NotoSerifTC[wght].ttf": f"{BASE_URL}/notoseriftc/NotoSerifTC%5Bwght%5D.ttf",
-    "OFL.txt": f"{BASE_URL}/notosanstc/OFL.txt",
+    "LXGWWenKaiTC-Regular.ttf": f"{BASE_URL}/lxgwwenkaitc/LXGWWenKaiTC-Regular.ttf",
+    "LXGWWenKaiTC-Bold.ttf": f"{BASE_URL}/lxgwwenkaitc/LXGWWenKaiTC-Bold.ttf",
+    "CactusClassicalSerif-Regular.ttf": f"{BASE_URL}/cactusclassicalserif/CactusClassicalSerif-Regular.ttf",
+    "OFL-LXGWWenKaiTC.txt": f"{BASE_URL}/lxgwwenkaitc/OFL.txt",
+    "OFL-CactusClassicalSerif.txt": f"{BASE_URL}/cactusclassicalserif/OFL.txt",
 }
 OUTPUTS = {
-    "NotoSansTC[wght].ttf": "NotoSansTC-Game.ttf",
-    "NotoSerifTC[wght].ttf": "NotoSerifTC-Game.ttf",
+    "LXGWWenKaiTC-Regular.ttf": "BookKai-Regular.ttf",
+    "LXGWWenKaiTC-Bold.ttf": "BookKai-Bold.ttf",
+    "CactusClassicalSerif-Regular.ttf": "BookSerif.ttf",
 }
 EXTRA = (
     "".join(chr(c) for c in range(0x20, 0x7F))
@@ -83,7 +86,9 @@ def main() -> int:
         out = OUT_DIR / out_name
         font.save(out)
         print(f"{out.relative_to(ROOT)}：{len(text)} 字，{out.stat().st_size // 1024} KB")
-    (OUT_DIR / "OFL.txt").write_bytes((args.src / "OFL.txt").read_bytes())
+    for name in SOURCES:
+        if name.endswith(".txt"):
+            (OUT_DIR / name).write_bytes((args.src / name).read_bytes())
     return 0
 
 

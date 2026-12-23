@@ -1,94 +1,175 @@
 extends Node3D
-## 選單背景：競技場上五個派系的怪物，鏡頭緩慢環繞，偶爾互相施法。
+## 選單背景：石堡學院的穿堂。蓋頓教授召來魔力聚成的豺狼，萊茵一次次把牠擊散。
 
 const Arena := preload("res://scripts/battle/arena.gd")
-const MF := preload("res://scripts/battle/monster_factory.gd")
+const Hall := preload("res://scripts/battle/hall.gd")
 const VFX := preload("res://scripts/battle/vfx.gd")
+const ModelLib := preload("res://scripts/battle/model_lib.gd")
+const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
+const Ink := preload("res://scripts/battle/ink.gd")
 
-const CAST := [
-	["patty", ["fire_spirit", "clay_spirit_king", "water_spirit"], {"fire": 0.8, "wood": 0.5, "water": 0.5, "earth": 0.4}],
-	["lelaiye", ["imp", "underworld_king", "wraith"], {"dark": 1.0}],
-	["ubuntu", ["plague_rat", "filth_pig", "stray_cat"], {"plague": 0.9}],
-	["mule", ["guardian_beast", "angel_statue", "light_wisp"], {"holy": 1.0}],
-]
-const COLORS := [Color(1.0, 0.5, 0.15), Color(0.7, 0.25, 1.0), Color(0.45, 0.9, 0.2), Color(1.0, 0.85, 0.4)]
+const BEAST := Vector3(0.1, 0, -0.6)
+const RHINE := Vector3(2.25, 0, 3.1)
+const GAITON := Vector3(2.0, 0, -4.2)
 
-var arena
 var vfx
 var cam: Camera3D
 var t := 0.0
-var next_cast := 2.0
-var heroes := []
-var bobbing := []
+var rhine: Dictionary
+var gaiton: Dictionary
+var beast: Dictionary
+var crowd: Array = []
+var _murmur := 2.0
 
 
 func _ready() -> void:
-	arena = Arena.new()
-	add_child(arena)
-	arena.build(4, 0, 4)
+	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(16, 36))
+	var we := WorldEnvironment.new()
+	we.environment = Arena.make_environment()
+	add_child(we)
+	var sun := DirectionalLight3D.new()                  # 陽光從左側高窗斜斜照進來
+	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.light_energy = 0.85
+	sun.shadow_enabled = true
+	sun.shadow_blur = 0.6
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 34.0
+	sun.rotation_degrees = Vector3(-50, -52, 0)
+	add_child(sun)
+	_build_hall()
 	vfx = VFX.new(self)
-	for i in 4:
-		var z: Dictionary = arena.zone_of(i)
-		arena.set_terrain(i, CAST[i][2])
-		var hero := MF.hero(CAST[i][0], CardDB.heroes[CAST[i][0]].get("faction"))
-		_place(hero, z["hero_pos"], z["forward"], 1.15)
-		heroes.append(hero)
-		for k in 3:
-			var m := MF.build(CAST[i][1][k])
-			_place(m, (z["slots"][1 + k] as Vector3) + (z["outward"] as Vector3) * 0.5, z["forward"], 1.15)
+	rhine = _actor("rhine_maxwell", "arcane", RHINE, BEAST, 1.0)
+	gaiton = _actor("gaiton", "arcane", GAITON, BEAST, 1.0)
+	beast = _actor("arcane_jackal", "arcane", BEAST, RHINE, 1.35)
+	VFX.ambient(self, "paper", 46, 6.0, Vector3(0.12, 0.06, 0.05), 0.045, Vector3.ZERO, 6.0, VFX.BLOB, 0.7).position = Vector3(0, 2.4, 0)
 	cam = Camera3D.new()
-	cam.fov = 48.0
+	cam.fov = 40.0
 	add_child(cam)
 	cam.current = true
 	_process(0.0)
+	_story.call_deferred()
 
 
-func _place(node: Node3D, pos: Vector3, forward: Vector3, s: float) -> void:
-	add_child(node)
-	node.position = pos
-	node.scale = Vector3.ONE * s
-	node.rotation.y = atan2(-forward.x, -forward.z)
-	bobbing.append({"node": node, "y": pos.y, "phase": randf() * TAU, "float": bool(node.get_meta("float", false))})
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(13, 22))
+
+
+func _build_hall() -> void:
+	var mi := MeshInstance3D.new()
+	var m := PlaneMesh.new()
+	m.size = Vector2(90, 90)
+	mi.mesh = m
+	var fm := ShaderMaterial.new()
+	fm.shader = preload("res://shaders/floor.gdshader")
+	fm.set_shader_parameter("floor_tex", preload("res://assets/textures/floor.png"))
+	fm.set_shader_parameter("noise_tex", preload("res://assets/textures/noise.png"))
+	fm.set_shader_parameter("ring_r", 30.0)
+	mi.material_override = fm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var z := 12.0
+	var i := 0
+	while z > -31.0:
+		for sx in [-1.0, 1.0]:
+			var yaw: float = -sx * PI / 2
+			var w := Hall.prop(self, "wall_window" if i % 2 == 0 else "wall_plain", Vector3(sx * 6.2, 0, z), yaw)
+			for g in w.find_children("*", "GeometryInstance3D", true, false):       # 牆不擋光，地上只留下柱子之間的光帶
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			Hall.prop(self, "pillar", Vector3(sx * 5.75, 0, z - 2.0), yaw)
+			if i % 2 == 1:
+				Hall.banner(self, Vector3(sx * 5.62, 6.4, z), yaw, Vector2(1.7, 4.5))
+		Hall.prop(self, "nave_arch", Vector3(0, 0, z - 2.0))
+		z -= 4.0
+		i += 1
+	Hall.wall(self, Vector3(0, 0, -33.0), PI, "WWW")
+	for p in [[-4.6, -6.6], [4.7, -10.4], [-4.7, -14.4], [4.7, -18.4]]:
+		Hall.prop(self, "lamp", Vector3(p[0], 0, p[1]), 0.0, Vector3.ONE * 1.15)
+	Hall.prop(self, "wand_rack", Vector3(5.2, 0, -7.6), -PI / 2)
+	# 下課的學生：三三兩兩靠在柱邊看熱鬧
+	var spots := [[4.2, -1.4, 2], [4.75, -2.3, 0], [3.9, -7.6, 4], [-3.6, -5.4, 1], [-4.4, -4.6, 3], [-3.9, -9.8, 5], [-3.0, -10.4, 0], [1.4, -12.5, 2], [2.2, -13.1, 1], [-0.8, -17.5, 4], [0.1, -18.0, 3]]
+	for s in spots:
+		crowd.append(Hall.student(self, s[2], Vector3(s[0], 0, s[1]), BEAST, 0.96))
+
+
+func _actor(id: String, pal: String, pos: Vector3, look: Vector3, scl: float) -> Dictionary:
+	var d := ModelLib.make(id, pal, 1.9)
+	var n: Node3D = d["root"]
+	add_child(n)
+	n.position = pos
+	n.scale = Vector3.ONE * scl
+	var f := look - pos
+	n.rotation.y = atan2(-f.x, -f.z)
+	ModelLib.set_param(d["mats"], "form_color", Ink.PALETTES[pal][2])
+	var an := CreatureAnim.new()
+	n.add_child(an)
+	an.setup(d)
+	d["anim"] = an
+	return d
 
 
 func _process(delta: float) -> void:
 	t += delta
-	var a := t * 0.045 + 0.9
-	cam.position = Vector3(cos(a) * 14.5, 6.6 + sin(t * 0.13) * 0.6, sin(a) * 14.5)
-	cam.look_at(Vector3(0, 1.2, 0), Vector3.UP)
-	# 焦點偏右，讓左側放選單
-	cam.h_offset = -3.2
-	for b in bobbing:
-		var n: Node3D = b["node"]
-		n.position.y = b["y"] + (sin(t * 1.8 + b["phase"]) * 0.09 if b["float"] else 0.0)
-		if not b["float"]:
-			n.scale.y = n.scale.x * (1.0 + sin(t * 2.1 + b["phase"]) * 0.015)
-		_spin(n, delta)
-	next_cast -= delta
-	if next_cast <= 0.0:
-		next_cast = randf_range(2.2, 4.2)
-		_cast()
+	# 緩慢地左右搖移，像翻開書頁時的視差；主體落在畫面右半，左側留給目錄
+	cam.position = Vector3(0.9 + sin(t * 0.11) * 0.55, 2.35 + sin(t * 0.17) * 0.12, 9.6)
+	cam.look_at(Vector3(-0.1, 2.05, -3.0), Vector3.UP)
+	cam.h_offset = -2.0
+	_murmur -= delta
+	if _murmur <= 0.0:
+		_murmur = randf_range(2.5, 5.0)
+		_cheer(1)
 
 
-func _spin(n: Node, delta: float) -> void:
-	for c in n.get_children():
-		if c.name.begins_with("Spin"):
-			(c as Node3D).rotation.y += delta * 1.2
-		elif c is Node3D and c.get_child_count() > 0:
-			_spin(c, delta)
+func _cheer(n: int) -> void:
+	for i in n:
+		var c = crowd.pick_random()
+		if c.action == "":
+			c.play("cheer", randf_range(0.9, 1.5))
 
 
-func _cast() -> void:
-	var i := randi() % 4
-	var j := (i + 1 + randi() % 3) % 4
-	var from: Vector3 = heroes[i].position + Vector3(0, 2.2, 0)
-	var to: Vector3 = heroes[j].position + Vector3(0, 1.2, 0)
-	vfx.magic_circle(heroes[i].position, COLORS[i], 1.5, 1.2)
-	await get_tree().create_timer(0.45).timeout
-	if not is_inside_tree():
-		return
-	await vfx.projectile(from, to, COLORS[i], 0.28, 0.9, 2.6)
-	if not is_inside_tree():
-		return
-	vfx.bubble(to, Color(0.5, 0.75, 1.0), 1.5, 0.7)
-	vfx.burst(to, COLORS[i], 34, 4.0, 0.2, 0.7)
+func _set_form(v: float) -> void:
+	ModelLib.set_param(beast["mats"], "form", v)
+
+
+func _pause(sec: float) -> bool:
+	await get_tree().create_timer(sec).timeout
+	return is_inside_tree()
+
+
+## 一段反覆上演的小戲
+func _story() -> void:
+	var beast_root: Node3D = beast["root"]
+	while is_inside_tree():
+		if not await _pause(3.2):
+			return
+		beast["anim"].play("attack", 0.9)
+		rhine["anim"].play("cast", 0.9)
+		if not await _pause(0.35):
+			return
+		var wand: Vector3 = RHINE + Vector3(-0.35, 1.45, -0.6)
+		var hit := BEAST + Vector3(0, 0.95, 0)
+		vfx.volley(wand, [hit + Vector3(-0.3, 0.2, 0), hit + Vector3(0.3, -0.1, 0), hit], "arcane", 0.12, 0.17, 0.4)
+		if not await _pause(1.3):
+			return
+		rhine["anim"].play("cast", 0.7)
+		if not await _pause(0.3):
+			return
+		await vfx.crescent(wand, hit, "arcane", 1.3, 0.34)
+		if not is_inside_tree():
+			return
+		vfx.explosion(hit, "arcane", 0.9)
+		vfx.burst(hit, "arcane", 46, 4.4, 0.20, 1.1, Vector3(0, -2.5, 0), 180.0, Vector3.UP, 0.5, VFX.STAR)
+		vfx.stain(BEAST, "arcane", 1.1, 3.0)
+		_set_form(0.0)
+		beast_root.visible = false
+		_cheer(5)
+		if not await _pause(3.0):
+			return
+		gaiton["anim"].play("cast", 1.4)
+		vfx.magic_circle(BEAST, "arcane", 1.35, 2.4)
+		vfx.soul_stream(GAITON + Vector3(-0.3, 1.9, 0.4), BEAST + Vector3(0, 0.7, 0), "arcane", 7, 1.0)
+		if not await _pause(0.9):
+			return
+		beast_root.visible = true
+		create_tween().tween_method(_set_form, 0.0, 1.0, 1.5)
+		if not await _pause(3.4):
+			return

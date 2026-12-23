@@ -238,6 +238,7 @@ func _fill_seats() -> void:
 	if Net.is_host():
 		var why: String = Net.start_blocker()
 		action_btn.text = "開始對戰"
+		UiTheme.brass(action_btn)
 		action_btn.disabled = why != ""
 		_set_status(why, UiTheme.TEXT_DIM)
 	else:
@@ -253,8 +254,8 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 	var occupied := kind in ["host", "human", "ai"]
 	var p := PanelContainer.new()
 	var mine: bool = i == Net.my_seat
-	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.12, 0.09, 0.2, 0.95) if occupied else Color(0.06, 0.05, 0.09, 0.8),
-		UiTheme.GOLD_BRIGHT if mine else UiTheme.GOLD.darkened(0.45), 3 if mine else 2, 10))
+	p.add_theme_stylebox_override("panel", UiTheme.skin("ui_slip_on" if mine else "ui_slip"))
+	p.modulate = Color.WHITE if occupied else Color(1, 1, 1, 0.62)
 	p.custom_minimum_size = Vector2(0, 84)
 	var h := UiTheme.hbox(12)
 	p.add_child(h)
@@ -269,7 +270,7 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 	match kind:
 		"host", "human":
 			v.add_child(UiTheme.label("%s%s%s" % [s["name"], "（主機）" if kind == "host" else "", "（你）" if mine else ""], 21, UiTheme.TEXT, 700))
-			v.add_child(UiTheme.label("%s　%s" % [CardDB.faction_name(str(s.get("faction", ""))), CardDB.hero_name(hid)], 16, CardDB.faction_color(str(s.get("faction", ""))).lerp(Color.WHITE, 0.35), 600))
+			v.add_child(UiTheme.label("%s　%s" % [CardDB.faction_name(str(s.get("faction", ""))), CardDB.hero_name(hid)], 16, CardDB.faction_color(str(s.get("faction", ""))), 600))
 			var ok := str(s.get("error", "")) == ""
 			var st := UiTheme.label("已準備" if s.get("ready", false) and ok else ("牌組不合規則" if not ok else "未準備"), 18, UiTheme.GOOD if s.get("ready", false) and ok else UiTheme.TEXT_DIM, 700)
 			h.add_child(st)
@@ -304,7 +305,7 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 		"open":
 			v.add_child(UiTheme.label("等待玩家加入…", 20, UiTheme.TEXT_DIM, 600))
 		_:
-			v.add_child(UiTheme.label("關閉", 20, UiTheme.TEXT_DIM.darkened(0.3), 600))
+			v.add_child(UiTheme.label("關閉", 20, UiTheme.TEXT_DIM, 600))
 	if Net.is_host() and i > 0 and kind != "human":
 		var names := {"open": "開放", "ai": "電腦", "closed": "關閉"}
 		for k in names:

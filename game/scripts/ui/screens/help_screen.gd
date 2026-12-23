@@ -23,7 +23,7 @@ func open(_args := {}) -> void:
 	for s in SECTIONS:
 		var h := UiTheme.hbox(20)
 		list.add_child(h)
-		var t := UiTheme.label(s[0], 22, UiTheme.GOLD_BRIGHT, 800, true)
+		var t := UiTheme.label(s[0], 22, UiTheme.HEAD, 800, true)
 		t.custom_minimum_size = Vector2(150, 0)
 		t.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 		h.add_child(t)

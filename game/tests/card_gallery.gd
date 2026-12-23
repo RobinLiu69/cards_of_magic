@@ -9,7 +9,7 @@ func _ready() -> void:
 			opts[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
 	theme = UiTheme.build()
 	var bg := ColorRect.new()
-	bg.color = UiTheme.BG
+	bg.color = UiTheme.PAPER
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var ids: Array = Array(str(opts.get("ids", "")).split(",", false))

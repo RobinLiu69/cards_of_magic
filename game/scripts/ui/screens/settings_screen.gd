@@ -73,7 +73,7 @@ func _slider(key: String, mn: float, mx: float, step: float, default: float, on_
 	s.value = float(Profile.setting(key, default))
 	s.custom_minimum_size = Vector2(300, 32)
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var l := UiTheme.label("", 18, UiTheme.GOLD_BRIGHT, 700)
+	var l := UiTheme.label("", 18, UiTheme.HEAD, 700)
 	l.custom_minimum_size = Vector2(70, 0)
 	var show := func(x: float): l.text = "%d%%" % roundi(x * 100) if percent else "%.2f×" % x
 	show.call(s.value)

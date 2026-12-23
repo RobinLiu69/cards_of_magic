@@ -68,7 +68,7 @@ func _detail(cid: String, source) -> void:
 	var info := UiTheme.vbox(10)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(info)
-	info.add_child(UiTheme.label(CardDB.card_name(cid), 32, UiTheme.GOLD_BRIGHT, 800, true))
+	info.add_child(UiTheme.label(CardDB.card_name(cid), 32, UiTheme.HEAD, 800, true))
 	var rarity: String = CardDB.rarity(cid)
 	if CardDB.is_deckable(cid):
 		info.add_child(UiTheme.label(CardDB.RARITY_NAMES[rarity], 20, CardDB.RARITY_COLORS[rarity], 700))
@@ -100,19 +100,19 @@ func _fill_heroes() -> void:
 	for hid in CardDB.hero_ids:
 		var d: Dictionary = CardDB.heroes[hid]
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(Color(0.09, 0.07, 0.15, 0.95), CardDB.faction_color(d.get("faction")).darkened(0.4), 2, 10))
+		p.add_theme_stylebox_override("panel", UiTheme.skin("ui_slip"))
 		list.add_child(p)
 		var h := UiTheme.hbox(20)
 		p.add_child(h)
 		var pv = PortraitView.new()
-		h.add_child(pv.setup(hid, Vector2(210, 134)))
+		h.add_child(pv.setup(hid, Vector2(236, 150)))
 		var v := UiTheme.vbox(6)
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		h.add_child(v)
 		var row := UiTheme.hbox(14)
 		v.add_child(row)
-		row.add_child(UiTheme.label(str(d["name"]), 26, UiTheme.GOLD_BRIGHT, 800, true))
-		row.add_child(UiTheme.label(CardDB.faction_name(str(d["faction"])) if d.get("faction") != null else "無派系", 17, CardDB.faction_color(d.get("faction")).lerp(Color.WHITE, 0.3), 600))
+		row.add_child(UiTheme.label(str(d["name"]), 26, UiTheme.HEAD, 800, true))
+		row.add_child(UiTheme.label(CardDB.faction_name(str(d["faction"])) if d.get("faction") != null else "無派系", 17, CardDB.faction_color(d.get("faction")), 600))
 		v.add_child(UiTheme.label("「%s」" % str(d.get("lore", "")), 18, UiTheme.TEXT, 500, true))
 		v.add_child(dim_label(str(d["ability"]) if d.get("ability") != null else "尚未參戰", 16))

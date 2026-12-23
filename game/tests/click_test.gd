@@ -177,7 +177,7 @@ func _press(text: String) -> bool:
 func _find_button(n: Node, text: String) -> Button:
 	var found: Button = null
 	for c in n.get_children():
-		if c is Button and (c as Button).text.begins_with(text) and (c as Button).is_visible_in_tree() and not (c as Button).disabled:
+		if c is Button and ((c as Button).text.begins_with(text) or str(c.get_meta("title", "")) == text) and (c as Button).is_visible_in_tree() and not (c as Button).disabled:
 			found = c
 		var r := _find_button(c, text)
 		if r != null:

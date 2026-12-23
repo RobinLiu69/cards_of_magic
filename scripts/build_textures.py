@@ -240,6 +240,9 @@ def crest(size=512):
     d = ImageDraw.Draw(im)
     crest_shapes(d, size, size * 1.03, size * 0.98, hexrgb(GOLD) + (255,), hexrgb(NAVY2) + (255,), hexrgb("#9fdcff") + (255,))
     im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, "crest.png"), optimize=True)
+    im = Image.new("RGBA", (size * 2, size * 2), (0, 0, 0, 0))                                  # 印在紙上的版本
+    crest_shapes(ImageDraw.Draw(im), size, size * 1.03, size * 0.98, hexrgb(NAVY) + (255,), hexrgb(PAPER) + (255,), hexrgb("#2f8fd8") + (255,))
+    im.resize((size // 2, size // 2), Image.LANCZOS).save(os.path.join(OUT, "crest_ink.png"), optimize=True)
 
 
 def seal(kind, size=128):
@@ -327,6 +330,8 @@ if __name__ == "__main__":
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
+    import ui_textures                                   # 介面九宮格與卡框
+    ALL.update(ui_textures.PARTS)
     for name, fn in ALL.items():
         if not a.only or name in a.only.split(","):
             fn()
