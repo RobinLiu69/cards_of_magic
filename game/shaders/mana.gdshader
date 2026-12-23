@@ -12,6 +12,7 @@ uniform float form_height = 1.5;
 uniform vec3 flash_color : source_color = vec3(1.0, 0.3, 0.2);
 uniform float flash = 0.0;
 uniform float star_density = 1.0;
+uniform bool raw_mesh = false;                         // 沒有頂點資料的一般網格（光束）
 #include "res://shaders/ink_common.gdshaderinc"
 varying vec3 rest;
 varying vec3 data;
@@ -19,6 +20,10 @@ varying vec3 data;
 void vertex() {
 	rest = vec3(UV2.x, UV.y, UV2.y);
 	data = vertex_data(COLOR.rgb);
+	if (raw_mesh) {
+		rest = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		data = vec3(0.92, 0.12, 0.2);
+	}
 	float w = data.g;
 	vec3 q = rest * 5.0 + vec3(0.0, -TIME * 1.7, TIME * 0.6);
 	VERTEX += (vec3(noise3(q), noise3(q + 9.0), noise3(q + 21.0)) - 0.5) * w * 0.10;

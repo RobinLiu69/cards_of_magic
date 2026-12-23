@@ -242,6 +242,54 @@ def crest(size=512):
     im.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, "crest.png"), optimize=True)
 
 
+def seal(kind, size=128):
+    """單位腳邊的數值蠟封：攻擊（銅盾上的劍）、生命（紅蠟滴）、護盾、裝置次數"""
+    S = size * 4
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = S / 2
+    main, dark, light = {"atk": ("#c98a2a", "#7d4f14", "#f0c566"), "hp": ("#b02a2a", "#6a1218", "#e2655a"),
+                         "shield": ("#2f6fb8", "#173c70", "#86c2f2"), "uses": ("#6a4a9a", "#3a2560", "#b192dc")}[kind]
+    rnd = random.Random(len(kind) * 7)
+
+    def shape(k, dx=0.0, dy=0.0):
+        pts = []
+        for i in range(120):
+            a = math.tau * i / 120
+            if kind == "atk":                       # 八角銅牌
+                b = (a + math.pi / 8) % (math.pi / 4) - math.pi / 8
+                r = 0.43 / math.cos(b)
+            elif kind == "shield":                  # 盾形
+                x, y = math.cos(a), math.sin(a)
+                r = 0.43 / max(abs(x) ** 3 + abs(y) ** 3, 1e-6) ** (1 / 3) * (1.0 if y < 0 else 1.0 - 0.18 * abs(x) * y - 0.0)
+                if y > 0:
+                    r = 0.46 / (abs(x) * 1.05 + abs(y) * 0.98) ** 0.75
+            elif kind == "uses":                    # 六角晶
+                b = (a + math.pi / 2) % (math.pi / 3) - math.pi / 6
+                r = 0.41 / math.cos(b)
+            else:                                   # 蠟滴：不規則的邊
+                r = 0.43 + 0.018 * math.sin(a * 5 + 1) + 0.014 * math.sin(a * 9 + 2.2)
+            pts.append((c + (math.cos(a) * r * k + dx) * S, c + (math.sin(a) * r * k + dy) * S))
+        return pts
+    d.polygon(shape(1.09), fill=INK)
+    d.polygon(shape(0.99), fill=dark)
+    d.polygon(shape(0.95, -0.006, -0.014), fill=main)
+    d.polygon(shape(0.80), fill=dark)
+    d.polygon(shape(0.77, 0.004, 0.008), fill=main)
+    lay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    l = ImageDraw.Draw(lay)
+    l.polygon(shape(0.95, -0.006, -0.014), fill=light)
+    l.polygon(shape(0.95, 0.018, 0.026), fill=(0, 0, 0, 0))
+    im = Image.alpha_composite(im, lay)
+    d = ImageDraw.Draw(im)
+    for i in range(9):                               # 右下的刻線
+        a = 0.15 + i * 0.16
+        r0, r1 = 0.84, 0.93
+        p0, p1 = shape(r0)[int((a / math.tau) * 120)], shape(r1)[int((a / math.tau) * 120)]
+        d.line([p0, p1], fill=INK, width=int(S * 0.008))
+    return im.resize((size, size), Image.LANCZOS)
+
+
 def banner(w=384, h=1024):
     """掛旗：深藍底、金邊、燕尾。A=形狀"""
     W, H = w * 2, h * 2
@@ -267,7 +315,12 @@ def banner(w=384, h=1024):
     Image.fromarray(np.clip(a, 0, 255).astype("u1"), "RGBA").resize((w, h), Image.LANCZOS).save(os.path.join(OUT, "banner.png"), optimize=True)
 
 
-ALL = {"floor": floor, "noise": noise, "paper": paper, "crest": crest, "banner": banner}
+def seals():
+    for k in ("atk", "hp", "shield", "uses"):
+        seal(k).save(os.path.join(OUT, f"seal_{k}.png"), optimize=True)
+
+
+ALL = {"seals": seals, "floor": floor, "noise": noise, "paper": paper, "crest": crest, "banner": banner}
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

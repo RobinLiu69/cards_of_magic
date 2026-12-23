@@ -16,7 +16,9 @@ vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4
 vec3 to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 
 // 頂點色在兩種渲染器裡的色彩空間不同：這裡統一
+// （多重取樣時邊緣像素會外插出負值，先夾住，否則 pow 會變成 NaN 並被光暈放大）
 vec3 vertex_linear(vec3 c) {
+	c = clamp(c, 0.0, 1.0);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	return c;
 #else
@@ -24,6 +26,7 @@ vec3 vertex_linear(vec3 c) {
 #endif
 }
 vec3 vertex_data(vec3 c) {
+	c = clamp(c, 0.0, 1.0);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	return to_srgb(c);
 #else

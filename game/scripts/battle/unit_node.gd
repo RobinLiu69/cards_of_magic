@@ -1,12 +1,24 @@
 extends Node3D
 ## 場上單位（英雄、召喚物、裝置）的 3D 外觀、狀態標示與動畫。
+## 召喚物由魔力凝聚成形，倒下時散回墨點；英雄被淘汰則褪成未上色的插圖。
 
 signal clicked(node)
 signal hovered(node, on)
 
-const MF := preload("res://scripts/battle/monster_factory.gd")
+const Ink := preload("res://scripts/battle/ink.gd")
+const ModelLib := preload("res://scripts/battle/model_lib.gd")
+const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const VFX := preload("res://scripts/battle/vfx.gd")
+const MARK := preload("res://shaders/mark.gdshader")
+const WARD := preload("res://shaders/ward.gdshader")
+const SEALS := {
+	"atk": preload("res://assets/textures/seal_atk.png"),
+	"hp": preload("res://assets/textures/seal_hp.png"),
+	"shield": preload("res://assets/textures/seal_shield.png"),
+	"uses": preload("res://assets/textures/seal_uses.png"),
+}
+const INK := Color(0.094, 0.082, 0.137)
 
 var uid := -1
 var card_id := ""
@@ -16,12 +28,14 @@ var kind := "summon"      # summon / hero / device
 var info := {}
 var team_color := Color.WHITE
 var facing := Vector3.FORWARD
+var palette := "arcane"
 
 var holder: Node3D        # 模型外層（攻擊位移用）
 var model: Node3D
-var base: MeshInstance3D
-var ring: MeshInstance3D
-var ring_mat: StandardMaterial3D
+var mats: Array = []
+var anim: Node
+var mark: MeshInstance3D
+var mark_mat: ShaderMaterial
 var body: StaticBody3D
 var plate: Node3D
 var atk_label: Label3D
@@ -29,24 +43,17 @@ var hp_label: Label3D
 var shield_label: Label3D
 var shield_gem: Sprite3D
 var status_label: Label3D
-var name_label: Label3D
 var zzz: Label3D
-var taunt_ring: MeshInstance3D
 var bubble: MeshInstance3D
 var bubble_mat: ShaderMaterial
-var meshes: Array = []
-var wings: Array = []
-var spins: Array = []
 var height := 1.5
 var floating := false
 var dying := false
 var highlight := ""
 var hover_on := false
 var time := 0.0
-var _flash_mat: StandardMaterial3D
-var _base_y := 0.0
-
-static var _gem_tex: Texture2D
+var _hi := Color(1, 1, 1, 0)
+var _flash_tw: Tween
 
 
 func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> void:
@@ -58,37 +65,33 @@ func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> 
 	team_color = color
 	facing = face
 	time = randf() * 10.0
+	palette = palette_for(card_id, kind)
 	holder = Node3D.new()
 	add_child(holder)
-	match kind:
-		"hero":
-			var faction = CardDB.heroes.get(card_id, {}).get("faction")
-			model = MF.hero(card_id, faction)
-		"device":
-			model = MF.device(card_id)
-		_:
-			model = MF.build(card_id)
+	var d := ModelLib.make(card_id if ModelLib.has(card_id) else ("student_a" if kind == "hero" else "arcane_jackal"), palette)
+	model = d["root"]
+	mats = d["mats"]
 	holder.add_child(model)
-	height = float(model.get_meta("height", 1.5))
-	floating = bool(model.get_meta("float", false))
-	_collect(model)
+	ModelLib.set_param(mats, "form_color", Ink.PALETTES[palette][2])
+	height = float(d["height"])
+	floating = bool(d["floating"])
+	anim = CreatureAnim.new()
+	add_child(anim)
+	anim.setup(d)
 	_face(face)
-	_build_base()
+	_build_mark()
 	_build_plate()
 	_build_status()
 	_build_body()
 	update_info(data)
 
 
-func _collect(n: Node) -> void:
-	for c in n.get_children():
-		if c is MeshInstance3D:
-			meshes.append(c)
-		if c.name.begins_with("Wing"):
-			wings.append(c)
-		if c.name == "Spin":
-			spins.append(c)
-		_collect(c)
+static func palette_for(id: String, unit_kind := "summon") -> String:
+	if unit_kind == "hero":
+		var f = CardDB.heroes.get(id, {}).get("faction")
+		return Ink.palette_of(str(f) if f != null else "")
+	var c: Dictionary = CardDB.card(id)
+	return Ink.palette_of(str(c.get("faction", "")), str(c.get("element", "")))
 
 
 func _face(face: Vector3) -> void:
@@ -99,78 +102,42 @@ func _face(face: Vector3) -> void:
 	holder.rotation.y = atan2(-flat.x, -flat.z)
 
 
-static func gem_texture() -> Texture2D:
-	if _gem_tex != null:
-		return _gem_tex
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.add_point(0.78, Color(0.85, 0.85, 0.85, 1))
-	g.add_point(0.86, Color(0.2, 0.2, 0.2, 1))
-	g.set_color(g.get_point_count() - 1, Color(0, 0, 0, 0))
-	var t := GradientTexture2D.new()
-	t.gradient = g
-	t.fill = GradientTexture2D.FILL_RADIAL
-	t.fill_from = Vector2(0.5, 0.5)
-	t.fill_to = Vector2(1.0, 0.5)
-	t.width = 64
-	t.height = 64
-	_gem_tex = t
-	return t
+func _build_mark() -> void:
+	var r := 1.05 if kind == "hero" else (0.62 if kind == "device" else 0.92)
+	mark = MeshInstance3D.new()
+	var q := PlaneMesh.new()
+	q.size = Vector2(r * 2.0, r * 2.0)
+	mark.mesh = q
+	mark_mat = ShaderMaterial.new()
+	mark_mat.shader = MARK
+	mark_mat.set_shader_parameter("team", team_color)
+	mark.material_override = mark_mat
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mark.position = Vector3(0, 0.03, 0)
+	add_child(mark)
 
 
-func _build_base() -> void:
-	var r := 0.85 if kind == "hero" else (0.38 if kind == "device" else 0.6)
-	base = MeshInstance3D.new()
-	base.mesh = MF.cyl(r, r * 1.08, 0.1, 28)
-	base.material_override = MF.mat(Color(0.16, 0.14, 0.18), 0.0, 0.6, 0.3)
-	base.position = Vector3(0, 0.05, 0)
-	add_child(base)
-	var trim := MeshInstance3D.new()
-	trim.mesh = MF.torus(r * 0.98, r * 1.08)
-	trim.material_override = MF.mat(team_color, 1.2, 0.4, 0.5)
-	trim.position = Vector3(0, 0.1, 0)
-	trim.scale = Vector3(1, 0.5, 1)
-	add_child(trim)
-	ring = MeshInstance3D.new()
-	ring.mesh = MF.torus(r * 1.15, r * 1.32)
-	ring_mat = VFX.add_mat(Color(0.4, 1.0, 0.5, 0.0), 2.5)
-	ring.material_override = ring_mat
-	ring.position = Vector3(0, 0.06, 0)
-	ring.scale = Vector3(1, 0.25, 1)
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ring)
-	taunt_ring = MeshInstance3D.new()
-	taunt_ring.mesh = MF.torus(r * 1.2, r * 1.42)
-	taunt_ring.material_override = MF.mat(Color(0.95, 0.72, 0.28), 0.5, 0.35, 0.85)
-	taunt_ring.scale = Vector3(1, 0.9, 1)
-	taunt_ring.position = Vector3(0, 0.12, 0)
-	taunt_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	taunt_ring.visible = false
-	add_child(taunt_ring)
-
-
-func _label(size: int, color: Color, outline := 10) -> Label3D:
+func _label(size: int, color: Color, outline := 14) -> Label3D:
 	var l := Label3D.new()
 	l.font = UiTheme.font(900)
 	l.font_size = size
 	l.outline_size = outline
 	l.modulate = color
-	l.outline_modulate = Color(0.03, 0.02, 0.04)
+	l.outline_modulate = INK
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
-	l.pixel_size = 0.006
+	l.pixel_size = 0.0055
 	l.render_priority = 6
 	l.outline_render_priority = 5
 	return l
 
 
-func _gem(color: Color, scale_value := 0.5) -> Sprite3D:
+func _seal(key: String, size: float) -> Sprite3D:
 	var s := Sprite3D.new()
-	s.texture = gem_texture()
-	s.modulate = color
+	s.texture = SEALS[key]
 	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	s.no_depth_test = true
-	s.pixel_size = 0.0105 * scale_value
+	s.pixel_size = size / 128.0
 	s.render_priority = 4
 	s.shaded = false
 	return s
@@ -180,55 +147,60 @@ func _build_plate() -> void:
 	plate = Node3D.new()
 	add_child(plate)
 	var hero := kind == "hero"
-	plate.position = Vector3(0, 0.25, 0.95 if hero else 0.72)
-	var gs := 0.85 if hero else 0.62
-	var fs := 64 if hero else 48
+	plate.position = Vector3(0, 0.22, 0.98 if hero else 0.66)
+	var gs := 0.74 if hero else 0.56
+	var fs := 74 if hero else 58
 	if kind == "summon":
-		var ag := _gem(Color(0.95, 0.55, 0.12), gs)
-		ag.position = Vector3(-0.36, 0, 0)
+		var ag := _seal("atk", gs)
+		ag.position = Vector3(-0.34, 0, 0)
 		plate.add_child(ag)
 		atk_label = _label(fs, Color.WHITE)
 		atk_label.position = ag.position
 		plate.add_child(atk_label)
-	var hx := 0.0 if hero else 0.36
-	var hg := _gem(Color(0.86, 0.15, 0.18), gs)
+	var hx := 0.0 if hero else 0.34
+	var hg := _seal("uses" if kind == "device" else "hp", gs)
 	hg.position = Vector3(hx, 0, 0)
 	plate.add_child(hg)
 	hp_label = _label(fs, Color.WHITE)
 	hp_label.position = hg.position
 	plate.add_child(hp_label)
-	shield_gem = _gem(Color(0.3, 0.6, 1.0), gs * 0.85)
-	shield_gem.position = Vector3(hx + (0.5 if hero else 0.36), 0.18, 0)
+	shield_gem = _seal("shield", gs * 0.86)
+	shield_gem.position = Vector3(hx + (0.58 if hero else 0.40), 0.16, 0)
 	plate.add_child(shield_gem)
-	shield_label = _label(int(fs * 0.85), Color.WHITE)
+	shield_label = _label(int(fs * 0.82), Color.WHITE)
 	shield_label.position = shield_gem.position
 	plate.add_child(shield_label)
 	if kind == "device":
-		hg.modulate = Color(0.55, 0.45, 0.9)
-		plate.position = Vector3(0, 0.15, 0.5)
+		hg.position = Vector3.ZERO
+		hp_label.position = Vector3.ZERO
+		plate.position = Vector3(0, 0.12, 0.50)
+		plate.scale = Vector3.ONE * 0.85
 		shield_gem.visible = false
 		shield_label.visible = false
 
 
 func _build_status() -> void:
-	status_label = _label(34, Color(1.0, 0.9, 0.55), 8)
-	status_label.position = Vector3(0, height + 0.45, 0)
+	status_label = _label(36, Color(0.98, 0.93, 0.78), 12)
+	status_label.position = Vector3(0, height + 0.30, 0)
 	add_child(status_label)
-	zzz = _label(44, Color(0.6, 0.85, 1.0), 8)
+	zzz = _label(44, Color(0.80, 0.92, 1.0), 12)
 	zzz.text = "z z"
-	zzz.position = Vector3(0.35, height + 0.2, 0)
+	zzz.position = Vector3(0.35, height + 0.15, 0)
 	zzz.visible = false
 	add_child(zzz)
 	bubble = MeshInstance3D.new()
-	bubble.mesh = MF.sphere(1.0, 24)
+	var sp := SphereMesh.new()
+	sp.radius = 1.0
+	sp.height = 2.0
+	sp.radial_segments = 32
+	sp.rings = 16
+	bubble.mesh = sp
 	bubble_mat = ShaderMaterial.new()
-	bubble_mat.shader = VFX.fresnel_shader()
-	bubble_mat.set_shader_parameter("color", Color(0.35, 0.65, 1.0))
-	bubble_mat.set_shader_parameter("alpha", 0.5)
+	bubble_mat.shader = WARD
 	bubble.material_override = bubble_mat
 	bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var br := maxf(0.75, height * 0.55)
-	bubble.scale = Vector3(br * 0.9, br, br * 0.9)
+	var br := maxf(0.72, height * 0.56)
+	bubble.scale = Vector3(minf(br * 0.95, 0.95), br, minf(br * 0.95, 0.95))
 	bubble.position = Vector3(0, height * 0.5, 0)
 	bubble.visible = false
 	add_child(bubble)
@@ -239,10 +211,10 @@ func _build_body() -> void:
 	body.input_ray_pickable = true
 	var cs := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
-	shape.radius = 0.9 if kind == "hero" else (0.45 if kind == "device" else 0.65)
-	shape.height = height + 0.3
+	shape.radius = 0.75 if kind == "hero" else (0.45 if kind == "device" else 0.65)
+	shape.height = height + 0.2
 	cs.shape = shape
-	cs.position = Vector3(0, (height + 0.3) * 0.5, 0)
+	cs.position = Vector3(0, (height + 0.2) * 0.5, 0)
 	body.add_child(cs)
 	add_child(body)
 	body.input_event.connect(_on_input_event)
@@ -273,20 +245,21 @@ func update_info(data: Dictionary) -> void:
 		hp_label.text = "∞" if uses <= 0 else str(uses)
 		var st := str(info.get("stored", ""))
 		status_label.text = ("存：" + CardDB.card_name(st)) if st != "" else ""
-		status_label.position = Vector3(0, height + 0.15, 0)
 		return
 	hp_label.text = str(hp)
 	var max_hp := int(info.get("max_hp", hp))
 	var base_hp := int(info.get("base_hp", max_hp))
+	var good := Color(0.72, 1.0, 0.62)
+	var bad := Color(1.0, 0.72, 0.62)
 	if kind == "hero":
-		hp_label.modulate = Color.WHITE if hp >= max_hp else (Color(1, 0.75, 0.7) if hp > 6 else Color(1, 0.45, 0.4))
+		hp_label.modulate = Color.WHITE if hp >= max_hp else (Color(1, 0.88, 0.80) if hp > 6 else bad)
 	else:
-		hp_label.modulate = Color(1, 0.55, 0.5) if hp < max_hp else (Color(0.6, 1.0, 0.6) if max_hp > base_hp else Color.WHITE)
+		hp_label.modulate = bad if hp < max_hp else (good if max_hp > base_hp else Color.WHITE)
 	if atk_label != null:
 		var atk := int(info.get("atk", 0))
 		atk_label.text = str(atk)
 		var base_atk := int(info.get("base_atk", atk))
-		atk_label.modulate = Color(0.6, 1.0, 0.6) if atk > base_atk else (Color(1, 0.6, 0.55) if atk < base_atk else Color.WHITE)
+		atk_label.modulate = good if atk > base_atk else (bad if atk < base_atk else Color.WHITE)
 	var sh := int(info.get("shield", 0))
 	shield_label.text = str(sh)
 	shield_gem.visible = sh > 0
@@ -302,13 +275,13 @@ func update_info(data: Dictionary) -> void:
 		statuses.append("快攻")
 	if info.get("taunt", false):
 		statuses.append("嘲諷")
-	status_label.text = " ".join(statuses)
-	taunt_ring.visible = bool(info.get("taunt", false))
-	zzz.visible = bool(info.get("sick", false))
+	status_label.text = "・".join(statuses)
+	mark_mat.set_shader_parameter("taunt", 1.0 if bool(info.get("taunt", false)) else 0.0)
+	zzz.visible = bool(info.get("sick", false)) and not dying
 	var inv := bool(info.get("invincible", false))
-	bubble.visible = inv or sh > 0
-	bubble_mat.set_shader_parameter("color", Color(1.0, 0.85, 0.35) if inv else Color(0.35, 0.65, 1.0))
-	bubble_mat.set_shader_parameter("alpha", 0.75 if inv else clampf(0.18 + sh * 0.06, 0.2, 0.55))
+	bubble.visible = (inv or sh > 0) and not dying
+	Ink.tones(bubble_mat, "holy" if inv else "arcane")
+	bubble_mat.set_shader_parameter("alpha", 0.85 if inv else clampf(0.35 + sh * 0.06, 0.4, 0.75))
 
 
 func set_highlight(mode: String) -> void:
@@ -317,30 +290,37 @@ func set_highlight(mode: String) -> void:
 
 
 func _refresh_ring() -> void:
-	var c := Color(0, 0, 0, 0)
+	var c := Color(1, 1, 1, 0)
 	match highlight:
 		"act":
-			c = Color(0.35, 1.0, 0.45, 0.85)
+			c = Color("5fc24a")
 		"target":
-			c = Color(1.0, 0.3, 0.25, 0.9)
+			c = Color("e2402c")
 		"friendly":
-			c = Color(0.4, 0.9, 1.0, 0.9)
+			c = Color("38a8dc")
 		"selected":
-			c = Color(1.0, 0.85, 0.3, 1.0)
+			c = Color("f0b83a")
 	if hover_on:
-		if c.a <= 0.0:
-			c = Color(1, 1, 1, 0.45)
-		else:
-			c = c.lerp(Color.WHITE, 0.35)
-	ring_mat.albedo_color = Color(c.r * 2.5, c.g * 2.5, c.b * 2.5, c.a)
+		c = Color(1.0, 0.97, 0.88, 0.75) if c.a <= 0.0 else c.lerp(Color.WHITE, 0.3)
+	_hi = c
+	mark_mat.set_shader_parameter("hi", c)
 
 
 func top_position() -> Vector3:
-	return global_position + Vector3(0, height + 0.3, 0)
+	return global_position + Vector3(0, (height + 0.25) * scale.y, 0)
 
 
 func center_position() -> Vector3:
-	return global_position + Vector3(0, height * 0.55 + (0.2 if floating else 0.0), 0)
+	return global_position + Vector3(0, height * 0.55 * scale.y, 0)
+
+
+## 法術從哪裡出手：英雄是右手（法杖）前方，其他是身體前緣
+func cast_position() -> Vector3:
+	var f := Vector3(facing.x, 0, facing.z).normalized()
+	if kind == "hero" and anim != null and anim.has("hand_r") and anim.skel.is_inside_tree():
+		var p: Vector3 = anim.skel.global_transform * anim.skel.get_bone_global_pose(anim.idx["hand_r"]).origin
+		return p + f * 0.45 + Vector3(0, 0.45, 0)
+	return center_position() + f * 0.4
 
 
 # ---------------------------------------------------------------- 動畫
@@ -349,110 +329,129 @@ func _process(delta: float) -> void:
 	time += delta
 	if dying:
 		return
-	if floating:
-		holder.position.y = 0.12 + sin(time * 2.0) * 0.12
-	else:
-		var s := 1.0 + sin(time * 2.2) * 0.015
-		model.scale = Vector3(1.0, s, 1.0)
-	for sp in spins:
-		if is_instance_valid(sp):
-			sp.rotation.y += delta * 1.6
-	for i in wings.size():
-		var w: Node3D = wings[i]
-		if is_instance_valid(w):
-			var sgn := 1.0 if w.name.ends_with("1") else -1.0
-			w.rotation.z = sgn * (deg_to_rad(20) + sin(time * 9.0) * deg_to_rad(28))
 	if zzz.visible:
-		zzz.position.y = height + 0.2 + sin(time * 1.5) * 0.08
-	var pulse := 0.75 + 0.25 * sin(time * 5.0)
-	if highlight != "" or hover_on:
-		ring.scale = Vector3(1.0 + 0.04 * pulse, 0.25, 1.0 + 0.04 * pulse)
+		zzz.position.y = height + 0.15 + sin(time * 1.5) * 0.08
 
 
+func _form(from: float, to: float, dur: float, tw: Tween) -> MethodTweener:
+	return tw.tween_method(func(v: float): ModelLib.set_param(mats, "form", v), from, to, dur)
+
+
+## 由腳往上凝聚成形
 func appear(speed := 1.0) -> void:
-	holder.scale = Vector3.ONE * 0.05
-	holder.position.y = -0.6
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(holder, "scale", Vector3.ONE, 0.55 / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(holder, "position:y", 0.12 if floating else 0.0, 0.5 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	ModelLib.set_param(mats, "form", 0.0)
+	mark_mat.set_shader_parameter("gone", 1.0)
 	plate.scale = Vector3.ZERO
-	tw.tween_property(plate, "scale", Vector3.ONE, 0.3 / speed).set_delay(0.35 / speed)
+	status_label.visible = false
+	holder.scale = Vector3(0.8, 0.8, 0.8)
+	var tw := create_tween().set_parallel(true)
+	_form(0.0, 1.0, 0.75 / speed, tw).set_ease(Tween.EASE_OUT)
+	tw.tween_property(holder, "scale", Vector3.ONE, 0.6 / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("gone", v), 1.0, 0.0, 0.4 / speed)
+	tw.tween_property(plate, "scale", Vector3.ONE * (0.85 if kind == "device" else 1.0), 0.3 / speed).set_delay(0.45 / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func(): status_label.visible = true).set_delay(0.6 / speed)
 
 
 ## 近戰撲擊：await 到命中的瞬間（之後自己回位）
 func lunge(target: Vector3, speed := 1.0, ranged := false) -> void:
-	var start := holder.position
-	var dir := target - global_position
+	var start := Vector3.ZERO
+	var dir := (target - global_position) / maxf(scale.x, 0.01)
 	dir.y = 0
 	var local_dir := dir.normalized()
 	var dist := dir.length()
+	# 轉向目標
+	var home := holder.rotation.y
+	var aim := home + wrapf(atan2(-local_dir.x, -local_dir.z) - home, -PI, PI)
+	var turn := create_tween()
+	turn.tween_property(holder, "rotation:y", aim, 0.12 / speed)
+	turn.tween_interval(0.4 / speed)
+	turn.tween_property(holder, "rotation:y", home, 0.25 / speed)
 	var tw := create_tween()
 	if ranged:
-		tw.tween_property(holder, "position", start - local_dir * 0.25 + Vector3(0, 0.25, 0), 0.16 / speed).set_ease(Tween.EASE_OUT)
+		anim.play("cast", 0.62 / speed)
+		tw.tween_property(holder, "position", start - local_dir * 0.2 + Vector3(0, 0.15, 0), 0.16 / speed).set_ease(Tween.EASE_OUT)
 		tw.tween_property(holder, "position", start, 0.22 / speed)
-		await get_tree().create_timer(0.16 / speed, false).timeout
+		await get_tree().create_timer(0.2 / speed, false).timeout
 		return
-	var reach := maxf(dist - 1.0, dist * 0.55)
-	tw.tween_property(holder, "position", start - local_dir * 0.35 + Vector3(0, 0.1, 0), 0.14 / speed).set_ease(Tween.EASE_OUT)
-	tw.tween_property(holder, "position", start + local_dir * reach + Vector3(0, 0.35, 0), 0.16 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.tween_property(holder, "position", start, 0.3 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_delay(0.06 / speed)
+	anim.play("attack", 0.72 / speed)
+	var reach := maxf(dist - 0.95, dist * 0.55)
+	tw.tween_property(holder, "position", start - local_dir * 0.3, 0.13 / speed).set_ease(Tween.EASE_OUT)
+	tw.tween_property(holder, "position", start + local_dir * reach + Vector3(0, 0.12, 0), 0.17 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(holder, "position", start, 0.32 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_delay(0.08 / speed)
 	await get_tree().create_timer(0.3 / speed, false).timeout
 
 
-func hit_react(speed := 1.0, color := Color(1, 0.15, 0.1)) -> void:
-	if _flash_mat == null:
-		_flash_mat = StandardMaterial3D.new()
-		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_flash_mat.albedo_color = Color(color.r, color.g, color.b, 0.9)
-	for m in meshes:
-		if is_instance_valid(m):
-			m.material_overlay = _flash_mat
-	var tw := create_tween()
-	tw.tween_property(_flash_mat, "albedo_color:a", 0.0, 0.35 / speed)
-	tw.tween_callback(func():
-		for m in meshes:
-			if is_instance_valid(m):
-				m.material_overlay = null)
+func cast(speed := 1.0) -> void:
+	anim.play("cast", 0.9 / speed)
+
+
+func _flash(color: Color, amount: float, dur: float) -> void:
+	if _flash_tw != null and _flash_tw.is_valid():
+		_flash_tw.kill()
+	ModelLib.set_param(mats, "flash_color", color)
+	_flash_tw = create_tween()
+	_flash_tw.tween_method(func(v: float): ModelLib.set_param(mats, "flash", v), amount, 0.0, dur)
+
+
+func hit_react(speed := 1.0, color := Color(0.95, 0.16, 0.08)) -> void:
+	_flash(color, 0.75, 0.32 / speed)
+	anim.play("hit")
 	var t2 := create_tween()
-	var p := holder.position
 	for i in 4:
-		t2.tween_property(holder, "position", p + Vector3(randf_range(-0.12, 0.12), 0, randf_range(-0.12, 0.12)), 0.04 / speed)
-	t2.tween_property(holder, "position", p, 0.05 / speed)
+		t2.tween_property(model, "position", Vector3(randf_range(-0.10, 0.10), 0, randf_range(-0.10, 0.10)), 0.04 / speed)
+	t2.tween_property(model, "position", Vector3.ZERO, 0.05 / speed)
 
 
 func glow_pulse(color: Color, speed := 1.0) -> void:
-	hit_react(speed, color)
+	_flash(color, 0.6, 0.45 / speed)
+	anim.play("cast", 0.7 / speed)
 
 
-func die(speed := 1.0) -> void:
-	dying = true
+func _hide_marks() -> void:
 	plate.visible = false
 	status_label.visible = false
 	zzz.visible = false
 	bubble.visible = false
-	taunt_ring.visible = false
-	ring.visible = false
 	body.input_ray_pickable = false
+
+
+## 散去：身體由上往下化成墨點
+func die(speed := 1.0) -> void:
+	dying = true
+	_hide_marks()
+	anim.play("hit")
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(holder, "rotation:z", deg_to_rad(randf_range(-70, 70)), 0.45 / speed).set_ease(Tween.EASE_IN)
-	tw.tween_property(holder, "position:y", -height * 0.6, 0.7 / speed).set_ease(Tween.EASE_IN).set_delay(0.15 / speed)
-	tw.tween_property(holder, "scale", Vector3(0.6, 0.2, 0.6), 0.7 / speed).set_delay(0.15 / speed)
-	tw.tween_property(base, "scale", Vector3.ZERO, 0.4 / speed).set_delay(0.5 / speed)
+	_form(1.0, 0.0, 0.75 / speed, tw).set_delay(0.08 / speed)
+	tw.tween_property(holder, "position:y", -0.12, 0.8 / speed).set_ease(Tween.EASE_IN)
+	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("gone", v), 0.0, 1.0, 0.45 / speed).set_delay(0.35 / speed)
 	await tw.finished
 
 
 func vanish(speed := 1.0) -> void:
 	dying = true
-	body.input_ray_pickable = false
+	_hide_marks()
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(self, "scale", Vector3(0.01, 0.01, 0.01), 0.35 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+	_form(1.0, 0.0, 0.4 / speed, tw)
+	tw.tween_property(holder, "position:y", holder.position.y + 0.35, 0.4 / speed).set_ease(Tween.EASE_IN)
+	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("gone", v), 0.0, 1.0, 0.35 / speed)
 	await tw.finished
+
+
+## 英雄被淘汰：單膝跪下，褪成還沒上色的插圖
+func fall(speed := 1.0) -> void:
+	dying = true
+	_hide_marks()
+	mark_mat.set_shader_parameter("hi", Color(1, 1, 1, 0))
+	anim.kneel = 1.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_method(func(v: float): ModelLib.set_param(mats, "desat", v), 0.0, 1.0, 1.1 / speed)
+	tw.tween_method(func(v: float): ModelLib.set_param(mats, "tint", Color.WHITE.lerp(Color(1.5, 1.42, 1.25), v)), 0.0, 1.0, 1.1 / speed)
+	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("team", team_color.lerp(Color(0.45, 0.42, 0.42), v)), 0.0, 1.0, 0.8 / speed)
 
 
 func move_to(pos: Vector3, speed := 1.0) -> void:
 	if global_position.distance_to(pos) < 0.01:
 		return
+	anim.walk(0.35 / speed)
 	var tw := create_tween()
 	tw.tween_property(self, "global_position", pos, 0.35 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

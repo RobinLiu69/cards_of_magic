@@ -2,7 +2,6 @@ extends Node3D
 ## 戰場：學院裡「法術格鬥戰術學」的教室。石磚地、木板圍欄、奧術結界與場邊的學生。
 ## 地形權重（火、水、木、風、土、瘟疫、聖光、暗影、奧術）由對戰狀態推算，平滑過渡。
 
-const MF := preload("res://scripts/battle/monster_factory.gd")
 const VFX := preload("res://scripts/battle/vfx.gd")
 const TerrainProps := preload("res://scripts/battle/terrain_props.gd")
 const Hall := preload("res://scripts/battle/hall.gd")
@@ -179,11 +178,14 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var outward := Vector3(cos(ang), 0, sin(ang))
 		var forward := -outward
 		var right := Vector3(-outward.z, 0, outward.x)
-		var row_r := 3.3 if n == 2 else (4.3 if n == 3 else 4.7)
-		var hero_r := (6.0 if k == 0 else 6.8) if n == 2 else (7.6 if n == 3 else 7.9)
+		var row_r := 2.75 if n == 2 else (4.3 if n == 3 else 4.7)
+		var hero_r := (6.0 if k == 0 else 6.1) if n == 2 else (7.6 if n == 3 else 7.9)
 		var dais := 0.35 if k == 0 else (0.95 if n == 2 else 0.65)     # 高台：讓英雄不被前排召喚物擋住
 		var gap := 1.75 if n == 2 else (1.6 if n == 3 else 1.5)
 		var stagger := 0.0 if k == 0 or n == 2 or absf(outward.x) < 0.3 else 0.62   # 側邊玩家交錯排列，避免前後遮擋
+		var hero_at := outward * hero_r
+		if n == 2 and k == 0:              # 自己的英雄站在左側，像越過肩膀看出去，不擋住場上的召喚物
+			hero_at = outward * 4.3 - right * 4.9 * signf(right.x)
 		var slots := []
 		for i in 5:
 			var off := (i - 2) * gap
@@ -193,10 +195,13 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 			var side := -1.0 if i % 2 == 0 else 1.0
 			var lvl := float(i / 2)
 			var dx := (2.2 if n == 2 else 1.9) + lvl * 0.35
-			devs.append(outward * (hero_r - 0.3 - lvl * 0.95) + right * side * dx)
+			if n == 2 and k == 0:
+				devs.append(outward * 4.9 - right * signf(right.x) * (2.5 - i * 1.15))
+			else:
+				devs.append(outward * (hero_r - 0.3 - lvl * 0.95) + right * side * dx)
 		var z := {
 			"seat": seat, "angle": ang, "outward": outward, "forward": forward, "right": right,
-			"hero_pos": outward * hero_r + Vector3(0, dais, 0), "slots": slots, "device_slots": devs,
+			"hero_pos": hero_at + Vector3(0, dais, 0), "slots": slots, "device_slots": devs,
 			"color": SEAT_COLORS[seat % SEAT_COLORS.size()],
 			"target": {}, "current": {}, "emitters": {},
 		}
@@ -204,7 +209,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 			z["target"][key] = 0.0
 			z["current"][key] = 0.0
 		_build_zone_emitters(z)
-		_build_dais(outward * hero_r, dais, z["color"])
+		_build_dais(hero_at, dais, z["color"])
 		var tp := TerrainProps.new()
 		add_child(tp)
 		tp.setup(z, n)
@@ -217,7 +222,12 @@ func _build_dais(pos: Vector3, h: float, color: Color) -> void:
 	Hall.prop(self, "dais", pos, 0.0, Vector3(1, h, 1))
 	# 隊伍顏色的鑲邊
 	var rim := MeshInstance3D.new()
-	rim.mesh = MF.cyl(1.31, 1.31, 0.07, 8)
+	var cy := CylinderMesh.new()
+	cy.top_radius = 1.31
+	cy.bottom_radius = 1.31
+	cy.height = 0.07
+	cy.radial_segments = 8
+	rim.mesh = cy
 	rim.material_override = Ink.plain(color, 1, 1.4)
 	rim.position = pos + Vector3(0, h - 0.10, 0)
 	rim.rotation_degrees.y = 22.5
@@ -247,22 +257,26 @@ func slot_position(seat: int, index: int, count: int) -> Vector3:
 func _build_zone_emitters(z: Dictionary) -> void:
 	var center: Vector3 = (z["hero_pos"] as Vector3).lerp(z["slots"][2], 0.45)
 	center.y = 0.0
+	# 顏色組、數量、速度、大小、重力、形狀
 	var spec := {
-		"fire": [Color(1.0, 0.45, 0.12, 0.9), Vector3(0, 1.5, 0), 0.14, Vector3(0, 0.5, 0), 3.5],
-		"water": [Color(0.55, 0.8, 1.0, 0.35), Vector3(0, 0.25, 0), 0.6, Vector3.ZERO, 3.5],
-		"wood": [Color(0.5, 1.0, 0.35, 0.7), Vector3(0.3, 0.4, 0), 0.12, Vector3(0, -0.1, 0), 3.5],
-		"wind": [Color(0.8, 1.0, 0.95, 0.5), Vector3(2.0, 0.3, 0), 0.1, Vector3.ZERO, 3.5],
-		"earth": [Color(0.75, 0.6, 0.4, 0.5), Vector3(0, 0.3, 0), 0.25, Vector3(0, -0.3, 0), 3.5],
-		"plague": [Color(0.4, 0.85, 0.15, 0.32), Vector3(0, 0.25, 0), 1.2, Vector3(0, 0.05, 0), 3.0],
-		"holy": [Color(1.0, 0.9, 0.55, 0.8), Vector3(0, 0.6, 0), 0.1, Vector3.ZERO, 3.5],
-		"dark": [Color(0.65, 0.25, 1.0, 0.6), Vector3(0, 0.5, 0), 0.18, Vector3.ZERO, 3.5],
-		"arcane": [Color(0.45, 0.6, 1.0, 0.7), Vector3(0, 0.8, 0), 0.08, Vector3.ZERO, 3.5],
+		"fire": ["fire", 26, Vector3(0, 1.3, 0), 0.13, Vector3(0, 0.4, 0), VFX.BLOB],
+		"water": ["water", 22, Vector3(0, 0.5, 0), 0.12, Vector3(0, 0.1, 0), VFX.BLOB],
+		"wood": ["wood", 22, Vector3(0.5, 0.5, 0), 0.13, Vector3(0, -0.15, 0), VFX.LEAF],
+		"wind": ["wind", 20, Vector3(2.4, 0.3, 0), 0.14, Vector3.ZERO, VFX.STREAK],
+		"earth": ["earth", 18, Vector3(0, 0.4, 0), 0.12, Vector3(0, -0.3, 0), VFX.PUFF],
+		"plague": ["plague", 24, Vector3(0, 0.35, 0), 0.34, Vector3(0, 0.05, 0), VFX.PUFF],
+		"holy": ["holy", 24, Vector3(0, 0.6, 0), 0.15, Vector3.ZERO, VFX.STAR],
+		"dark": ["warlock", 24, Vector3(0, 0.6, 0), 0.16, Vector3.ZERO, VFX.BLOB],
+		"arcane": ["arcane", 26, Vector3(0, 0.6, 0), 0.15, Vector3.ZERO, VFX.STAR],
 	}
 	for key in spec:
 		var s: Array = spec[key]
-		var amount := 70 if key == "plague" else 40
-		var p := MF.particles(self, s[0], amount, 2.2, s[1], 0.6, s[2], s[3], s[4])
-		p.position = center + Vector3(0, 0.3, 0)
+		var p := VFX.ambient(self, s[0], s[1], 2.4, s[2], s[3], s[4], 1.0, s[5], 0.9)
+		var pm := p.process_material as ParticleProcessMaterial
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		pm.emission_box_extents = Vector3(4.0, 0.3, 2.6)
+		p.position = center + Vector3(0, 0.35, 0)
+		p.rotation.y = -float(z["angle"]) + PI * 0.5
 		p.amount_ratio = 0.0
 		p.visibility_aabb = AABB(Vector3(-6, -1, -6), Vector3(12, 8, 12))
 		z["emitters"][key] = p

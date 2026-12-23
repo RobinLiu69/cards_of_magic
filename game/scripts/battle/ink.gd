@@ -15,7 +15,31 @@ const PALETTES := {
 	"fire": [Color("7a1606"), Color("d8480f"), Color("ffac2e"), Color("fff3bf")],
 	"water": [Color("0c3a63"), Color("1f7fb8"), Color("7fd8ee"), Color("f2ffff")],
 	"wind": [Color("4f8f8a"), Color("8ccbbf"), Color("d5f5e6"), Color("ffffff")],
+	"wood": [Color("24401a"), Color("5f9a35"), Color("b8e06a"), Color("f7ffe0")],
+	"earth": [Color("3d2a14"), Color("a8742e"), Color("f0c060"), Color("fff3d0")],
+	"blood": [Color("4a0d14"), Color("b8242c"), Color("ff8a6a"), Color("fff0e4")],
+	"ink": [Color("120f1c"), Color("3d3548"), Color("8d8296"), Color("e9dfc8")],
+	"paper": [Color("4a3a28"), Color("c9b488"), Color("f4ead0"), Color("ffffff")],
+	"seat0": [Color("10284a"), Color("2f6fb8"), Color("9fd0ff"), Color("f0faff")],
+	"seat1": [Color("48120c"), Color("b83a2c"), Color("ff9a7a"), Color("fff2ea")],
+	"seat2": [Color("163a14"), Color("3f8a3c"), Color("a6e08a"), Color("f4ffe8")],
+	"seat3": [Color("4a3008"), Color("c98a1f"), Color("ffd877"), Color("fff8e0")],
 }
+
+
+static func palette_of(faction: String, element := "") -> String:
+	if element != "" and PALETTES.has(element):
+		return element
+	return faction if PALETTES.has(faction) else "paper"
+
+
+## 把 deep / mid / bright 寫進顏料、法陣、護盾類著色器
+static func tones(m: ShaderMaterial, palette: String) -> ShaderMaterial:
+	var p: Array = PALETTES.get(palette, PALETTES["paper"])
+	m.set_shader_parameter("deep", p[0])
+	m.set_shader_parameter("mid", p[1])
+	m.set_shader_parameter("bright", p[2])
+	return m
 
 
 static func ink(outline := 2.0) -> ShaderMaterial:

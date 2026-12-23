@@ -48,7 +48,7 @@ void fragment() {
 	}
 	vec3 c = vertex_linear(COLOR.rgb);
 	c *= tint;
-	float ao = COLOR.a;
+	float ao = clamp(COLOR.a, 0.0, 1.0);
 	float g = noise3(rest * 7.0) - 0.5;
 	int id = int(mat_id + 0.5);
 	v_flat = 0.0;

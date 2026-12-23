@@ -19,6 +19,10 @@ var look_wait := 1.0
 var energy := 1.0          # 待機動作幅度
 var tails: Array = []
 var frozen := false        # 肖像用：固定姿勢
+var kneel := 0.0           # 目標值：1＝單膝跪地
+var _kn := 0.0
+var _walk := 0.0           # 剩下多少秒在走動
+var legs := {}             # 人形腿的長度與膝蓋方向（兩節反向運動學）
 
 
 func setup(d: Dictionary) -> void:
@@ -34,6 +38,14 @@ func setup(d: Dictionary) -> void:
 	while idx.has("tail%d" % i):
 		tails.append("tail%d" % i)
 		i += 1
+	for s in ["_r", "_l"]:
+		if rest.has("leg_up" + s) and rest.has("leg_lo" + s) and rest.has("foot" + s):
+			var hip: Vector3 = rest["hips"] + rest["leg_up" + s]
+			var ankle: Vector3 = hip + rest["leg_lo" + s] + rest["foot" + s]
+			var ax := (ankle - hip).normalized()
+			var kv: Vector3 = rest["leg_lo" + s]
+			var pole := kv - ax * kv.dot(ax)
+			legs[s] = {"ankle": ankle, "pole": pole.normalized() if pole.length() > 0.012 else Vector3(0, 0, -1)}
 	_process(0.0)
 
 
@@ -66,6 +78,10 @@ func play(name: String, length := 0.6) -> void:
 	act_len = maxf(length, 0.05)
 
 
+func walk(sec: float) -> void:
+	_walk = maxf(_walk, sec)
+
+
 static func _bump(x: float, a: float, b: float, c: float) -> float:
 	## 從 a 升到 b、再於 c 落回 0
 	if x <= a or x >= c:
@@ -78,6 +94,8 @@ func _process(delta: float) -> void:
 		return
 	t += delta * rate
 	hurt = move_toward(hurt, 0.0, delta * 3.2)
+	_kn = move_toward(_kn, kneel, delta * 1.8)
+	_walk = maxf(_walk - delta, 0.0)
 	var k := -1.0
 	if action != "":
 		act_t += delta
@@ -101,6 +119,8 @@ func _process(delta: float) -> void:
 			_mage(k)
 		"biped":
 			_biped(k)
+		"static":
+			pass
 		_:
 			_object(k)
 	_common(k)
@@ -140,7 +160,7 @@ func _quad(k: float) -> void:
 	if action == "attack" or action == "cast":
 		rear = _bump(k, 0.0, 0.22, 0.45)
 		atk = _bump(k, 0.18, 0.42, 1.0)
-	gait = lerpf(gait, 1.0 if (action == "attack" and k > 0.12 and k < 0.9) else 0.0, 0.25)
+	gait = lerpf(gait, 1.0 if (action == "attack" and k > 0.12 and k < 0.9) or _walk > 0.0 else 0.0, 0.25)
 	var g := t * 15.0
 	var bob := absf(sin(g * 0.5)) * 0.06 * gait
 	_p("hips", Vector3(0, br * 0.006 + bob - hurt * 0.05, 0))
@@ -206,20 +226,57 @@ func _mage(k: float) -> void:
 		cheer = sin(clampf(k, 0.0, 1.0) * PI)
 	var b := sin(t * 1.7)
 	var hop := absf(sin(t * 9.0)) * 0.10 * cheer
-	_p("hips", Vector3(sin(t * 0.6) * 0.012, b * 0.007 + hop + up * 0.03, -thrust * 0.08 + hurt * 0.05))
-	_p("skirt", Vector3(sin(t * 0.6) * 0.006, hop, -thrust * 0.04))
-	_r("skirt", sin(t * 1.2) * 0.02 + thrust * 0.12, 0, sin(t * 0.9) * 0.025)
-	_r("hips", hurt * 0.12, sin(t * 0.5) * 0.03 - thrust * 0.18, 0)
-	_r("chest", b * 0.012 + up * 0.16 - thrust * 0.2 + hurt * 0.25, -thrust * 0.2, sin(t * 0.6) * 0.015)
+	var kn := _kn * _kn * (3.0 - 2.0 * _kn)
+	gait = lerpf(gait, 1.0 if _walk > 0.0 else 0.0, 0.3)
+	var hip_h: float = rest["hips"].y if rest.has("hips") else 0.9
+	var hips := Vector3(sin(t * 0.6) * 0.016, b * 0.007 - 0.012 + hop + up * 0.015 - thrust * 0.055 - hurt * 0.05 - kn * hip_h * 0.44,
+		up * 0.05 - thrust * 0.13 + hurt * 0.07 + kn * 0.03)
+	var hr := Vector3(hurt * 0.10 + up * 0.05 - thrust * 0.10 - kn * 0.18, sin(t * 0.5) * 0.03 - thrust * 0.22, 0)
+	_p("hips", hips)
+	_r("hips", hr.x, hr.y, hr.z)
+	_p("skirt", Vector3(sin(t * 0.6) * 0.006, 0, -thrust * 0.02))
+	_r("skirt", sin(t * 1.2) * 0.02 + thrust * 0.16 + kn * 0.25 - hr.x * 0.7, 0, sin(t * 0.9) * 0.025)
+	_r("chest", b * 0.012 + up * 0.16 - thrust * 0.16 + hurt * 0.25 - kn * 0.42, -thrust * 0.16, sin(t * 0.6) * 0.015)
 	_s("chest", Vector3(1, 1.0 + b * 0.006, 1.0 + b * 0.012))
-	_r("head", -b * 0.015 + up * 0.12 + thrust * 0.12 - hurt * 0.25, look * 0.8 + thrust * 0.25, look * 0.1)
-	_r("arm_r", up * 1.3 + thrust * 1.05 + b * 0.02 + cheer * 0.5, 0, up * 0.3 + cheer * 0.2)
+	_r("head", -b * 0.015 + up * 0.12 + thrust * 0.14 - hurt * 0.25 - kn * 0.42, look * 0.8 * (1.0 - kn) + thrust * 0.34, look * 0.1)
+	_r("arm_r", up * 1.3 + thrust * 1.05 + b * 0.02 + cheer * 0.5 + kn * 0.35, 0, up * 0.3 + cheer * 0.2)
 	_r("fore_r", up * 0.5 - thrust * 0.15 + b * 0.02, 0, 0)
-	_r("hand_r", -up * 0.5 - thrust * 0.65, 0, 0)
-	_r("arm_l", up * 0.5 + thrust * 0.55 - b * 0.03 + cheer * 1.0, 0, -up * 0.35 - cheer * 0.2)
+	_r("hand_r", -up * 0.5 - thrust * 0.65 + kn * 0.2, 0, 0)
+	_r("arm_l", up * 0.5 + thrust * 0.55 - b * 0.03 + cheer * 1.0 + kn * 0.5, 0, -up * 0.35 - cheer * 0.2)
 	_r("fore_l", up * 0.4 + sin(t * 1.7 + 1.0) * 0.05, 0, 0)
-	_r("cape", -0.05 - sin(t * 1.3) * 0.05 - thrust * 0.4 - hop, 0, sin(t * 0.8) * 0.03)
+	_r("cape", -0.05 - sin(t * 1.3) * 0.05 - thrust * 0.4 - hop + kn * 0.4, 0, sin(t * 0.8) * 0.03)
 	_r("cape2", -sin(t * 1.3 - 0.8) * 0.07 - thrust * 0.25, 0, sin(t * 0.8 - 0.6) * 0.04)
+	# 腳踩在原地；出手時左腳往前踏一步，跪下時右膝著地
+	var hx := Transform3D(Basis.from_euler(hr), rest.get("hips", Vector3.ZERO) + hips)
+	var step := _bump(k, 0.12, 0.44, 1.0) if thrust > 0.0 or up > 0.0 else 0.0
+	var g := t * 13.0
+	_leg("_l", hx, Vector3(0, sin(clampf(step, 0.0, 1.0) * PI) * 0.05 + hop + maxf(sin(g), 0.0) * 0.10 * gait, -step * 0.17 - kn * 0.20 + cos(g) * 0.12 * gait), 0.0)
+	_leg("_r", hx, Vector3(0, hop + maxf(-sin(g), 0.0) * 0.10 * gait + kn * 0.05, kn * 0.34 - cos(g) * 0.12 * gait + step * 0.02), kn * 0.9 + step * 0.12)
+
+
+## 兩節反向運動學：讓腳踝停在（原位＋off），膝蓋朝靜止時的方向彎；toe 是踮腳的角度
+func _leg(s: String, hx: Transform3D, off: Vector3, toe: float) -> void:
+	if not legs.has(s):
+		return
+	var u0: Vector3 = rest["leg_lo" + s]
+	var l0: Vector3 = rest["foot" + s]
+	var l1 := u0.length()
+	var l2 := l0.length()
+	var a: Vector3 = hx * (rest["leg_up" + s] as Vector3)
+	var b: Vector3 = legs[s]["ankle"] + off
+	var d := b - a
+	var dist := clampf(d.length(), absf(l1 - l2) + 0.02, (l1 + l2) * 0.9995)
+	var dir := d.normalized()
+	var pole: Vector3 = legs[s]["pole"]
+	pole = (pole - dir * pole.dot(dir)).normalized()
+	var ca := clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
+	var knee := a + dir * ca * l1 + pole * sqrt(1.0 - ca * ca) * l1
+	var q1 := Quaternion(u0.normalized(), (knee - a).normalized())
+	var q2 := Quaternion(l0.normalized(), (a + dir * dist - knee).normalized())
+	var hq := hx.basis.get_rotation_quaternion()
+	skel.set_bone_pose_rotation(idx["leg_up" + s], hq.inverse() * q1)
+	skel.set_bone_pose_rotation(idx["leg_lo" + s], q1.inverse() * q2)
+	skel.set_bone_pose_rotation(idx["foot" + s], q2.inverse() * Quaternion(Vector3.RIGHT, -toe))
 
 
 func _biped(k: float) -> void:

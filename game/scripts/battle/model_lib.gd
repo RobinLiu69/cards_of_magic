@@ -47,6 +47,15 @@ static func make(id: String, palette := "arcane", outline := 2.0) -> Dictionary:
 	return out
 
 
+## 0＝完全散去、1＝成形。連同外框一起
+static func set_param(mats: Array, key: String, v) -> void:
+	for m in mats:
+		(m as ShaderMaterial).set_shader_parameter(key, v)
+		var np := (m as ShaderMaterial).next_pass
+		if np != null:
+			(np as ShaderMaterial).set_shader_parameter(key, v)
+
+
 static func surface_material(kind: String, palette: String, outline: float) -> ShaderMaterial:
 	if kind.contains("_"):                 # 例如 mana_fire：表面自己指定顏色組
 		palette = kind.get_slice("_", 1)
