@@ -145,7 +145,7 @@
     "star_ruin": "legendary",
     "soul_songstress": "legendary"
   },
-  "old_starter_decks": {"holy": [{"hero": "mule", "cards": {"gate_of_light": 2, "light_wisp": 2, "light_aegis": 1, "guardian_beast": 2, "angel_statue": 1, "judgment": 2, "hope": 1, "heal": 2, "manna": 2, "divine_protection": 2, "evangelism": 1, "cure_plague": 1, "sanctuary": 1}}], "arcane": [{"hero": "ernest", "cards": {"arcane_energy": 6, "arcane_cat": 2, "arcane_dog": 2, "arcane_pig": 1, "arcane_bear": 1, "arcane_stag": 1, "wisdom": 1, "arcane_charge": 1, "disrupt": 1, "arcane_cleave": 1, "arcane_missiles": 1, "arcane_gun": 1, "arcane_staff": 1}}]},
+  "old_starter_decks": {"warlock": [{"hero": "lelaiye", "cards": {"rabbit": 4, "imp": 2, "wraith": 2, "underworld_king": 1, "twin_demon": 2, "shadow_strike": 2, "soul_drain": 1, "wither": 2, "fel_overload": 1, "raise_dead": 1, "ritual_scepter": 1, "doom_necklace": 1}}], "holy": [{"hero": "mule", "cards": {"gate_of_light": 2, "light_wisp": 2, "light_aegis": 1, "guardian_beast": 2, "angel_statue": 1, "judgment": 2, "hope": 1, "heal": 2, "manna": 2, "divine_protection": 2, "evangelism": 1, "cure_plague": 1, "sanctuary": 1}}], "arcane": [{"hero": "ernest", "cards": {"arcane_energy": 6, "arcane_cat": 2, "arcane_dog": 2, "arcane_pig": 1, "arcane_bear": 1, "arcane_stag": 1, "wisdom": 1, "arcane_charge": 1, "disrupt": 1, "arcane_cleave": 1, "arcane_missiles": 1, "arcane_gun": 1, "arcane_staff": 1}}]},
   "starter_decks": {
     "elemental": {
       "name": "元素入門",
@@ -174,15 +174,13 @@
         "rabbit": 4,
         "imp": 2,
         "wraith": 2,
-        "underworld_king": 1,
         "twin_demon": 2,
+        "underworld_king": 1,
         "shadow_strike": 2,
-        "soul_drain": 1,
-        "wither": 2,
-        "fel_overload": 1,
-        "raise_dead": 1,
+        "soul_drain": 2,
+        "fel_overload": 2,
         "ritual_scepter": 1,
-        "doom_necklace": 1
+        "doom_necklace": 2
       }
     },
     "holy": {
