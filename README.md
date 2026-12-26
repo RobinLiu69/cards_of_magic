@@ -12,6 +12,10 @@
 | --- | --- | --- |
 | ![四人對戰](docs/images/battle.jpg) | ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
 
+| 詐術術師對夢境行者 | 連線房間 |
+| --- | --- |
+| ![詐術術師對夢境行者](docs/images/trickster_dream.jpg) | ![連線房間](docs/images/lobby.jpg) |
+
 ## 執行
 
 1. 下載 [Godot 4.8](https://godotengine.org/download)（一般版，不需要 .NET 版）。
