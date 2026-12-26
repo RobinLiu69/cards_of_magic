@@ -78,7 +78,7 @@ godot --path game
 | `scripts/build_docs.py` | 檢查卡牌資料並重新產生總表 |
 | `scripts/build_models.py`、`scripts/modelkit/` | 產生 3D 模型 |
 | `scripts/build_textures.py`、`scripts/ui_textures.py` | 產生貼圖、介面與卡框 |
-| `scripts/build_audio.py` | 合成音效與配樂 |
+| `scripts/build_audio.py` | 合成音效與配樂（各音效的音量在 `game/scripts/audio/sfx.gd` 的 `TRIM` 調整） |
 | `scripts/build_fonts.py` | 產生只含遊戲用字的中文字型 |
 
 ## 修改卡牌

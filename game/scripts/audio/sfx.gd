@@ -11,6 +11,19 @@ const NAMES := [
 	"steal", "bluff", "dream", "soul", "crack", "march",
 ]
 const POOL_SIZE := 14
+## 各音效的音量修正（分貝）。素材都合成到接近滿音量，直接播放會太大聲而且互相疊到爆音，
+## 所以在這裡壓到差不多的響度：重擊、召喚、勝負稍大，常出現的短音較小，介面音最小
+const TRIM := {
+	"ui_click": -6, "ui_hover": -5, "ui_back": -6, "error": -13, "card_draw": -11, "card_play": -14,
+	"summon": -13, "attack": -12, "hit": -10, "hit_heavy": -14, "death": -13, "heal": -13, "shield": -11,
+	"fire": -13, "water": -13, "nature": -11, "wind": -14, "earth": -17, "dark": -13, "holy": -11, "arcane": -13,
+	"plague": -11, "counter": -13, "turn": -13, "victory": -12, "defeat": -10, "pack_open": -12,
+	"reveal_rare": -14, "reveal_legendary": -12, "coin": -15, "sacrifice": -14, "plague_pass": -14,
+	"device": -14, "quest": -13, "rps": -11, "steal": -11, "bluff": -9, "dream": -13, "soul": -12, "crack": -9,
+	"march": -13,
+}
+const MUSIC_TRIM := {"menu": -6, "battle": -7}
+const CEILING_DB := -6.0             # 主輸出的上限，很多音效同時響也不會超過
 
 var streams := {}
 var pool: Array[AudioStreamPlayer] = []
@@ -25,6 +38,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ensure_bus("Music")
 	_ensure_bus("SFX")
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = CEILING_DB
+	AudioServer.add_bus_effect(0, limiter)
 	for n in NAMES:
 		var path: String = SFX_DIR + n + ".wav"
 		if ResourceLoader.exists(path):
@@ -68,7 +84,8 @@ func _set_bus_linear(bus_name: String, v: float) -> void:
 	if idx < 0:
 		return
 	AudioServer.set_bus_mute(idx, v <= 0.001)
-	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
+	# 取平方，拉桿的刻度才接近耳朵聽到的大小（一半約是一半大聲）
+	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v * v, 0.0001)))
 
 
 ## 播放音效。同名音效在 40 毫秒內只播一次（避免大量事件同時觸發時爆音）。
@@ -88,7 +105,7 @@ func play(sound: String, volume_db := 0.0, pitch := 1.0, pitch_jitter := 0.05) -
 		player = pool[0]
 		pool.push_back(pool.pop_front())
 	player.stream = streams[sound]
-	player.volume_db = volume_db
+	player.volume_db = volume_db + float(TRIM.get(sound, 0))
 	player.pitch_scale = maxf(0.05, pitch + randf_range(-pitch_jitter, pitch_jitter))
 	player.play()
 
@@ -125,7 +142,7 @@ func play_music(track: String, fade_time := 1.2) -> void:
 		new.stream = stream
 		new.volume_db = -40.0
 		new.play()
-		_music_tween.tween_property(new, "volume_db", 0.0, fade_time)
+		_music_tween.tween_property(new, "volume_db", float(MUSIC_TRIM.get(track, 0)), fade_time)
 	music_a = new
 	music_b = old
 
