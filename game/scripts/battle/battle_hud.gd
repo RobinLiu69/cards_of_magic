@@ -6,6 +6,7 @@ const CardView := preload("res://scripts/ui/card_view.gd")
 
 const PortraitView := preload("res://scripts/ui/portrait_view.gd")
 const HAND_SCALE := 0.62
+const STOLEN_SCALE := 0.50
 const BAR_W := 196.0
 const RPS_LABELS := ["石頭", "布", "剪刀"]
 
@@ -18,6 +19,9 @@ var frames := {}            # seat -> Dictionary of widgets
 var hand_root: Control
 var hand_views: Array = []  # CardView
 var hand_hover: Control = null
+var stolen_views: Array = []  # 盜竊區（右下角）
+var stolen_tag: PanelContainer
+var stolen_label: Label
 var playable: Array = []
 var tucked := false
 var end_btn: Button
@@ -309,6 +313,8 @@ func update_state(s: Dictionary) -> void:
 			parts.append("瘟疫 %d" % int(p["plague"]))
 		if not (p["sacrificed"] as Array).is_empty():
 			parts.append("獻祭 %d" % (p["sacrificed"] as Array).size())
+		if int(p.get("stolen_count", 0)) > 0:
+			parts.append("盜竊 %d" % int(p["stolen_count"]))
 		(f["stats"] as Label).text = "　".join(parts)
 		(f["stats"] as Label).add_theme_color_override("font_color", UiTheme.GOOD if int(p["plague"]) > 0 else UiTheme.TEXT)
 		var extra := []
@@ -322,6 +328,7 @@ func update_state(s: Dictionary) -> void:
 			extra.append("電池 %d" % int(p["battery"]))
 		if p.get("double_next", false):
 			extra.append("下一法術雙重觸發")
+		extra.append_array(status_tokens(p))
 		if str(p.get("faction", "")) == "holy":
 			extra.append("聖劍 %d/%d" % [int(p.get("sword_dmg", 1)), int(p.get("sword_shield", 1))])
 		(f["extra"] as Label).text = UiTheme.wrap_tokens(extra, UiTheme.font(600), 13, BAR_W)
@@ -332,12 +339,49 @@ func update_state(s: Dictionary) -> void:
 		panel.reset_size()
 		if not p["alive"]:
 			(f["hp"] as Label).text = "淘汰"
+		elif p.get("down", false):
+			(f["hp"] as Label).text = "沉睡中（會以 %d 醒來）" % int(p.get("witness", 0))
 	turn_label.text = "第 %d 輪　%s 的回合　瘟疫向%s傳遞" % [int(s.get("round", 0)), cur_name, "右" if int(s.get("direction", 1)) == 1 else "左"]
 	if s.get("game_over", false):
 		turn_label.text = "對戰結束"
 	var me := _me(s)
 	if not me.is_empty() and me.has("hand"):
 		set_hand(me["hand"])
+		set_stolen(me.get("stolen", []))
+		power_btn.tooltip_text = "%s：%s" % [CardDB.hero_name(str(me["hero"])), str(CardDB.heroes[str(me["hero"])].get("ability", ""))]
+
+
+## 詐術術師與夢境行者留在身上的效果
+static func status_tokens(p: Dictionary) -> Array:
+	var out := []
+	if p.get("chained", false):
+		out.append("鎖鏈")
+	if p.get("silenced", false):
+		out.append("不能施法")
+	if p.get("covert", false):
+		out.append("秘密行動")
+	if p.get("ward", false):
+		out.append("不可見之牆")
+	if int(p.get("witness", 0)) > 0 and not p.get("down", false):
+		out.append("見證死亡 %d" % int(p["witness"]))
+	if int(p.get("robbery", 0)) > 0:
+		out.append("搶劫待發")
+	if int(p.get("gift", 0)) > 0:
+		out.append("惡魔的禮物")
+	if p.get("mirror", false):
+		out.append("折射鏡")
+	if p.get("double_night", false):
+		out.append("下個惡夢兩次")
+	if p.get("double_sweet", false):
+		out.append("下個美夢兩次")
+	match str(p.get("dream_last", "")):
+		"nightmare":
+			out.append("接下來：美夢")
+		"sweet":
+			out.append("接下來：惡夢")
+	if int(p.get("temp_shield", 0)) > 0:
+		out.append("夢盾 %d" % int(p["temp_shield"]))
+	return out
 
 
 func _me(s: Dictionary) -> Dictionary:
@@ -355,37 +399,56 @@ func _build_hand() -> void:
 	hand_root.position = Vector2(0, -10)
 	hand_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hand_root)
+	stolen_tag = UiTheme.panel("ui_slip")
+	stolen_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stolen_label = UiTheme.label("", 14, UiTheme.HEAD, 700)
+	stolen_tag.add_child(stolen_label)
+	stolen_tag.visible = false
+	hand_root.add_child(stolen_tag)
 
 
 func set_hand(cards: Array) -> void:
-	var keep := {}
-	for c in cards:
-		keep[int(c["uid"])] = c
-	for v in hand_views.duplicate():
-		if not keep.has(v.uid):
-			hand_views.erase(v)
-			var tw: Tween = v.create_tween()
-			tw.tween_property(v, "modulate:a", 0.0, 0.2)
-			tw.tween_callback(v.queue_free)
-	var existing := {}
-	for v in hand_views:
-		existing[v.uid] = v
-	var ordered := []
-	for c in cards:
-		var u := int(c["uid"])
-		if existing.has(u):
-			ordered.append(existing[u])
-		else:
-			var cv = _make_hand_card(c)
-			ordered.append(cv)
-	hand_views = ordered
+	hand_views = _sync_views(hand_views, cards, HAND_SCALE)
 	_layout_hand(true)
 	_apply_playable()
 
 
-func _make_hand_card(c: Dictionary) -> Control:
+## 盜竊區：只有自己看得到內容，每張都標明是誰的牌
+func set_stolen(cards: Array) -> void:
+	stolen_views = _sync_views(stolen_views, cards, STOLEN_SCALE)
+	for i in cards.size():
+		stolen_views[i].set_count_text("%s的" % view.player_name(int(cards[i].get("origin", -1))).left(6) if int(cards[i].get("origin", -1)) != local_seat else "自己藏的")
+	stolen_tag.visible = not cards.is_empty()
+	stolen_label.text = "盜竊區（%d）　用過會歸還" % cards.size()
+	_layout_stolen(true)
+	_apply_playable()
+
+
+func _sync_views(views: Array, cards: Array, scale_value: float) -> Array:
+	var keep := {}
+	for c in cards:
+		keep[int(c["uid"])] = c
+	var existing := {}
+	for v in views:
+		if keep.has(v.uid):
+			existing[v.uid] = v
+			continue
+		if v == hand_hover:
+			hand_hover = null
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tw: Tween = v.create_tween()
+		tw.tween_property(v, "modulate:a", 0.0, 0.2)
+		tw.tween_callback(v.queue_free)
+	var ordered := []
+	for c in cards:
+		var u := int(c["uid"])
+		ordered.append(existing[u] if existing.has(u) else _make_hand_card(c, scale_value))
+	return ordered
+
+
+func _make_hand_card(c: Dictionary, scale_value: float) -> Control:
 	var cv = CardView.new()
-	cv.setup(str(c["id"]), HAND_SCALE, {"uid": int(c["uid"])})
+	cv.setup(str(c["id"]), scale_value, {"uid": int(c["uid"])})
 	hand_root.add_child(cv)
 	var ss := screen_size()
 	cv.position = Vector2(ss.x - 140, -260)
@@ -405,9 +468,48 @@ func set_tucked(on: bool) -> void:
 	tucked = on
 	if on:
 		hand_hover = null
-	for cv in hand_views:
+	for cv in hand_views + stolen_views:
 		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE if on else Control.MOUSE_FILTER_STOP
 	_layout_hand(true)
+	_layout_stolen(true)
+
+
+func _layout_stolen(animate: bool) -> void:
+	var n := stolen_views.size()
+	if n == 0:
+		return
+	var ss := screen_size()
+	var w: float = CardView.BASE.x * STOLEN_SCALE
+	var h: float = CardView.BASE.y * STOLEN_SCALE
+	var room := 318.0
+	var spacing := minf(w + 6.0, (room - w) / maxf(n - 1, 1))
+	var x0 := ss.x - 34.0 - w - spacing * (n - 1)
+	for i in n:
+		var cv: Control = stolen_views[i]
+		var target := Vector3(x0 + i * spacing, -h * 0.86, 0)
+		var k := 1.0
+		if tucked:
+			target.y = -h * 0.2
+		elif cv == hand_hover:
+			k = 1.95
+			target.y = -h
+			target.x = minf(target.x, ss.x - w * 0.5 * (k + 1.0) - 8.0)
+		cv.z_index = 60 if cv == hand_hover else 20 + i
+		_glide(cv, Vector2(target.x, target.y), target.z, k, animate)
+	stolen_tag.reset_size()
+	stolen_tag.position = Vector2(ss.x - 26.0 - stolen_tag.size.x, -h * 0.86 - stolen_tag.size.y - 4.0)
+	stolen_tag.modulate.a = 0.0 if tucked or hand_hover in stolen_views else 1.0
+
+
+func _glide(cv: Control, target: Vector2, rot: float, k: float, animate: bool) -> void:
+	if animate:
+		var tw: Tween = cv.create_tween().set_parallel(true)
+		tw.tween_property(cv, "position", target, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(cv, "rotation", rot, 0.25)
+		tw.tween_property(cv, "scale", Vector2.ONE * k, 0.18)
+	else:
+		cv.position = target
+		cv.rotation = rot
 
 
 func _layout_hand(animate: bool) -> void:
@@ -431,14 +533,7 @@ func _layout_hand(animate: bool) -> void:
 			target.y = -h
 			rot = 0.0
 		cv.z_index = 50 if cv == hand_hover else i
-		if animate:
-			var tw: Tween = cv.create_tween().set_parallel(true)
-			tw.tween_property(cv, "position", target, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			tw.tween_property(cv, "rotation", rot, 0.25)
-			tw.tween_property(cv, "scale", Vector2.ONE * (1.65 if cv == hand_hover else 1.0), 0.18)
-		else:
-			cv.position = target
-			cv.rotation = rot
+		_glide(cv, target, rot, 1.65 if cv == hand_hover else 1.0, animate)
 
 
 func _on_hand_hover(cv, on: bool) -> void:
@@ -449,6 +544,7 @@ func _on_hand_hover(cv, on: bool) -> void:
 	elif hand_hover == cv:
 		hand_hover = null
 	_layout_hand(true)
+	_layout_stolen(true)
 
 
 func set_playable(uids: Array) -> void:
@@ -457,7 +553,7 @@ func set_playable(uids: Array) -> void:
 
 
 func _apply_playable() -> void:
-	for cv in hand_views:
+	for cv in hand_views + stolen_views:
 		cv.set_highlight(cv.uid in playable)
 
 
@@ -477,7 +573,6 @@ func _build_side_buttons() -> void:
 	box.add_child(revive_btn)
 	power_btn = UiTheme.button("英雄能力", 18, 172, 46)
 	power_btn.visible = false
-	power_btn.tooltip_text = "追獵者貝爾：下一張法術的效果觸發兩次"
 	power_btn.pressed.connect(func(): view.ui_hero_power())
 	box.add_child(power_btn)
 	end_btn = UiTheme.button("結束回合", 24, 172, 64)
@@ -510,6 +605,8 @@ func _build_prompt() -> void:
 	root.add_child(prompt_panel)
 	var pv := UiTheme.vbox(10)
 	prompt_panel.add_child(pv)
+	prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE       # 除了按鈕，點擊都穿過去
+	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prompt_label = UiTheme.label("", 20, UiTheme.TEXT, 600)
 	prompt_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pv.add_child(prompt_label)
@@ -530,8 +627,9 @@ func show_prompt(text: String, cancellable := false, confirm_text := "") -> void
 	prompt_confirm.text = confirm_text
 	prompt_panel.visible = true
 	prompt_panel.reset_size()
-	# 放在右側「結束回合」下方，避免蓋住場上的目標
-	prompt_panel.position = Vector2(screen_size().x - prompt_panel.size.x - 18, screen_size().y * 0.55)
+	# 選目標時手牌會收起來，右下角正好空著；放高一點會蓋住站在最右邊的召喚物
+	var ss := screen_size()
+	prompt_panel.position = Vector2(ss.x - prompt_panel.size.x - 18, minf(ss.y * 0.70, ss.y - prompt_panel.size.y - 14))
 
 
 func clear_prompt() -> void:
@@ -655,6 +753,7 @@ func show_cards(prompt: String, cards: Array, mn: int, mx: int, cancellable: boo
 	scroll.add_child(row)
 	var chosen := []
 	var ok := UiTheme.button("確定", 20, 200, 50)
+	info.visible = mx > 0
 	var refresh := func():
 		info.text = "已選 %d 張（需要 %s 張）" % [chosen.size(), str(mn) if mn == mx else "%d～%d" % [mn, mx]]
 		ok.disabled = chosen.size() < mn or chosen.size() > mx
@@ -690,6 +789,106 @@ func show_cards(prompt: String, cards: Array, mn: int, mx: int, cancellable: boo
 			close_dialog()
 			view.ui_answer(null))
 		h.add_child(c)
+
+
+## 吹牛：挑一張牌來宣稱。ids 依派系分組，按類型排列
+func show_claim(prompt: String, ids: Array, real: String) -> void:
+	var v := _dialog(prompt, 1040)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(1000, 440)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	var list := UiTheme.vbox(8)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var pick := [""]
+	var ok := UiTheme.button("選一張牌", 20, 340, 50)
+	ok.disabled = true
+	var views := []
+	var groups := {}
+	for cid in ids:
+		var key := "其實就是這張（說實話）" if cid == real else CardDB.faction_name(str(CardDB.card(cid).get("faction", "")))
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(cid)
+	for key in groups:
+		list.add_child(UiTheme.label(str(key), 17, UiTheme.HEAD, 700, true))
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 8)
+		flow.add_theme_constant_override("v_separation", 8)
+		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		list.add_child(flow)
+		for cid in groups[key]:
+			var cv = CardView.new()
+			cv.setup(str(cid), 0.68)
+			flow.add_child(cv)
+			views.append(cv)
+			cv.pressed.connect(func(n):
+				for o in views:
+					o.set_highlight(o == n)
+				pick[0] = n.card_id
+				ok.disabled = false
+				ok.text = "宣稱「%s」" % CardDB.card_name(n.card_id))
+	var h := UiTheme.hbox(14)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	ok.pressed.connect(func():
+		close_dialog()
+		view.ui_answer(pick[0]))
+	h.add_child(ok)
+	var c := UiTheme.button("取消", 20, 160, 50)
+	c.pressed.connect(func():
+		close_dialog()
+		view.ui_answer(""))
+	h.add_child(c)
+
+
+## 蓋著的牌留在畫面左側，直到揭曉
+var _bluff_card: Control = null
+
+func show_bluff(claim: String, who: String) -> void:
+	end_bluff()
+	var cv = CardView.new()
+	cv.setup(claim, 1.1)
+	cv.set_face_down(true)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ss := screen_size()
+	cv.position = Vector2(ss.x * 0.5 - 540, ss.y * 0.5 - 200)
+	cv.pivot_offset = CardView.BASE * 1.1 * 0.5
+	cv.modulate.a = 0.0
+	reveal_holder.add_child(cv)
+	var cap := UiTheme.halo(UiTheme.label("%s宣稱是「%s」" % [who, CardDB.card_name(claim)], 19, UiTheme.HEAD, 700), 8)
+	cap.position = Vector2(-20, -34)
+	cv.add_child(cap)
+	cv.create_tween().tween_property(cv, "modulate:a", 1.0, 0.2)
+	_bluff_card = cv
+
+
+## 翻開：真的是什麼、有沒有被抓到
+func flip_bluff(real: String, text: String, color: Color, dur: float) -> void:
+	if _bluff_card == null or not is_instance_valid(_bluff_card):
+		return
+	var cv = _bluff_card
+	_bluff_card = null
+	var tw: Tween = cv.create_tween()
+	tw.tween_property(cv, "scale:x", 0.02, 0.14)
+	tw.tween_callback(func():
+		for c in cv.get_children():
+			c.queue_free()
+		cv.setup(real, 1.1)
+		var cap := UiTheme.halo(UiTheme.label(text, 24, UiTheme.inked(color), 800), 10)
+		cap.position = Vector2(-20, -42)
+		cv.add_child(cap))
+	tw.tween_property(cv, "scale:x", 1.0, 0.16)
+	tw.tween_interval(dur)
+	tw.tween_property(cv, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(cv.queue_free)
+
+
+func end_bluff() -> void:
+	if _bluff_card != null and is_instance_valid(_bluff_card):
+		_bluff_card.queue_free()
+	_bluff_card = null
 
 
 func show_yesno(prompt: String, extra: Dictionary) -> void:
@@ -813,10 +1012,18 @@ func show_preview(card_id: String, info: Dictionary) -> void:
 		return
 	var cv = CardView.new()
 	cv.setup(card_id, 1.25, info)
+	if not (info.get("mods", []) as Array).is_empty():
+		var tag := UiTheme.panel("ui_slip")
+		var lines := []
+		for k in info["mods"]:
+			lines.append("・" + str(CardDB.MOD_TEXT.get(k, k)))
+		tag.add_child(UiTheme.label("\n".join(lines), 15, UiTheme.TEXT, 600))
+		tag.position = Vector2(0, CardView.BASE.y * 1.25 + 8)
+		cv.add_child(tag)
 	if info.has("atk") or info.has("hp"):
 		cv.set_stats(int(info.get("atk", 0)), int(info.get("hp", 0)))
 	var ss := screen_size()
-	cv.position = Vector2(ss.x - 200 * 1.25 - 210, 70)
+	cv.position = Vector2(ss.x - 200 * 1.25 - (12 if dialog_layer.get_child_count() > 0 else 210), 70)      # 開著對話框時靠到最右邊，不遮住選項
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cv)
 	preview = cv
@@ -897,6 +1104,7 @@ func reveal_card(card_id: String, who: String, dur: float, mine: bool) -> void:
 func show_game_over(title_text: String, subtitle: String, color: Color, buttons: Array) -> void:
 	close_dialog()
 	clear_prompt()
+	end_bluff()
 	set_action_buttons({})
 	if overlay != null and is_instance_valid(overlay):
 		overlay.queue_free()

@@ -188,6 +188,8 @@ BANDS = {  # 派系／元素：帶子底色、暗、亮（線）、紙色、題�
     "wood": ("#4f7a34", "#23401a", "#cfe89a", "#e6dfbe"),
     "wind": ("#6aa79e", "#2f625e", "#e8fff6", "#e8e2ca"),
     "earth": ("#94683a", "#4c3218", "#f0cc8a", "#e8dbba"),
+    "trickster": ("#8f2436", "#2a0d16", "#f0c9a0", "#ecdfc6"),
+    "dream": ("#3c4a86", "#171a3c", "#f0c6dc", "#e6e0d6"),
     "none": ("#6f675c", "#38332c", "#d8cfba", "#e8dfc6"),
 }
 
@@ -292,6 +294,51 @@ def band_art(kind, rnd):
                 dr.ellipse([(x - r) * s, (y - r) * s, (x + r) * s, (y + r) * s], outline=255, width=int(1.1 * s))
                 if r > 3.4:
                     dr.ellipse([(x - 1) * s, (y - 1) * s, (x + 1) * s, (y + 1) * s], fill=255)
+        elif kind == "trickster":           # 牌桌的菱格與四種花色
+            for i, (x, y, a) in enumerate(along(44)):
+                c, sn = math.cos(a), math.sin(a)
+                at = lambda u, v: ((x + c * u - sn * v) * s, (y + sn * u + c * v) * s)
+                if i % 2:
+                    dr.polygon([at(-8, 0), at(0, -9), at(8, 0), at(0, 9)], outline=255, width=int(1.2 * s))
+                    dr.polygon([at(-3.4, 0), at(0, -4), at(3.4, 0), at(0, 4)], fill=255)
+                    continue
+                k = (i // 2) % 4
+
+                def dot(u, v, r):
+                    px, py = at(u, v)
+                    dr.ellipse([px - r * s, py - r * s, px + r * s, py + r * s], fill=255)
+                if k in (0, 2):             # 黑桃／紅心
+                    f = 1 if k == 0 else -1
+                    dot(-2.9, 1.2 * f, 3.3)
+                    dot(2.9, 1.2 * f, 3.3)
+                    dr.polygon([at(-6.0, 0.2 * f), at(6.0, 0.2 * f), at(0, -7.5 * f)], fill=255)
+                    if k == 0:
+                        dr.polygon([at(0, 0), at(-2.6, 7.5), at(2.6, 7.5)], fill=255)
+                elif k == 1:                # 梅花
+                    dot(0, -3.6, 3.0)
+                    dot(-3.3, 1.4, 3.0)
+                    dot(3.3, 1.4, 3.0)
+                    dr.polygon([at(0, -1), at(-2.4, 7.5), at(2.4, 7.5)], fill=255)
+                else:                       # 方塊
+                    dr.polygon([at(-5, 0), at(0, -7), at(5, 0), at(0, 7)], fill=255)
+        elif kind == "dream":               # 雲、月牙與斷線的星
+            for i, (x, y, a) in enumerate(along(30)):
+                c, sn = math.cos(a), math.sin(a)
+                at = lambda u, v: (x + c * u - sn * v, y + sn * u + c * v)
+                if i % 3 == 0:              # 月牙
+                    f = 1 if i % 2 else -1
+                    o = [(7.5 * math.cos(q), 7.5 * math.sin(q)) for q in np.linspace(0.6, math.tau - 0.6, 16)]
+                    n = [(3.2 + 5.6 * math.cos(q), 5.6 * math.sin(q)) for q in np.linspace(math.tau - 0.95, 0.95, 14)]
+                    dr.polygon([(px * s, py * s) for px, py in (at(u * f, v) for u, v in o + n)], fill=255)
+                else:                       # 捲雲
+                    pts = []
+                    for u0, r in ((-10, 4.0), (-3, 6.0), (5, 4.6)):
+                        pts += [at(u0 + r - r * math.cos(q), 4.5 - r * 1.15 * math.sin(q)) for q in np.linspace(0, math.pi, 9)]
+                    seg_lines(pts, dr, s, 1.25)
+                    seg_lines([at(-15, 4.5), at(14, 4.5)], dr, s, 1.1)
+                    seg_lines([at(-8, 8.2), at(8, 8.2)], dr, s, 0.8)
+                px, py = at(16, -5 if i % 2 else 5)
+                dr.polygon([(qx * s, qy * s) for qx, qy in star_pts(px, py, 3.4, 0.28)], fill=255)
     return lines(CW, CH, draw)
 
 
@@ -313,8 +360,8 @@ def card(kind):
     rough = {"warlock": 7.0, "plague": 6.0, "wood": 3.0, "earth": 3.0}.get(kind, 1.6)
     pg = rrect_sdf(w, h, 27, 27, w - 27, h - 27, 7) + (fbm(w, h, 12, seed + 4, 3) - 0.5) * rough * 2
     rgb, a = over(rgb, a, arr(dark) * 0.55, cover(pg - 3.0, 3.0))
-    if kind == "holy" or kind == "arcane":
-        rgb, a = over(rgb, a, arr("#e9c45c"), cover(pg - 1.2))
+    if kind in ("holy", "arcane", "trickster", "dream"):
+        rgb, a = over(rgb, a, arr("#c9cfe6" if kind == "dream" else "#e9c45c"), cover(pg - 1.2))
     pcol = arr(page) * grain(w, h, seed + 2)[..., None]
     e = np.clip(1 + pg / 26, 0, 1)[..., None] ** 2
     pcol = pcol * (1 - e * 0.20 * np.array([0.7, 0.9, 1.15])) * (1 - e * 0.14) + arr(base) * e * 0.10

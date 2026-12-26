@@ -57,7 +57,7 @@ def validate(data):
         check_id(hero, label)
         if not is_text(hero.get("name")):
             errors.append(f"{label}：缺少 name")
-        if not is_text(hero.get("lore")):
+        if not isinstance(hero.get("lore"), str):      # 還沒寫故事的英雄留空字串
             errors.append(f"{label}：缺少 lore")
         faction = hero.get("faction")
         if faction is None:
@@ -144,7 +144,8 @@ def hero_section(hero, level):
     lines = [f"{'#' * level} {hero['name']}", ""]
     if hero.get("ability"):
         lines += [f"**能力**：{hero['ability']}", ""]
-    lines += [f"> {hero['lore']}", ""]
+    if hero["lore"].strip():
+        lines += [f"> {hero['lore']}", ""]
     return lines
 
 

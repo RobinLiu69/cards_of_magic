@@ -114,5 +114,6 @@ func _fill_heroes() -> void:
 		v.add_child(row)
 		row.add_child(UiTheme.label(str(d["name"]), 26, UiTheme.HEAD, 800, true))
 		row.add_child(UiTheme.label(CardDB.faction_name(str(d["faction"])) if d.get("faction") != null else "無派系", 17, CardDB.faction_color(d.get("faction")), 600))
-		v.add_child(UiTheme.label("「%s」" % str(d.get("lore", "")), 18, UiTheme.TEXT, 500, true))
+		if str(d.get("lore", "")) != "":
+			v.add_child(UiTheme.label("「%s」" % str(d["lore"]), 18, UiTheme.TEXT, 500, true))
 		v.add_child(dim_label(str(d["ability"]) if d.get("ability") != null else "尚未參戰", 16))

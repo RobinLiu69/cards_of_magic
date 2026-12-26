@@ -19,6 +19,11 @@ func _ready() -> void:
 			opts[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
 	Profile.data = Profile.default_data()
 	Profile.data["selected_deck"] = int(opts.get("deck", "0"))
+	if opts.has("hero"):                                       # 指定英雄：把選中的牌組換成那個英雄的同派系入門牌組
+		for i in (Profile.data["decks"] as Array).size():
+			if str(Profile.data["decks"][i]["hero"]) in CardDB.heroes_of(CardDB.heroes[opts["hero"]]["faction"]):
+				Profile.data["decks"][i]["hero"] = opts["hero"]
+				Profile.data["selected_deck"] = i
 	Profile.data["settings"]["anim_speed"] = float(opts.get("speed", "3"))
 	main = Main.instantiate()
 	add_child(main)
@@ -53,8 +58,9 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
-	if int(elapsed / 30.0) != int((elapsed - delta) / 30.0):
-		print("%d 秒，點擊 %d 次，%s" % [int(elapsed), clicks, "" if main == null or main.view == null else main.view.hud.turn_label.text])
+	var every := float(opts.get("tick", "30"))
+	if int(elapsed / every) != int((elapsed - delta) / every):
+		print("%d 秒（實際 %.0f 秒），點擊 %d 次，%s" % [int(elapsed), Time.get_ticks_msec() / 1000.0, clicks, "" if main == null or main.view == null else main.view.hud.turn_label.text])
 
 
 func _play() -> void:
@@ -102,7 +108,7 @@ func _do(v, req: Dictionary, ans) -> void:
 		"action":
 			match str(ans["type"]):
 				"play":
-					for cv in v.hud.hand_views:
+					for cv in v.hud.hand_views + v.hud.stolen_views:
 						if cv.uid == int(ans["uid"]):
 							var r: Rect2 = cv.get_global_rect()
 							await _click(Vector2(r.position.x + 14, minf(r.position.y + 40, get_viewport().get_visible_rect().size.y - 12)))
@@ -125,6 +131,14 @@ func _do(v, req: Dictionary, ans) -> void:
 			await _press(str(req["options"][int(ans)]))
 		"number":
 			await _press("確定")
+		"claim":
+			var cc = _find_card(v.hud.root, -1, str(ans))
+			if cc != null:
+				(cc.get_parent().get_parent().get_parent() as ScrollContainer).ensure_control_visible(cc)
+				await get_tree().process_frame
+				await get_tree().process_frame
+				await _click(cc.get_global_rect().get_center())
+			await _press("宣稱")
 		"yesno":
 			await _press("是" if ans else "否")
 		"rps":
@@ -155,11 +169,11 @@ func _explain(v, uid: int) -> void:
 	print("   %s 位置=%s 射線=%s 介面=%s mode=%s" % [n.card_id, str(pos), who, str(get_viewport().gui_get_hovered_control()), v.mode])
 
 
-func _find_card(n: Node, uid: int):
+func _find_card(n: Node, uid: int, card_id := ""):
 	for c in n.get_children():
-		if c.get("card_id") != null and c.get("uid") == uid and c is Control and not (c in main.view.hud.hand_views):
+		if c.get("card_id") != null and (c.get("uid") == uid if card_id == "" else str(c.get("card_id")) == card_id and c.get_parent() is HFlowContainer) and c is Control and not (c in main.view.hud.hand_views + main.view.hud.stolen_views):
 			return c
-		var r = _find_card(c, uid)
+		var r = _find_card(c, uid, card_id)
 		if r != null:
 			return r
 	return null

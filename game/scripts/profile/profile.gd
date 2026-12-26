@@ -5,6 +5,7 @@ signal changed
 
 const SAVE_PATH := "user://profile.json"
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
+const FIRST_FACTIONS := ["elemental", "warlock", "holy", "arcane", "plague"]      # 第一版就有的派系
 
 var data := {}
 var rng := RandomNumberGenerator.new()
@@ -32,10 +33,11 @@ func default_data() -> Dictionary:
 		"dust": 0,
 		"collection": collection,
 		"decks": decks,
+		"starters": Array(db.faction_ids).duplicate(),      # 已經發過入門牌組的派系
 		"selected_deck": 0,
 		"settings": {
 			"music": 0.55, "sfx": 0.8, "anim_speed": 1.0, "free_build": false,
-			"fullscreen": false, "ai_level": 1, "last_ip": "127.0.0.1", "port": 24680,
+			"fullscreen": false, "ai_level": 1, "port": 24680,
 		},
 		"stats": {"games": 0, "wins": 0, "packs": 0},
 	}
@@ -47,12 +49,22 @@ func load_profile() -> void:
 		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
 		var v = JSON.parse_string(f.get_as_text())
 		if typeof(v) == TYPE_DICTIONARY:
+			var had: Array = v.get("starters", FIRST_FACTIONS)
 			for k in v:
 				if typeof(data.get(k)) == TYPE_DICTIONARY and typeof(v[k]) == TYPE_DICTIONARY:
 					data[k].merge(v[k], true)
 				else:
 					data[k] = v[k]
+			_grant_starters(had)
 	_normalize()
+
+
+## 遊戲後來才加入的派系：舊存檔也補發一副入門牌組（卡片在合併收藏時就補上了）
+func _grant_starters(had: Array) -> void:
+	for f in CardDB.faction_ids:
+		if not f in had:
+			(data["decks"] as Array).append(DeckRules.starter(CardDB, f))
+	data["starters"] = Array(CardDB.faction_ids).duplicate()
 
 
 func _normalize() -> void:

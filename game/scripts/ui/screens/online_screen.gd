@@ -1,7 +1,8 @@
 extends "res://scripts/ui/screens/screen_base.gd"
 ## 連線對戰：開房、加入與房間。
 
-const HOWTO := "同一個 Wi-Fi 或區域網路：主機把畫面上的位址告訴朋友就能加入。\n不同網路：主機的路由器要轉發 UDP 連接埠（可以試試房間裡的「開放外網」），或大家一起使用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的位址加入。"
+const RoomCode := preload("res://scripts/net/room_code.gd")
+const HOWTO := "同一個 Wi-Fi：房間會自動出現在「附近的房間」，點一下就能加入；沒出現的話，請主機念房號給你。\n不同網路：主機開房後按「開放外網」，成功就會多一組外網房號；路由器不支援時，大家一起使用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的房號加入。"
 
 var seats_box: VBoxContainer
 var chat_box: RichTextLabel
@@ -10,6 +11,9 @@ var status_label: Label
 var action_btn: Button
 var address_label: Label
 var upnp_btn: Button
+var codes_box: Control
+var rooms_box: VBoxContainer
+var _join_to := Callable()
 static var chat_history: Array = []
 
 
@@ -18,6 +22,8 @@ func open(args := {}) -> void:
 		Net.lobby_changed.connect(_on_lobby_changed)
 		Net.joined.connect(_on_joined)
 		Net.chat_received.connect(_on_chat)
+		Net.discovery.rooms_changed.connect(_fill_rooms)
+		tree_exiting.connect(func(): Net.discovery.stop_search(self))
 	if Net.active() and Net.my_seat >= 0:
 		_build_lobby()
 	else:
@@ -75,33 +81,54 @@ func _build_connect(error := "") -> void:
 	right.add_child(join.get_meta("panel"))
 	var jr := UiTheme.hbox(12)
 	join.add_child(jr)
-	jr.add_child(_field_label("主機位址"))
-	var ip_edit := _line(str(Profile.setting("last_ip", "127.0.0.1")), 240)
-	ip_edit.placeholder_text = "例如 192.168.1.23"
+	jr.add_child(_field_label("房號"))
+	var ip_edit := _line(str(Profile.setting("last_join", "")), 270)
+	ip_edit.placeholder_text = "XXXX-XXXX 或主機位址"
 	jr.add_child(ip_edit)
-	jr.add_child(_field_label("連接埠"))
+	var port_label := _field_label("連接埠")
+	jr.add_child(port_label)
 	var jport := _line(str(int(Profile.setting("join_port", Net.DEFAULT_PORT))), 110)
 	jr.add_child(jport)
-	var join_btn := UiTheme.button("加入", 22, 200, 52)
-	join.add_child(join_btn)
+	var join_btn := UiTheme.button("加入", 22, 130, 52)
+	jr.add_child(join_btn)
+	var show_port := func(_t := ""):                                 # 房號裡已經有連接埠了，打位址時才需要填
+		var by_address: bool = ip_edit.text.contains(".") or ip_edit.text.contains(":")
+		port_label.visible = by_address
+		jport.visible = by_address
+	ip_edit.text_changed.connect(show_port)
+	show_port.call()
+	join.add_child(UiTheme.label("附近的房間", 17, UiTheme.HEAD, 700, true))
+	rooms_box = UiTheme.vbox(6)
+	join.add_child(rooms_box)
 	var do_join := func():
-		var p := _parse_port(jport.text)
-		if p < 0:
-			_set_status("連接埠要介於 1024～65535", UiTheme.DANGER)
+		var typed := ip_edit.text.strip_edges()
+		if typed == "":
+			_set_status("請輸入房號，或點選附近的房間", UiTheme.DANGER)
 			return
-		if ip_edit.text.strip_edges() == "":
-			_set_status("請輸入主機位址", UiTheme.DANGER)
+		var to: Dictionary = RoomCode.decode(typed)
+		if to.is_empty() and RoomCode.looks_like(typed):
+			_set_status("房號不對，請再核對一次", UiTheme.DANGER)
 			return
-		Profile.set_setting("last_ip", ip_edit.text.strip_edges())
-		Profile.set_setting("join_port", p)
+		if to.is_empty():
+			var p := _parse_port(jport.text)
+			if p < 0:
+				_set_status("連接埠要介於 1024～65535", UiTheme.DANGER)
+				return
+			to = {"ip": typed, "port": p}
+			Profile.set_setting("join_port", p)
+		Profile.set_setting("last_join", typed)
+		_join_to.call(to["ip"], int(to["port"]), typed)
+	_join_to = func(ip: String, p: int, shown: String):
 		chat_history.clear()
-		var err: String = Net.join(ip_edit.text, p, Profile.player_name(), Profile.selected_deck())
+		var err: String = Net.join(ip, p, Profile.player_name(), Profile.selected_deck())
 		if err != "":
 			_set_status(err, UiTheme.DANGER)
+			Net.discovery.search(self)
 		else:
 			join_btn.disabled = true
 			host_btn.disabled = true
-			_set_status("正在連線到 %s…" % ip_edit.text.strip_edges(), UiTheme.TEXT)
+			_fill_rooms()
+			_set_status("正在連線到 %s…" % shown, UiTheme.TEXT)
 	join_btn.pressed.connect(do_join)
 	ip_edit.text_submitted.connect(func(_t): do_join.call())
 	status_label = UiTheme.label("", 19, UiTheme.DANGER, 600)
@@ -111,6 +138,8 @@ func _build_connect(error := "") -> void:
 	tips.add_child(dim_label(HOWTO, 16, 680))
 	set_meta("host_btn", host_btn)
 	set_meta("join_btn", join_btn)
+	Net.discovery.search(self)
+	_fill_rooms()
 	_update_connect_state()
 	if error != "":
 		_set_status(error, UiTheme.DANGER)
@@ -124,7 +153,34 @@ func _update_connect_state() -> void:
 	for k in ["host_btn", "join_btn"]:
 		if has_meta(k) and is_instance_valid(get_meta(k)):
 			(get_meta(k) as Button).disabled = err != ""
+	_fill_rooms()
 	_set_status("" if err == "" else "選擇的牌組不能出戰：%s" % err, UiTheme.DANGER)
+
+
+## 同一個區網裡找到的房間，一列一個，點了就加入
+func _fill_rooms() -> void:
+	if rooms_box == null or not is_instance_valid(rooms_box):
+		return
+	for c in rooms_box.get_children():
+		c.queue_free()
+	var found: Array = Net.discovery.list()
+	if found.is_empty():
+		rooms_box.add_child(dim_label("連線中…" if Net.active() else "正在尋找同一個網路裡的房間…", 16))
+		return
+	for r in found.slice(0, 4):
+		var row := UiTheme.hbox(12)
+		rooms_box.add_child(row)
+		var same: bool = r["hash"] == Net.data_hash()
+		var full: bool = int(r["taken"]) >= int(r["seats"])
+		var state := "版本不同" if not same else ("對戰中" if r["playing"] else ("已滿" if full else "可以加入"))
+		var l := UiTheme.label("%s 的房間　%d/%d 人　%s" % [r["name"], r["taken"], r["seats"], state], 18, UiTheme.TEXT, 600)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.clip_text = true
+		row.add_child(l)
+		var b := UiTheme.button("加入這間", 17, 120, 40)
+		b.disabled = not same or full or r["playing"] or selected_deck_error() != ""
+		b.pressed.connect(func(): _join_to.call(r["ip"], int(r["port"]), "%s 的房間" % r["name"]))
+		row.add_child(b)
 
 
 func _set_status(text: String, color: Color) -> void:
@@ -175,14 +231,20 @@ func _build_lobby() -> void:
 	left.size_flags_stretch_ratio = 1.35
 	h.add_child(left)
 	if Net.is_host():
-		var addr := section("把位址告訴朋友", false)
+		var addr := section("把房號告訴朋友", false)
 		left.add_child(addr.get_meta("panel"))
 		var row := UiTheme.hbox(12)
 		addr.add_child(row)
-		address_label = UiTheme.label("", 20, UiTheme.TEXT, 700)
-		address_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(address_label)
+		var info := UiTheme.vbox(4)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+		codes_box = UiTheme.hbox(18)
+		info.add_child(codes_box)
+		address_label = UiTheme.label("", 15, UiTheme.TEXT_DIM, 600)
+		address_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(address_label)
 		upnp_btn = UiTheme.button("開放外網", 17, 120, 42)
+		upnp_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		upnp_btn.tooltip_text = "請路由器用 UPnP 自動轉發連接埠，讓不同網路的朋友加入"
 		upnp_btn.pressed.connect(Net.open_upnp)
 		row.add_child(upnp_btn)
@@ -230,7 +292,8 @@ func _fill_seats() -> void:
 		seats_box.add_child(_seat_row(i, Net.seats[i]))
 	if address_label != null and is_instance_valid(address_label):
 		var ips: Array = Net.lan_addresses()
-		var text := "位址：%s　連接埠：%d" % ["　或　".join(ips) if not ips.is_empty() else "（找不到區網位址）", Net.port]
+		_fill_codes()
+		var text := "同一個 Wi-Fi 的朋友會直接看到這個房間。也可以輸入位址 %s，連接埠 %d" % ["　或　".join(ips) if not ips.is_empty() else "（找不到區網位址）", Net.port]
 		if Net.upnp_status != "":
 			text += "\n" + Net.upnp_status
 		address_label.text = text
@@ -247,6 +310,25 @@ func _fill_seats() -> void:
 		action_btn.text = "取消準備" if me.get("ready", false) else "準備"
 		action_btn.disabled = err != ""
 		_set_status(err if err != "" else ("等待主機開始對戰…" if me.get("ready", false) else "選好牌組後按「準備」"), UiTheme.DANGER if err != "" else UiTheme.TEXT_DIM)
+
+
+## 房號大大地寫出來，點一下就複製
+func _fill_codes() -> void:
+	for c in codes_box.get_children():
+		c.queue_free()
+	for c in Net.room_codes().slice(0, 3):
+		var code := str(c[0])
+		var v := UiTheme.vbox(0)
+		codes_box.add_child(v)
+		var b := UiTheme.button(code, 26, 0, 50)
+		b.tooltip_text = "點一下複製房號"
+		b.pressed.connect(func():
+			DisplayServer.clipboard_set(code)
+			_set_status("已複製房號 %s" % code, UiTheme.GOOD))
+		v.add_child(b)
+		var l := UiTheme.label(str(c[1]), 14, UiTheme.TEXT_DIM, 600)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
 
 
 func _seat_row(i: int, s: Dictionary) -> Control:

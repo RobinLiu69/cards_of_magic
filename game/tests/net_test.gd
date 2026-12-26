@@ -5,6 +5,7 @@ extends Node
 ## 客戶：godot --headless --path game tests/net_test.tscn -- --role=client --port=24999 --name=小明
 ## --fuzz=1  客戶端改送亂七八糟的資料，確認主機不會壞掉
 ## --quit_at=5  客戶端在第幾個詢問後直接斷線
+## --via=nearby｜code  客戶端從「附近的房間」或用房號加入
 ## --rounds=2  打幾場
 
 const Main := preload("res://scenes/main.tscn")
@@ -20,6 +21,9 @@ var rng := RandomNumberGenerator.new()
 var elapsed := 0.0
 var max_time := 120.0
 var waiting_return := false
+var leaks := 0
+var steals := 0
+var bluffs := 0
 
 
 func _ready() -> void:
@@ -34,15 +38,20 @@ func _ready() -> void:
 	main.show_screen("online")
 	Net.match_started.connect(_on_started)
 	Net.request.connect(_on_request)
+	Net.events.connect(_check_secret)
 	Net.closed.connect(func(r):
 		print("%s CLOSED %s" % [role, r])
 		if role == "client":
 			_done(3 if opts.get("expect_closed", "0") != "1" else 0))
 	Net.chat_received.connect(func(w, t): print("%s CHAT %s: %s" % [role, w, t]))
 	var port := int(opts.get("port", "24999"))
-	var faction: String = CardDB.faction_ids[int(opts.get("faction", "0")) % 5]
+	var faction: String = CardDB.faction_ids[int(opts.get("faction", "0")) % CardDB.faction_ids.size()]
 	var deck: Dictionary = DeckRules.starter(CardDB, faction)
-	Profile.data["selected_deck"] = int(opts.get("faction", "0")) % 5
+	if opts.has("hero"):
+		deck = deck.duplicate(true)
+		deck["hero"] = opts["hero"]
+	Profile.data["decks"][0] = deck
+	Profile.data["selected_deck"] = 0
 	if role == "host":
 		var err: String = Net.host(port, "主機", deck)
 		print("host HOST '%s'" % err)
@@ -60,8 +69,34 @@ func _ready() -> void:
 			Net.send_chat("你好，我是%s" % opts.get("name", "客戶")))
 		if opts.get("badhello", "0") == "1":
 			CardDB.cards["fire_spirit"]["attack"] = 99
-		var err2: String = Net.join("127.0.0.1", port, str(opts.get("name", "客戶")), deck)
-		print("client JOIN '%s'" % err2)
+		Profile.data["name"] = str(opts.get("name", "客戶"))
+		match str(opts.get("via", "")):
+			"nearby":                                          # 等「附近的房間」出現，按「加入這間」
+				main.show_screen("online")
+				var b: Button = null
+				while b == null:
+					await get_tree().create_timer(0.3).timeout
+					var hit: Array = Net.discovery.list().filter(func(r): return r["port"] == port)
+					if not hit.is_empty() and main.screen.rooms_box.get_child_count() > 0:
+						for x in main.screen.rooms_box.find_children("*", "Button", true, false):
+							if x.text == "加入這間" and not x.disabled:
+								b = x
+				print("client NEARBY %s" % str(Net.discovery.list().map(func(r): return "%s %s:%d %d/%d" % [r["name"], r["ip"], r["port"], r["taken"], r["seats"]])))
+				b.pressed.emit()
+			"code":                                            # 輸入房號
+				main.show_screen("online")
+				await get_tree().process_frame
+				var code: String = Net.RoomCode.encode("127.0.0.1", port)
+				var edit: LineEdit = main.screen.find_children("*", "LineEdit", true, false).filter(func(e): return e.placeholder_text.begins_with("XXXX"))[0]
+				edit.text = "AAAA-AAAA"
+				edit.text_submitted.emit(edit.text)
+				print("client WRONG CODE → %s" % main.screen.status_label.text)
+				edit.text = code.to_lower()
+				edit.text_submitted.emit(edit.text)
+				print("client CODE %s" % code)
+			_:
+				var err2: String = Net.join("127.0.0.1", port, str(opts.get("name", "客戶")), deck)
+				print("client JOIN '%s'" % err2)
 
 
 func _fuzz_lobby(deck: Dictionary) -> void:
@@ -114,6 +149,29 @@ func _on_started(info: Dictionary) -> void:
 	print("%s MATCH you=%d players=%s" % [role, int(info["you"]), str(info["players"].map(func(p): return p["name"] + "/" + p["hero"]))])
 
 
+## 送到這台電腦的事件裡，不該有別人才看得到的東西（手牌、盜竊區、偷了什麼、牌堆內容）
+func _check_secret(batch: Array) -> void:
+	if main.view == null:
+		return
+	var me: int = main.view.local_seat
+	for ev in batch:
+		if ev["t"] == "sync":
+			for p in ev["state"]["players"]:
+				if int(p["seat"]) != me and (p.has("hand") or p.has("stolen") or p.has("deck") and typeof(p["deck"]) == TYPE_ARRAY):
+					leaks += 1
+					print("%s LEAK state seat=%d" % [role, int(p["seat"])])
+		elif ev["t"] == "steal":
+			steals += 1
+			if int(ev["seat"]) != me and (int(ev["from"]) != me or str(ev["src"]) == "deck") and ev.has("card") and str(ev["src"]) != "discard":
+				leaks += 1
+				print("%s LEAK steal %s" % [role, str(ev)])
+		elif ev["t"] == "bluff":
+			bluffs += 1
+			if ev.has("real") or ev.has("card") or ev.has("uid"):
+				leaks += 1
+				print("%s LEAK bluff %s" % [role, str(ev)])
+
+
 func _on_request(req: Dictionary) -> void:
 	requests += 1
 	if role == "host" and opts.has("leave_at") and requests >= int(opts["leave_at"]):
@@ -139,6 +197,6 @@ func _on_request(req: Dictionary) -> void:
 
 
 func _done(code: int) -> void:
-	print("%s DONE code=%d elapsed=%.1f" % [role, code, elapsed])
+	print("%s DONE code=%d elapsed=%.1f steals_seen=%d bluffs=%d leaks=%d" % [role, code, elapsed, steals, bluffs, leaks])
 	Net.leave()
 	get_tree().quit(code)

@@ -49,6 +49,8 @@ var bubble_mat: ShaderMaterial
 var height := 1.5
 var floating := false
 var dying := false
+var asleep := false
+var chains: Node3D = null
 var highlight := ""
 var hover_on := false
 var time := 0.0
@@ -245,6 +247,12 @@ func update_info(data: Dictionary) -> void:
 		hp_label.text = "∞" if uses <= 0 else str(uses)
 		var st := str(info.get("stored", ""))
 		status_label.text = ("存：" + CardDB.card_name(st)) if st != "" else ""
+		if card_id == "trade_guide":                        # 行業指南：顯示層數
+			var ly := int(info.get("layers", 0))
+			hp_label.text = str(ly)
+			status_label.text = "法術 +%d" % floori(ly / 3.0) if ly >= 3 else ""
+		elif not (info.get("mods", []) as Array).is_empty():
+			status_label.text = "・".join((info["mods"] as Array).map(func(k): return CardDB.MOD_SHORT.get(k, k)))
 		return
 	hp_label.text = str(hp)
 	var max_hp := int(info.get("max_hp", hp))
@@ -264,7 +272,7 @@ func update_info(data: Dictionary) -> void:
 	shield_label.text = str(sh)
 	shield_gem.visible = sh > 0
 	shield_label.visible = sh > 0
-	var statuses := []
+	var statuses := ["沉睡"] if asleep else []
 	if info.get("invincible", false):
 		statuses.append("無敵")
 	if info.get("undying", false):
@@ -275,13 +283,56 @@ func update_info(data: Dictionary) -> void:
 		statuses.append("快攻")
 	if info.get("taunt", false):
 		statuses.append("嘲諷")
+	if info.get("chained", false):
+		statuses.append("鎖鏈")
+	if info.get("ward", false):
+		statuses.append("不可見之牆")
+	if info.get("covert", false):
+		statuses.append("秘密行動")
+	if info.get("silenced", false):
+		statuses.append("不能施法")
+	_set_chained(bool(info.get("chained", false)))
 	status_label.text = "・".join(statuses)
 	mark_mat.set_shader_parameter("taunt", 1.0 if bool(info.get("taunt", false)) else 0.0)
 	zzz.visible = bool(info.get("sick", false)) and not dying
 	var inv := bool(info.get("invincible", false))
-	bubble.visible = (inv or sh > 0) and not dying
-	Ink.tones(bubble_mat, "holy" if inv else "arcane")
-	bubble_mat.set_shader_parameter("alpha", 0.85 if inv else clampf(0.35 + sh * 0.06, 0.4, 0.75))
+	var ward := bool(info.get("ward", false))
+	bubble.visible = (inv or ward or sh > 0) and not dying and not asleep
+	Ink.tones(bubble_mat, "holy" if inv else ("dream" if ward else "arcane"))
+	bubble_mat.set_shader_parameter("alpha", 0.85 if inv or ward else clampf(0.35 + sh * 0.06, 0.4, 0.75))
+
+
+## 無法掙扎：身上纏著鐵鍊
+func _set_chained(on: bool) -> void:
+	if on == (chains != null):
+		return
+	if not on:
+		chains.queue_free()
+		chains = null
+		return
+	var d := ModelLib.make("pl_chain", "ink")
+	chains = d["root"]
+	chains.set_meta("mats", d["mats"])
+	var k := clampf(height * 0.62, 0.6, 1.2)
+	chains.scale = Vector3(k * 0.95, k, k * 0.95)
+	chains.position = Vector3(0, height * 0.12, 0)
+	holder.add_child(chains)
+
+
+## 見證死亡：倒下（還會回來）與醒來
+func set_down(on: bool, speed := 1.0) -> void:
+	if on == asleep:
+		return
+	asleep = on
+	plate.visible = not on
+	bubble.visible = false
+	body.input_ray_pickable = not on
+	anim.kneel = 1.0 if on else 0.0
+	var a := 0.0 if on else 1.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_method(func(v: float): ModelLib.set_param(mats, "desat", v), a * 0.85, (1.0 - a) * 0.85, 0.9 / speed)
+	tw.tween_method(func(v: float): ModelLib.set_param(mats, "form", v), 1.0 if on else 0.62, 0.62 if on else 1.0, 0.9 / speed)
+	status_label.text = "沉睡" if on else ""
 
 
 func set_highlight(mode: String) -> void:

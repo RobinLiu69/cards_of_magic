@@ -53,7 +53,11 @@ func dev_apply(ctx: Dictionary) -> void:
 func can_play(p, c, recast := false) -> bool:
 	if not p.alive:
 		return false
+	if E.has_temp(p.hero, "silenced"):
+		return false
 	var others: Array = p.hand.filter(func(x): return x != c)
+	if E.DREAM_COST.has(c.id) and p.witness_hp <= 0 and not E.has_temp(p.hero, "invincible") and p.hero.hp <= E.dream_cost(p, c.id):
+		return false                         # 代價會要了自己的命
 	match c.id:
 		"greater_fireball":
 			return not E.spirits_for(p, "fire").is_empty()
@@ -79,8 +83,24 @@ func can_play(p, c, recast := false) -> bool:
 			return p.plague > 0 and not E.other_alive_seats(p.seat).is_empty()
 		"pandemic":
 			return not others.is_empty()
-		"disrupt":
+		"disrupt", "plagiarism":
 			return false
+		"pickpocket":
+			return not E.deck_steal_seats(p.seat).is_empty()
+		"mimicry":
+			return not mimicry_seats(p.seat).is_empty()
+		"pass_swap":
+			return not (p.deck.is_empty() and p.discard.is_empty())
+		"switcheroo":
+			return not E.hand_steal_seats(p.seat).is_empty()
+		"covert_action":
+			return not p.acted or recast
+		"empty_handed":
+			return p.hand.size() > 5
+		"nm_scorned", "sd_flowers":
+			return p.board.size() < E.MAX_BOARD
+		"sd_kiss":
+			return not E.other_alive_seats(p.seat).is_empty()
 		"arcane_cleave":
 			return E.energy_available(p) > 0
 		"arcane_missiles":
@@ -91,15 +111,19 @@ func can_play(p, c, recast := false) -> bool:
 func can_use_device(p, d) -> bool:
 	if d.zone != "device" or d.owner != p.seat or not p.alive or E.current != p.seat:
 		return false
+	if d.id == "morph_device":
+		return d.used_turn != E.turn_number or d.turn_uses < (2 if "again" in d.mods else 1)
 	if d.used_turn == E.turn_number or d.uses_left == 0:
 		return false
 	match d.id:
-		"elemental_staff", "ritual_scepter", "arcane_staff", "crow_doctor_mask":
+		"elemental_staff", "ritual_scepter", "arcane_staff", "crow_doctor_mask", "trade_guide":
 			return false
+		"refractor":
+			return E.other_alive_seats(p.seat).any(func(s): return not E.players[s].hand.is_empty())
 		"blessed_disciple":
-			return p.turns_taken >= 2 and not E.other_alive_seats(p.seat).is_empty()
+			return p.turns_taken >= 2 and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
 		"silent_disciple":
-			return p.turns_taken >= 2 and E.other_alive_seats(p.seat).any(func(s): return not E.players[s].hand.is_empty())
+			return p.turns_taken >= 2 and not E.hand_steal_seats(p.seat).is_empty()
 		"holy_sword":
 			return not E.all_summons().is_empty()
 		"old_tome":
@@ -113,7 +137,7 @@ func can_use_device(p, d) -> bool:
 		"gas_device":
 			return E.alive_players().any(func(q): return q.plague > 0)
 		"doom_necklace":
-			return not E.other_alive_seats(p.seat).is_empty()
+			return not touch_seats(p.seat).is_empty()
 	return true
 
 
@@ -125,6 +149,19 @@ func P(ctx: Dictionary):
 
 func me(ctx: Dictionary):
 	return E.players[ctx["seat"]].hero
+
+
+## 手牌可以被影響的其他玩家（夢境行者不行）
+func touch_seats(seat: int) -> Array:
+	return E.other_alive_seats(seat).filter(func(s): return not E.hand_locked(E.players[s]))
+
+
+func draw_seats(seats: Array) -> Array:
+	return seats.filter(func(s): return not E.hand_locked(E.players[s]))
+
+
+func mimicry_seats(seat: int) -> Array:
+	return E.discard_steal_seats(seat).filter(func(s): return E.ctype(E.players[s].discard.back()) == "spell")
 
 
 func add_target(ctx: Dictionary, uid: int) -> void:
@@ -185,6 +222,8 @@ func bonus(ctx: Dictionary, is_damage: bool, consume := true) -> int:
 	var b := 0
 	if is_damage and d.get("element", "") == "fire" and d.get("type", "") == "spell":
 		b += E.count_board(p, "fire_spirit")
+	if is_damage and d.get("type", "") == "spell":
+		b += E.guide_bonus(p)
 	if d.get("faction", "") == "elemental" and not ctx.get("staff", false) and E.has_device(p, "elemental_staff"):
 		if consume:
 			ctx["staff"] = true
@@ -254,6 +293,13 @@ func on_summoned(p, c) -> void:
 				if s >= 0:
 					E.emit_ev({"t": "fx", "kind": "cleanse", "seat": p.seat, "src": c.uid, "targets": [E.players[s].hero.uid]})
 					E.cleanse(p.seat, E.players[s], 3)
+		"stealing_hand":
+			var seats: Array = E.hand_steal_seats(p.seat)
+			if not seats.is_empty():
+				var s2: int = await E.choose_player(p.seat, seats, "竊手：選擇要偷誰的手牌", false, "steal_hand")
+				if s2 >= 0:
+					E.emit_ev({"t": "fx", "kind": "stealing_hand", "seat": p.seat, "src": c.uid, "targets": [E.players[s2].hero.uid]})
+					await E.steal_from_hand(p, E.players[s2])
 		"twin_demon":
 			var twin = null
 			for d in p.deck:
@@ -386,7 +432,7 @@ func p_storm(ctx: Dictionary) -> void:
 
 
 func a_storm(ctx: Dictionary) -> void:
-	for s in E.other_alive_seats(ctx["seat"]):
+	for s in touch_seats(ctx["seat"]):
 		var q = E.players[s]
 		if q.hand.is_empty():
 			continue
@@ -530,12 +576,12 @@ func a_soul_chain(ctx: Dictionary) -> void:
 
 func a_wither(ctx: Dictionary) -> void:
 	var c = ctx["card"]
-	if c.zone == "stack" or c.zone == "tome":
+	if not ctx.get("copy", false) and (c.zone == "stack" or c.zone == "tome"):
 		await E.sacrifice(c)
 		return
 	var t = await E.choose_unit(ctx["seat"], E.all_units(), "凋零：選擇目標（3 點傷害）", false, "damage", 3)
 	if t != null:
-		E.damage(me(ctx), t, 3, "spell")
+		E.damage(me(ctx), t, 3 + E.guide_bonus(P(ctx)), "spell")
 
 
 func a_fel_overload(ctx: Dictionary) -> void:
@@ -576,7 +622,7 @@ func a_raise_dead(ctx: Dictionary) -> void:
 
 
 func d_c_doom_necklace(ctx: Dictionary) -> bool:
-	return await pick_player(ctx, "tp", E.other_alive_seats(ctx["seat"]), "厄運項鍊：選擇猜拳對象", "rps_target")
+	return await pick_player(ctx, "tp", touch_seats(ctx["seat"]), "厄運項鍊：選擇猜拳對象", "rps_target")
 
 
 func d_a_doom_necklace(ctx: Dictionary) -> void:
@@ -754,7 +800,7 @@ func d_a_holy_sword(ctx: Dictionary) -> void:
 
 
 func d_c_blessed_disciple(ctx: Dictionary) -> bool:
-	return await pick_player(ctx, "tp", E.other_alive_seats(ctx["seat"]), "祝福的信徒：選擇一名玩家抽牌", "draw_other")
+	return await pick_player(ctx, "tp", draw_seats(E.other_alive_seats(ctx["seat"])), "祝福的信徒：選擇一名玩家抽牌", "draw_other")
 
 
 func d_a_blessed_disciple(ctx: Dictionary) -> void:
@@ -763,8 +809,7 @@ func d_a_blessed_disciple(ctx: Dictionary) -> void:
 
 
 func d_c_silent_disciple(ctx: Dictionary) -> bool:
-	var seats: Array = E.other_alive_seats(ctx["seat"]).filter(func(s): return not E.players[s].hand.is_empty())
-	return await pick_player(ctx, "tp", seats, "沉默的信徒：選擇一名玩家丟棄手牌", "discard_other")
+	return await pick_player(ctx, "tp", E.hand_steal_seats(ctx["seat"]), "沉默的信徒：選擇一名玩家丟棄手牌", "discard_other")
 
 
 func d_a_silent_disciple(ctx: Dictionary) -> void:
@@ -850,7 +895,8 @@ func a_foresight(ctx: Dictionary) -> void:
 
 
 func c_arcane_missiles(ctx: Dictionary) -> bool:
-	var x: int = P(ctx).energy_discarded
+	var x: int = int(ctx.get("x", P(ctx).energy_discarded))
+	ctx["x"] = x
 	var picks = await E.distribute(ctx["seat"], E.all_units(), x, "奧術飛彈：分配 %d 點傷害" % x, "damage", ctx["cancellable"])
 	if picks == null or picks.is_empty():
 		return false
@@ -1095,3 +1141,355 @@ func d_c_gas_device(ctx: Dictionary) -> bool:
 func d_a_gas_device(ctx: Dictionary) -> void:
 	var q = E.players[ctx["tp"]]
 	await E.resolve_plague(q, mini(q.plague, 5), false)
+
+
+# ================================================================ 詐術術師
+
+func c_pickpocket(ctx: Dictionary) -> bool:
+	return await pick_player(ctx, "tp", E.deck_steal_seats(ctx["seat"]), "扒術：選擇要偷誰牌堆頂的牌", "steal_deck")
+
+
+func a_pickpocket(ctx: Dictionary) -> void:
+	E.steal_from_deck(P(ctx), E.players[ctx["tp"]])
+
+
+func c_mimicry(ctx: Dictionary) -> bool:
+	return await pick_player(ctx, "tp", mimicry_seats(ctx["seat"]), "模仿：選擇棄牌堆頂是法術牌的英雄", "steal_discard")
+
+
+func a_mimicry(ctx: Dictionary) -> void:
+	var q = E.players[ctx["tp"]]
+	if not q.discard.is_empty() and E.ctype(q.discard.back()) == "spell":
+		E.steal(P(ctx), q.discard.back(), "discard")
+
+
+func c_pass_swap(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_pass_swap(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	var old: Array = p.deck
+	p.deck = p.discard
+	p.discard = old
+	for c in p.deck:
+		c.zone = "deck"
+	for c in p.discard:
+		c.zone = "discard"
+	E.shuffle_cards(p.deck)
+	E.note("%s 把牌堆與棄牌堆交換了" % p.name)
+
+
+func c_switcheroo(ctx: Dictionary) -> bool:
+	return await pick_player(ctx, "tp", E.hand_steal_seats(ctx["seat"]), "移花接木：偷走誰的兩張手牌？（他會再抽兩張）", "steal_hand")
+
+
+func a_switcheroo(ctx: Dictionary) -> void:
+	var q = E.players[ctx["tp"]]
+	for i in 2:
+		await E.steal_from_hand(P(ctx), q)
+	E.draw(q, 2)
+
+
+func c_eavesdrop(ctx: Dictionary) -> bool:
+	var seats: Array = E.alive_seats().filter(func(s): return not (E.players[s].deck.is_empty() and E.players[s].discard.is_empty()))
+	return await pick_player(ctx, "tp", seats, "偷聽：看誰牌堆頂的三張牌？", "eavesdrop")
+
+
+func a_eavesdrop(ctx: Dictionary) -> void:
+	var q = E.players[ctx["tp"]]
+	E._ensure_deck(q)
+	var n: int = mini(3, q.deck.size())
+	if n == 0:
+		return
+	var top: Array = q.deck.slice(q.deck.size() - n)
+	top.reverse()
+	var cs = await E.choose_cards(ctx["seat"], top, 0, 1, "偷聽：%s 牌堆頂的牌（左邊最先抽到）。可以棄置其中一張" % q.name, false,
+		"eavesdrop_own" if q.seat == ctx["seat"] else "eavesdrop")
+	for c in cs:
+		if c.zone == "deck":
+			E.discard_from_hand(q, c)
+
+
+func c_robbery(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_robbery(ctx: Dictionary) -> void:
+	P(ctx).robbery += 1
+	E.note("搶劫：下一次造成法術傷害時，偷走對方牌堆頂的牌")
+
+
+func c_covert_action(ctx: Dictionary) -> bool:
+	own_unit_targets(ctx)
+	return true
+
+
+func a_covert_action(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	E.draw(p, 2)
+	p.covert = true
+	p.end_turn_flag = true
+	E.note("秘密行動：%s 的單位直到下個回合都不會受到傷害" % p.name)
+
+
+func p_empty_handed(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	for c in p.hand.duplicate():
+		E.discard_from_hand(p, c)
+
+
+func a_empty_handed(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	for i in 4:
+		var opts := []
+		var acts := []
+		for s in E.other_alive_seats(ctx["seat"]):
+			var q = E.players[s]
+			if s in E.hand_steal_seats(ctx["seat"]):
+				opts.append("%s 的手牌（%d 張）" % [q.name, q.hand.size()])
+				acts.append([s, "hand"])
+			if s in E.deck_steal_seats(ctx["seat"]):
+				opts.append("%s 的牌堆（頂牌）" % q.name)
+				acts.append([s, "deck"])
+			if not q.discard.is_empty():
+				opts.append("%s 的棄牌區（可以挑）" % q.name)
+				acts.append([s, "discard"])
+		if opts.is_empty() or not p.alive:
+			return
+		var idx: int = await E.choose_option(ctx["seat"], opts, "空手套白狼：從哪裡偷？（第 %d/4 張）" % (i + 1), false, "steal_source", {"acts": acts})
+		var t = E.players[acts[idx][0]]
+		match str(acts[idx][1]):
+			"hand":
+				await E.steal_from_hand(p, t)
+			"deck":
+				E.steal_from_deck(p, t)
+			"discard":
+				var cs = await E.choose_cards(ctx["seat"], t.discard, 1, 1, "空手套白狼：挑一張 %s 棄牌區的牌" % t.name, false, "steal_pick")
+				E.steal(p, cs[0], "discard")
+
+
+# --- 詐術裝置
+
+func d_c_demon_gift(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func d_a_demon_gift(ctx: Dictionary) -> void:
+	P(ctx).gift += 1
+	E.note("惡魔的禮物：下一張使用的盜竊區牌不會被歸還")
+
+
+func d_c_refractor(ctx: Dictionary) -> bool:
+	var seats: Array = E.other_alive_seats(ctx["seat"]).filter(func(s): return not E.players[s].hand.is_empty())
+	return await pick_player(ctx, "tp", seats, "折射鏡：看誰的手牌？（本回合偷手牌可以指定）", "peek_hand")
+
+
+func d_a_refractor(ctx: Dictionary) -> void:
+	var q = E.players[ctx["tp"]]
+	P(ctx).mirror = true
+	var infos: Array = q.hand.map(func(c): return E.card_info(c))
+	await E.ask(ctx["seat"], {"kind": "cards", "cards": infos, "min": 0, "max": 0, "cancellable": false, "intent": "view",
+		"prompt": "折射鏡：%s 的手牌" % q.name})
+
+
+# ================================================================ 夢境行者
+
+func c_nm_pursuit(ctx: Dictionary) -> bool:
+	return await pick_unit(ctx, "t", E.all_units(), "窮追不捨：選擇目標（1 點傷害，斬殺就再追一次）", "damage", preview(ctx, 1, true))
+
+
+func a_nm_pursuit(ctx: Dictionary) -> void:
+	var t = ctx["t"]
+	var n := 1
+	while t != null and E.on_field(t):
+		sdmg(ctx, t, n)
+		await E.check_deaths()
+		if E.on_field(t) or E.game_over or not P(ctx).alive:
+			return
+		n += 1
+		E.note("窮追不捨：斬殺成功，傷害提高到 %d" % n)
+		t = await E.choose_unit(ctx["seat"], E.all_units(), "窮追不捨：選擇下一個目標（%d 點傷害）" % preview(ctx, n, true), true, "damage", preview(ctx, n, true))
+		if t != null:
+			E.emit_ev({"t": "fx", "kind": "nm_pursuit", "seat": ctx["seat"], "targets": [t.uid]})
+
+
+func a_nm_scorned(ctx: Dictionary) -> void:
+	await E.summon_token(P(ctx), "scorned_one")
+
+
+func c_nm_shackle(ctx: Dictionary) -> bool:
+	return await pick_unit(ctx, "t", E.all_units(), "無法掙扎：選擇要鎖住的單位（兩回合內不會死，也不能攻擊或發揮效果）", "shackle")
+
+
+func a_nm_shackle(ctx: Dictionary) -> void:
+	if E.on_field(ctx["t"]):
+		E.add_temp(ctx["t"], "chained", ctx["seat"], "begin", 2)
+		E.note("「%s」被鎖鏈鎖住了" % E.cname(ctx["t"].id))
+
+
+func c_nm_wall(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_nm_wall(ctx: Dictionary) -> void:
+	E.add_temp(me(ctx), "ward", ctx["seat"])
+	E.note("不可見之牆：%s 的英雄直到下個回合都不會受到傷害" % P(ctx).name)
+
+
+func c_nm_witness(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_nm_witness(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	p.witness_hp = maxi(maxi(p.witness_hp, p.hero.hp), 1)
+	E.note("見證死亡：若 %s 在下個回合前死亡，會以 %d 點血量回來" % [p.name, p.witness_hp])
+
+
+func c_nm_abyss(ctx: Dictionary) -> bool:
+	return await pick_player(ctx, "tp", E.alive_seats(), "凝視深淵：選擇英雄（到他下個回合結束前無敵，但不能施放法術）", "abyss")
+
+
+func a_nm_abyss(ctx: Dictionary) -> void:
+	var q = E.players[ctx["tp"]]
+	var n := 2 if E.current == q.seat else 1
+	E.add_temp(q.hero, "invincible", q.seat, "end", n)
+	E.add_temp(q.hero, "silenced", q.seat, "end", n)
+	E.note("凝視深淵：%s 無敵，但不能施放法術，直到他下個回合結束" % q.name)
+
+
+func c_nm_fortune(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_nm_fortune(ctx: Dictionary) -> void:
+	P(ctx).double_sweet = true
+	E.note("否極泰來：下一個美夢觸發兩次")
+
+
+func c_sd_cake(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_sd_cake(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	var before: int = p.hero.shield
+	E.add_shield(p.hero, 8)
+	p.cake_shield += p.hero.shield - before
+
+
+func c_sd_kiss(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return await pick_player(ctx, "tp", E.other_alive_seats(ctx["seat"]), "情人之吻：選擇另一名英雄（回合結束時兩人各恢復 5 點血量）", "heal_other")
+
+
+func a_sd_kiss(ctx: Dictionary) -> void:
+	P(ctx).end_heals.append(int(ctx["tp"]))
+
+
+func c_sd_flowers(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_sd_flowers(ctx: Dictionary) -> void:
+	for i in 3:
+		if not await E.summon_token(P(ctx), "mystic_flower"):
+			break
+
+
+func c_sd_haven(ctx: Dictionary) -> bool:
+	var picks = await E.distribute(ctx["seat"], E.all_units(), 8, "溫柔鄉：把 8 點護盾分給單位", "shield", ctx["cancellable"])
+	if picks == null or picks.is_empty():
+		return false
+	ctx["picks"] = picks
+	for u in picks:
+		add_target(ctx, u.uid)
+	return true
+
+
+func a_sd_haven(ctx: Dictionary) -> void:
+	var sum := {}
+	for u in ctx["picks"]:
+		sum[u] = int(sum.get(u, 0)) + 1
+	for u in sum:
+		E.add_shield(u, sum[u])
+
+
+func c_sd_feast(ctx: Dictionary) -> bool:
+	for s in E.other_alive_seats(ctx["seat"]):
+		add_target(ctx, E.players[s].hero.uid)
+	return true
+
+
+func a_sd_feast(ctx: Dictionary) -> void:
+	for s in E.other_alive_seats(ctx["seat"]):
+		E.draw(E.players[s], 2)
+	var s2: int = await E.choose_player(ctx["seat"], draw_seats(E.alive_seats()), "盛大宴席：再讓一名英雄抽兩張牌", false, "draw_other")
+	if s2 >= 0:
+		E.draw(E.players[s2], 2)
+
+
+func c_sd_tech(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_sd_tech(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	var left: Array = E.db.MOD_TEXT.keys()
+	var mods := []
+	for i in 3:
+		var idx: int = await E.choose_option(ctx["seat"], left.map(func(k): return E.db.MOD_TEXT[k]), "千變裝置：選擇強化（%d/3）" % (i + 1), false, "morph_mod", {"mods": left.duplicate()})
+		mods.append(left[idx])
+		left.remove_at(idx)
+	var d = E.new_card("morph_device", p.seat)
+	d.token = true
+	d.mods = mods
+	E.place_device(p, d)
+
+
+func c_sd_sorrow(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func a_sd_sorrow(ctx: Dictionary) -> void:
+	P(ctx).double_night = true
+	E.note("樂極生悲：下一個惡夢觸發兩次")
+
+
+func c_interlude(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func morph_damage(d) -> int:
+	return 4 if "power" in d.mods else 2
+
+
+func d_c_morph_device(ctx: Dictionary) -> bool:
+	var n := morph_damage(ctx["card"])
+	return await pick_unit(ctx, "t", E.all_units(), "千變裝置：選擇目標（%d 點傷害）" % n, "damage", n)
+
+
+func d_a_morph_device(ctx: Dictionary) -> void:
+	var d = ctx["card"]
+	var t = ctx["t"]
+	var side = E.players[t.owner]
+	E.damage(me(ctx), t, morph_damage(d), "effect")
+	if "shield" in d.mods:
+		E.add_shield(me(ctx), 2)
+	await E.check_deaths()
+	if "burst" in d.mods and not E.on_field(t) and not E.game_over:
+		E.note("千變裝置：斬殺！%s 的所有單位受到 2 點傷害" % side.name)
+		for u in E.units_of(side):
+			E.damage(me(ctx), u, 2, "effect", true)

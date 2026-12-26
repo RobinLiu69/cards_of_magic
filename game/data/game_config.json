@@ -89,7 +89,41 @@
     "quack_luggage": "rare",
     "terminal_care": "epic",
     "gas_device": "epic",
-    "crow_doctor_mask": "legendary"
+    "crow_doctor_mask": "legendary",
+    "stealing_hand": "common",
+    "pirate_pet": "rare",
+    "blackrock_tower": "epic",
+    "pigeon": "rare",
+    "pickpocket": "common",
+    "mimicry": "common",
+    "pass_swap": "common",
+    "switcheroo": "rare",
+    "eavesdrop": "common",
+    "robbery": "rare",
+    "covert_action": "rare",
+    "empty_handed": "legendary",
+    "plagiarism": "epic",
+    "trade_guide": "epic",
+    "demon_gift": "legendary",
+    "refractor": "rare",
+    "nm_pursuit": "common",
+    "nm_scorned": "rare",
+    "nm_shackle": "rare",
+    "nm_wall": "epic",
+    "nm_witness": "legendary",
+    "nm_abyss": "epic",
+    "sd_cake": "common",
+    "sd_kiss": "common",
+    "sd_flowers": "rare",
+    "sd_haven": "common",
+    "sd_feast": "common",
+    "sd_tech": "legendary",
+    "sd_sorrow": "rare",
+    "nm_fortune": "rare",
+    "interlude": "common",
+    "scorned_one": "common",
+    "mystic_flower": "common",
+    "morph_device": "legendary"
   },
   "starter_decks": {
     "elemental": {
@@ -186,6 +220,44 @@
         "quack_luggage": 1,
         "crow_doctor_mask": 1,
         "plague_reversal": 1
+      }
+    },
+    "trickster": {
+      "name": "詐術入門",
+      "hero": "sata",
+      "cards": {
+        "stealing_hand": 2,
+        "pirate_pet": 2,
+        "blackrock_tower": 2,
+        "pigeon": 2,
+        "pickpocket": 2,
+        "mimicry": 2,
+        "switcheroo": 2,
+        "eavesdrop": 1,
+        "robbery": 1,
+        "plagiarism": 1,
+        "trade_guide": 1,
+        "demon_gift": 1,
+        "refractor": 1
+      }
+    },
+    "dream": {
+      "name": "夢境入門",
+      "hero": "laike",
+      "cards": {
+        "nm_pursuit": 2,
+        "nm_scorned": 2,
+        "nm_shackle": 1,
+        "nm_wall": 1,
+        "nm_witness": 1,
+        "nm_fortune": 1,
+        "sd_cake": 2,
+        "sd_kiss": 2,
+        "sd_flowers": 2,
+        "sd_haven": 2,
+        "sd_tech": 2,
+        "sd_sorrow": 1,
+        "interlude": 1
       }
     }
   },

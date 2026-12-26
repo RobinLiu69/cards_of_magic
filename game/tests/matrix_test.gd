@@ -12,7 +12,8 @@ func _init() -> void:
 	var fs: Array = db.faction_ids
 	var total_wins := {}
 	var lines := []
-	for a in fs:
+	var only: Array = Array(args[1].split(",")) if args.size() > 1 else fs      # 只跑這幾列
+	for a in only:
 		var row := "%-10s" % a
 		for b in fs:
 			var wa := 0

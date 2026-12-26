@@ -7,7 +7,16 @@ const CARDS_PATH := "res://data/cards.json"
 const CONFIG_PATH := "res://data/game_config.json"
 
 ## 不放入牌組的卡（由規則自動提供）
-const NOT_DECKABLE := ["holy_sword", "blessed_disciple", "silent_disciple"]
+## 千變裝置的五種強化
+const MOD_TEXT := {
+	"power": "傷害再 +2",
+	"shield": "使用時自己獲得 2 點護盾",
+	"again": "每回合可以多用一次",
+	"burst": "斬殺時，該陣營所有單位受到 2 點傷害",
+	"guard": "持有時減傷 1（包含代價）",
+}
+const MOD_SHORT := {"power": "強擊", "shield": "護盾", "again": "連用", "burst": "爆裂", "guard": "減傷"}
+const NOT_DECKABLE := ["holy_sword", "blessed_disciple", "silent_disciple", "scorned_one", "mystic_flower", "morph_device"]
 
 const FACTION_COLORS := {
 	"elemental": Color("a5521c"),
@@ -15,6 +24,8 @@ const FACTION_COLORS := {
 	"holy": Color("9a6d14"),
 	"arcane": Color("2750a0"),
 	"plague": Color("547324"),
+	"trickster": Color("8f2436"),
+	"dream": Color("3c4a86"),
 }
 const ELEMENT_COLORS := {
 	"fire": Color("b8431a"),

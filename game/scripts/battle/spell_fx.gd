@@ -22,6 +22,8 @@ static func play(view, ev: Dictionary) -> void:
 	var tgt: Vector3 = targets[0] if not targets.is_empty() else view.zone_center(seat) + Vector3(0, 0.6, 0)
 	var gnd: Vector3 = grounds[0] if not grounds.is_empty() else view.zone_center(seat)
 	var me: Vector3 = view.hero_ground(seat)
+	# 道具出現的位置：鏡頭看得到、又不會被血量徽章擋住
+	var side: Vector3 = Vector3(me.x + (1.9 if me.x <= 0.0 else -1.9), 0.0, me.z + (-1.9 if me.z > 1.0 else 0.3))
 	var faction := str(CardDB.card(kind).get("faction", ""))
 	var element := str(ev.get("element", CardDB.card(kind).get("element", "")))
 	var target_seat: int = seat
@@ -261,6 +263,131 @@ static func play(view, ev: Dictionary) -> void:
 			Sfx.play("plague", -4.0)
 			vfx.cloud(me, "plague", 1.1, 1.1, kind == "spread_fear")
 			await vfx.wait(0.4)
+		# ---------------- 詐術術師
+		"stealing_hand", "pickpocket", "switcheroo", "robbery":
+			Sfx.play("steal", -4.0)
+			if kind == "switcheroo":
+				vfx.apparition("pl_hat", "trickster", side, 1.3, 1.1)
+			elif kind == "robbery":
+				vfx.apparition("pl_sack", "trickster", side, 1.4, 1.1, PI, 1.6)
+			for g in (grounds if not grounds.is_empty() else [gnd]):
+				if int(ev.get("seat", -1)) != target_seat:
+					vfx.stain(g, "ink", 0.8, 1.4)
+					vfx.burst(g + Vector3(0, 0.8, 0), "trickster", 14, 2.6, 0.18, 0.6)
+			await vfx.wait(0.35)
+		"mimicry", "plagiarism":
+			Sfx.play("bluff", -4.0)
+			vfx.apparition("pl_mask" if kind == "mimicry" else "pl_quill", "trickster", side + Vector3(0, 0.9 if kind == "mimicry" else 0.0, 0), 1.3, 1.2)
+			vfx.magic_circle(me, "trickster", 1.4, 1.0)
+			await vfx.wait(0.45)
+		"pass_swap", "empty_handed", "trade_guide", "refractor", "demon_gift", "sata", "sadin":
+			Sfx.play("bluff", -5.0)
+			vfx.card_shower(me + Vector3(0, 0.8, 0), "trickster", 7 if kind == "empty_handed" else 5, 2.2)
+			if kind == "empty_handed":
+				vfx.apparition("pl_wolf", "trickster", side, 1.5, 1.2)
+			elif kind == "pass_swap":
+				vfx.spiral(me, "trickster", 2.2, 0.8)
+			await vfx.wait(0.4)
+		"eavesdrop":
+			Sfx.play("steal", -6.0)
+			var back: Vector3 = view.hero_ground(target_seat)
+			back = Vector3(back.x + 1.8, 0.0, back.z + (-1.5 if back.z > 1.0 else 0.2))
+			vfx.apparition("pl_door", "trickster", back, 1.5, 1.3)
+			vfx.beam(back + Vector3(0, 1.2, 0), view.cast_point(target_seat, -1), "trickster", 0.05, 0.6, 0.04)
+			await vfx.wait(0.45)
+		"covert_action":
+			Sfx.play("steal", -4.0)
+			vfx.apparition("pl_door", "trickster", side, 1.45, 1.3)
+			for u in view.units_of_seat(seat):
+				vfx.cloud(view.unit_ground_node(u), "ink", 0.7, 1.0)
+			await vfx.wait(0.45)
+		# ---------------- 夢境行者
+		"nm_pursuit":
+			Sfx.play("dream", -3.0, 0.8)
+			vfx.stain(gnd, "ink", 0.8, 1.6)
+			await vfx.crescent(hand, tgt, "dream", 1.2, 0.22)
+			vfx.burst(tgt, "dream", 18, 3.2, 0.2, 0.5)
+		"nm_scorned":
+			Sfx.play("dream", -3.0, 0.75)
+			var zs: Vector3 = view.zone_center(seat)
+			vfx.magic_circle(zs, "dream", 1.8, 1.1)
+			vfx.apparition("pl_mask", "dream", zs + Vector3(-1.4, 0.9, 0), 1.0, 1.1, PI - 0.5)
+			vfx.apparition("pl_mask", "dream", zs + Vector3(1.4, 0.9, 0), 1.0, 1.1, PI + 0.5)
+			await vfx.wait(0.5)
+		"nm_shackle":
+			Sfx.play("dark", -2.0)
+			for x in [-1.6, 1.6]:
+				vfx.chain(gnd + Vector3(x, 0, 0.5), tgt, "dream", 1.0)
+			await vfx.wait(0.45)
+			vfx.bubble(tgt, "dream", 1.0, 0.8)
+		"nm_wall":
+			Sfx.play("shield", -1.0, 0.8)
+			var fw: Vector3 = view.hero_ground(seat).lerp(view.zone_center(seat), 0.45)
+			vfx.apparition("pl_wall", "dream", fw, 1.45, 1.4, view.hero_yaw(seat), 0.0, 0.0)
+			await vfx.wait(0.5)
+		"nm_witness":
+			Sfx.play("dream", -2.0, 0.7)
+			vfx.apparition("pl_hourglass", "dream", side, 1.45, 1.5)
+			vfx.magic_circle(me, "dream", 1.6, 1.3)
+			await vfx.wait(0.55)
+		"nm_abyss":
+			Sfx.play("dark", 0.0, 0.7)
+			var h2: Vector3 = view.hero_ground(target_seat)
+			vfx.stain(h2, "ink", 1.6, 2.2)
+			vfx.apparition("pl_eye", "dream", h2 + Vector3(0, 1.9, 0), 1.7, 1.6, PI, 0.0, 0.25)
+			await vfx.wait(0.5)
+			vfx.bubble(tgt, "dream", 1.4, 1.0)
+		"nm_fortune", "sd_sorrow", "interlude":
+			Sfx.play("dream", -3.0, 0.85 if kind == "nm_fortune" else 1.1)
+			var prop: String = {"nm_fortune": "pl_mask_sad", "sd_sorrow": "pl_mask", "interlude": "pl_gramophone"}[kind]
+			vfx.apparition(prop, "dream", side + Vector3(0, 0.0 if kind == "interlude" else 0.9, 0), 1.35, 1.3)
+			vfx.spiral(me, "dream", 2.2, 0.9)
+			await vfx.wait(0.45)
+		"sd_cake", "sd_feast":
+			Sfx.play("dream", -2.0, 1.15)
+			var table: Vector3 = side if kind == "sd_cake" else Vector3.ZERO
+			vfx.apparition("pl_cake" if kind == "sd_cake" else "pl_feast", "dream", table, 1.4 if kind == "sd_cake" else 2.1, 1.6, PI, 1.8)
+			await vfx.wait(0.45)
+			if kind == "sd_cake":
+				vfx.bubble(view.unit_center(view.hero_uid(seat)), "dream", 1.3, 0.9)
+			else:
+				for p in targets:
+					vfx.burst(p, "dream", 14, 1.6, 0.2, 1.0, Vector3(0, 1.2, 0))
+		"sd_kiss", "kiss_end":
+			Sfx.play("dream", -2.0, 1.2)
+			if kind == "sd_kiss":
+				vfx.apparition("pl_letter", "dream", side + Vector3(0, 1.0, 0), 1.2, 1.2)
+			for p in targets:
+				vfx.projectile(hand, p, "dream", 0.18, 0.5, 1.5)
+			await vfx.wait(0.5)
+			for g in grounds:
+				vfx.spiral(g, "dream", 2.0, 0.9, 0.6)
+		"sd_flowers", "mystic_flower":
+			Sfx.play("dream", -4.0, 1.1)
+			if kind == "sd_flowers":
+				vfx.magic_circle(view.zone_center(seat), "dream", 2.6, 1.2)
+			for g in grounds:
+				vfx.spiral(g, "dream", 1.6, 0.8, 0.5)
+			await vfx.wait(0.4)
+		"sd_haven":
+			Sfx.play("dream", -3.0)
+			vfx.apparition("pl_bed", "dream", side, 1.35, 1.5, PI + 0.6, 1.4)
+			for p in targets:
+				vfx.bubble(p, "dream", 1.1, 1.0)
+			await vfx.wait(0.45)
+		"sd_tech", "morph_device":
+			Sfx.play("device")
+			if targets.is_empty() or kind == "sd_tech":
+				vfx.spiral(me, "dream", 2.4, 0.8)
+				await vfx.wait(0.35)
+			else:
+				vfx.beam(src + Vector3(0, 1.0, 0), tgt, "dream", 0.09, 0.4, 0.30)
+				await vfx.wait(0.12)
+				vfx.explosion(tgt, "dream", 0.9)
+		"laike", "nightmare":
+			Sfx.play("dream", -3.0)
+			vfx.cloud(me, "dream", 1.2, 1.1)
+			await vfx.wait(0.35)
 		# ---------------- 其他（召喚物效果）
 		"wood_spirit":
 			Sfx.play("nature", -6.0)
@@ -306,4 +433,8 @@ static func _faction_sound(faction: String, element: String) -> String:
 			return "arcane"
 		"plague":
 			return "plague"
+		"trickster":
+			return "bluff"
+		"dream":
+			return "dream"
 	return "card_play"

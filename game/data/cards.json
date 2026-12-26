@@ -43,6 +43,42 @@
           ]
         }
       ]
+    },
+    {
+      "id": "trickster",
+      "name": "詐術術師",
+      "mechanics": [
+        {
+          "name": "偷竊",
+          "rules": [
+            "偷來的牌放進自己的盜竊區，可以像手牌一樣使用。",
+            "盜竊區的內容只有自己看得到，其他人只看得到張數。",
+            "用過或離場後，歸還給原主人的棄牌區。"
+          ]
+        },
+        {
+          "name": "吹牛",
+          "rules": [
+            "把盜竊區的牌蓋著打出，宣稱它是任何一張牌。",
+            "其他玩家可以抓：抓到，這張牌失效；抓錯，被偷走一張牌。",
+            "沒有人抓，就照宣稱的牌發動效果。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dream",
+      "name": "夢境行者",
+      "mechanics": [
+        {
+          "name": "夢境",
+          "rules": [
+            "不會因任何原因抽牌或者更動手牌，每回合將牌補至五張。",
+            "依據使用的卡牌數，在回合結束後獲得×3的護盾（下回合解除）。",
+            "惡夢與美夢只能交替使用。"
+          ]
+        }
+      ]
     }
   ],
   "heroes": [
@@ -105,15 +141,15 @@
     {
       "id": "sadin",
       "name": "魔術師薩丁",
-      "faction": null,
-      "ability": null,
+      "faction": "trickster",
+      "ability": "每次使用盜竊區的牌，可以進行吹牛。",
       "lore": "在亮麗的舞台上完成謝幕，掌聲如雷，卻無人察覺真正的魔術早已悄然開始"
     },
     {
       "id": "sata",
       "name": "竊賊薩塔",
-      "faction": null,
-      "ability": null,
+      "faction": "trickster",
+      "ability": "每次偷竊都會抽一張牌。",
       "lore": "人們注目著台上魔幻般的表演，他則搖搖晃晃的穿過觀眾席，面帶歉意"
     },
     {
@@ -129,6 +165,20 @@
       "faction": "plague",
       "ability": "前三回合，每一回合自由分配兩層瘟疫（共計六層），並多抽一張牌。",
       "lore": "當瘟疫漫步整個世界，我們也就完成了我們的使命"
+    },
+    {
+      "id": "laike",
+      "name": "萊克",
+      "faction": "dream",
+      "ability": "每回合一次：可以丟棄所有手牌，並換成等量的牌。",
+      "lore": ""
+    },
+    {
+      "id": "nightmare",
+      "name": "夢魘",
+      "faction": "dream",
+      "ability": "可以讓別人幫你承受代價，但需要該英雄同意。",
+      "lore": ""
     }
   ],
   "cards": [
@@ -872,6 +922,274 @@
       "faction": "plague",
       "type": "device",
       "text": "使場上自身單位免疫瘟疫效果。"
+    },
+    {
+      "id": "stealing_hand",
+      "name": "竊手",
+      "faction": "trickster",
+      "type": "summon",
+      "health": 3,
+      "attack": 1,
+      "text": "放置時，從任何玩家手中偷竊一張牌。"
+    },
+    {
+      "id": "pirate_pet",
+      "name": "海盜惡寵",
+      "faction": "trickster",
+      "type": "summon",
+      "health": 6,
+      "attack": 1,
+      "text": "嘲諷。偷竊會使其恢復血量至滿血。"
+    },
+    {
+      "id": "blackrock_tower",
+      "name": "黑石崗哨塔",
+      "faction": "trickster",
+      "type": "summon",
+      "health": 7,
+      "attack": 1,
+      "text": "每次偷竊，刷新快攻。"
+    },
+    {
+      "id": "pigeon",
+      "name": "鴿子",
+      "faction": "trickster",
+      "type": "summon",
+      "health": 1,
+      "attack": 4,
+      "text": "可以將牠放入你的盜竊區；若你以牠詐術他人成功，那麼召喚牠並且賦予其快攻。"
+    },
+    {
+      "id": "pickpocket",
+      "name": "扒術",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "從一名玩家牌堆中偷取一張牌。"
+    },
+    {
+      "id": "mimicry",
+      "name": "模仿",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "若一名英雄的棄牌堆頂為法術牌，則偷取那張牌。"
+    },
+    {
+      "id": "pass_swap",
+      "name": "Pass",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "將自己的牌堆與棄牌堆交換。"
+    },
+    {
+      "id": "switcheroo",
+      "name": "移花接木",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "偷取一名玩家的兩張手牌，並使該玩家抽兩張牌。"
+    },
+    {
+      "id": "eavesdrop",
+      "name": "偷聽",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "你可以看任意一玩家的牌堆頂上的三張牌，最多將其中一張牌棄置。"
+    },
+    {
+      "id": "robbery",
+      "name": "搶劫",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "下一次你造成的法術傷害可以偷取該玩家牌堆頂的一張牌。"
+    },
+    {
+      "id": "covert_action",
+      "name": "秘密行動",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "回合開始才能使用此牌。額外抽兩張牌並結束回合；直到下個你的回合，你的單位不會受到任何傷害。"
+    },
+    {
+      "id": "empty_handed",
+      "name": "空手套白狼",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "手牌超過五張才可使用。棄置所有手牌，從任意牌堆、手牌、棄牌區中偷取四張牌。"
+    },
+    {
+      "id": "plagiarism",
+      "name": "抄襲",
+      "faction": "trickster",
+      "type": "spell",
+      "text": "在非自己的回合可以使用。重複施放對手施放的法術牌。"
+    },
+    {
+      "id": "trade_guide",
+      "name": "行業指南",
+      "faction": "trickster",
+      "type": "device",
+      "text": "每次偷取累計一層，每三層使你的法術傷害+1，最多15層。"
+    },
+    {
+      "id": "demon_gift",
+      "name": "惡魔的禮物",
+      "faction": "trickster",
+      "type": "device",
+      "text": "可使用三次，一回合一次。你使用的下一張盜竊區牌，不會被歸還。"
+    },
+    {
+      "id": "refractor",
+      "name": "折射鏡",
+      "faction": "trickster",
+      "type": "device",
+      "text": "可使用三次，一回合一次。查看一個人的所有手牌，偷取手牌改為可以指定。"
+    },
+    {
+      "id": "nm_pursuit",
+      "name": "惡夢-窮追不捨",
+      "faction": "dream",
+      "type": "spell",
+      "text": "對一名單位造成1點傷害，若將其斬殺，則額外獲得1點並重複觸發。代價：損失4點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "nm_scorned",
+      "name": "惡夢-世人唾棄",
+      "faction": "dream",
+      "type": "spell",
+      "text": "召喚一個「被唾棄者」（10/2，嘲諷）。代價：損失5點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "nm_shackle",
+      "name": "惡夢-無法掙扎",
+      "faction": "dream",
+      "type": "spell",
+      "text": "使一個單位「鎖鏈」：其不會死亡，但無法使用效果或攻擊兩回合。代價：損失4點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "nm_wall",
+      "name": "惡夢-不可見之牆",
+      "faction": "dream",
+      "type": "spell",
+      "text": "在本輪內不會再受到傷害。代價：損失7點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "nm_witness",
+      "name": "惡夢-見證死亡",
+      "faction": "dream",
+      "type": "spell",
+      "text": "若在本輪死亡，輪至你時回到此血量。代價：損失8點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "nm_abyss",
+      "name": "惡夢-凝視深淵",
+      "faction": "dream",
+      "type": "spell",
+      "text": "使一個英雄下回合不可施放法術，但無敵。代價：損失7點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "sd_cake",
+      "name": "美夢-滿桌蛋糕",
+      "faction": "dream",
+      "type": "spell",
+      "text": "獲得8點護盾，回合結束時以1/2結算為血量。",
+      "dream": "sweet"
+    },
+    {
+      "id": "sd_kiss",
+      "name": "美夢-情人之吻",
+      "faction": "dream",
+      "type": "spell",
+      "text": "選擇一名非自己的英雄，回合結束時，你與該英雄恢復5點生命。",
+      "dream": "sweet"
+    },
+    {
+      "id": "sd_flowers",
+      "name": "美夢-坐臥花海",
+      "faction": "dream",
+      "type": "spell",
+      "text": "召喚三個「神秘之花」（1/2，死亡則給一單位恢復3點血）。",
+      "dream": "sweet"
+    },
+    {
+      "id": "sd_haven",
+      "name": "美夢-溫柔鄉",
+      "faction": "dream",
+      "type": "spell",
+      "text": "獲得8點護盾，分給你指定的單位。",
+      "dream": "sweet"
+    },
+    {
+      "id": "sd_feast",
+      "name": "美夢-盛大宴席",
+      "faction": "dream",
+      "type": "spell",
+      "text": "所有除自己的玩家抽兩張牌，再使一個英雄抽兩張牌。",
+      "dream": "sweet"
+    },
+    {
+      "id": "sd_tech",
+      "name": "美夢-科技爆炸",
+      "faction": "dream",
+      "type": "spell",
+      "text": "獲得裝置「千變裝置」，並從五種強化中選三種賦予之。",
+      "dream": "sweet"
+    },
+    {
+      "id": "sd_sorrow",
+      "name": "美夢-樂極生悲",
+      "faction": "dream",
+      "type": "spell",
+      "text": "下一個惡夢雙倍觸發。",
+      "dream": "sweet"
+    },
+    {
+      "id": "nm_fortune",
+      "name": "惡夢-否極泰來",
+      "faction": "dream",
+      "type": "spell",
+      "text": "下一個美夢雙倍觸發。代價：損失4點血量。",
+      "dream": "nightmare"
+    },
+    {
+      "id": "interlude",
+      "name": "不明插曲",
+      "faction": "dream",
+      "type": "spell",
+      "text": "沒有效果。可以算是惡夢或美夢。",
+      "dream": "wild"
+    },
+    {
+      "id": "scorned_one",
+      "name": "被唾棄者",
+      "faction": "dream",
+      "type": "summon",
+      "health": 10,
+      "attack": 2,
+      "text": "嘲諷。",
+      "token": true
+    },
+    {
+      "id": "mystic_flower",
+      "name": "神秘之花",
+      "faction": "dream",
+      "type": "summon",
+      "health": 1,
+      "attack": 2,
+      "text": "死亡則給一單位恢復3點血。",
+      "token": true
+    },
+    {
+      "id": "morph_device",
+      "name": "千變裝置",
+      "faction": "dream",
+      "type": "device",
+      "text": "每回合使用一次，造成2點傷害。五選三：額外2傷害；額外賦予自己2點護盾；額外獲得每回合使用次數；斬殺則使該陣營單位受到2點傷害；持有則減傷1（包含代價）。",
+      "token": true
     }
   ]
 }

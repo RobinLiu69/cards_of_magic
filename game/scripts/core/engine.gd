@@ -20,7 +20,8 @@ const TURN_CAP := 240
 const MAX_ACTIONS_PER_TURN := 150
 const PLAGUE_CAP := 999            # 避免僵局時層數無限翻倍
 
-const TAUNT := ["clay_spirit_king", "wraith", "light_aegis", "arcane_dog", "arcane_jackal", "arcane_bear", "filth_pig"]
+const TAUNT := ["clay_spirit_king", "wraith", "light_aegis", "arcane_dog", "arcane_jackal", "arcane_bear", "filth_pig",
+	"pirate_pet", "scorned_one"]
 const CHARGE := ["underworld_king", "arcane_pig", "arcane_bison", "plague_rat"]
 const SPIRIT_ELEMENT := {
 	"fire_spirit": "fire", "water_spirit": "water", "wood_spirit": "wood",
@@ -31,7 +32,13 @@ const DEVICE_USES := {
 	"flame_totem": 3, "stream_totem": 3, "moss_totem": 3, "hurricane_totem": 3, "rockslide_totem": 3,
 	"doom_necklace": 3, "arcane_battery": 3, "old_tome": 3, "arcane_gun": 3,
 	"quack_luggage": 3, "terminal_care": 3, "gas_device": 3,
+	"demon_gift": 3, "refractor": 3,
 }
+const DREAM_HAND := 5              # 夢境行者：每回合補到五張
+const DREAM_SHIELD := 3            # 回合結束時，每用一張牌得到的護盾
+const DREAM_COST := {"nm_pursuit": 4, "nm_scorned": 5, "nm_shackle": 4, "nm_wall": 7, "nm_witness": 8, "nm_abyss": 7, "nm_fortune": 4}
+const GUIDE_MAX := 15              # 行業指南層數上限
+const REACTIONS := ["disrupt", "plagiarism"]
 const HEAL_SPELLS := ["heal", "hope", "manna", "absorb"]
 const RESCUE_AMOUNT := {"heal": 5, "hope": 2, "manna": 3, "absorb": 3}
 
@@ -40,7 +47,13 @@ class Card extends RefCounted:
 	var uid := 0
 	var id := ""
 	var owner := -1
+	var origin := -1               # 牌真正的主人；owner 是現在的使用者（被偷走時兩者不同）
 	var is_hero := false
+	var token := false             # 衍生物：離場就消失
+	var kept := false              # 惡魔的禮物：離場時回到盜竊區，不歸還
+	var layers := 0                # 行業指南
+	var mods: Array = []           # 千變裝置
+	var turn_uses := 0
 	var zone := ""
 	var max_hp := 0
 	var hp := 0
@@ -75,6 +88,22 @@ class Player extends RefCounted:
 	var board: Array = []
 	var devices: Array = []
 	var quests: Array = []
+	var stolen: Array = []         # 盜竊區
+	var acted := false             # 本回合是否做過任何事（秘密行動）
+	var cards_played := 0
+	var power_used := false
+	var robbery := 0
+	var gift := 0
+	var mirror := false
+	var covert := false
+	var dream_last := ""           # 本回合上一張是 nightmare 還是 sweet
+	var double_night := false
+	var double_sweet := false
+	var temp_shield := 0           # 夢境行者回合結束的護盾，下回合解除
+	var cake_shield := 0           # 滿桌蛋糕
+	var end_heals: Array = []      # 情人之吻
+	var witness_hp := 0            # 見證死亡
+	var down := false              # 見證死亡：死了，等自己的回合回來
 	var turns_taken := 0
 	var spells_played := 0
 	var arcane_played := 0
@@ -94,7 +123,7 @@ class Player extends RefCounted:
 	var spread_fear := false
 	var dora_turns := 0
 	var end_turn_flag := false
-	var stats := {"damage": 0, "healed": 0, "summoned": 0, "spells": 0, "kills": 0}
+	var stats := {"damage": 0, "healed": 0, "summoned": 0, "spells": 0, "kills": 0, "stolen": 0}
 
 
 var db
@@ -156,8 +185,20 @@ func new_card(cid: String, owner: int) -> Card:
 	next_uid += 1
 	c.id = cid
 	c.owner = owner
+	c.origin = owner
 	reset_card(c)
 	units[c.uid] = c
+	return c
+
+
+## 不登記的假牌，只拿來問「這張牌現在能不能打」
+func probe_card(cid: String, owner: int) -> Card:
+	var c := Card.new()
+	c.id = cid
+	c.owner = owner
+	c.origin = owner
+	c.zone = "limbo"
+	reset_card(c)
 	return c
 
 
@@ -295,6 +336,10 @@ func sanitize(req: Dictionary, ans):
 				for i in total:
 					out2.append(ts[0])
 			return out2
+		"claim":
+			if typeof(ans) == TYPE_STRING and ans in req.get("ids", []):
+				return ans
+			return "" if cancellable else str(req["ids"][0])
 		"yesno":
 			return ans if typeof(ans) == TYPE_BOOL else (_is_num(ans) and int(ans) != 0)
 		"rps":
@@ -446,18 +491,32 @@ func hero_of(seat: int) -> Card:
 	return players[seat].hero
 
 
+func hero_is(p: Player, id: String) -> bool:
+	return p.hero_id == id and not has_temp(p.hero, "chained")
+
+
+## 沒有被「無法掙扎」鎖住
+func active(u: Card) -> bool:
+	return not has_temp(u, "chained")
+
+
+## 夢境行者的手牌不受任何效果影響
+func hand_locked(p: Player) -> bool:
+	return p.faction == "dream"
+
+
 func units_of(p: Player) -> Array:
 	if not p.alive:
 		return []
+	if p.down:
+		return p.board.duplicate()
 	return [p.hero] + p.board
 
 
 func all_units() -> Array:
 	var out := []
 	for p in players:
-		if p.alive:
-			out.append(p.hero)
-			out.append_array(p.board)
+		out.append_array(units_of(p))
 	return out
 
 
@@ -481,7 +540,7 @@ func on_field(u) -> bool:
 	if u == null:
 		return false
 	if u.is_hero:
-		return players[u.owner].alive
+		return players[u.owner].alive and not players[u.owner].down
 	return u.zone == "board"
 
 
@@ -495,7 +554,7 @@ func has_device(p: Player, id: String) -> bool:
 func count_board(p: Player, id: String) -> int:
 	var n := 0
 	for u in p.board:
-		if u.id == id:
+		if u.id == id and active(u):
 			n += 1
 	return n
 
@@ -529,7 +588,7 @@ func plague_total() -> int:
 
 func ubuntu_active() -> bool:
 	for p in players:
-		if p.alive and p.hero_id == "ubuntu":
+		if p.alive and hero_is(p, "ubuntu"):
 			return true
 	return false
 
@@ -541,12 +600,26 @@ func has_temp(u: Card, k: String) -> bool:
 	return false
 
 
-func add_temp(u: Card, k: String, until: int) -> void:
-	u.temps.append({"k": k, "until": until})
+## until：在哪個座位的回合到期；at："begin" 回合開始／"end" 回合結束；n：要經過幾次
+func add_temp(u: Card, k: String, until: int, at := "begin", n := 1) -> void:
+	u.temps.append({"k": k, "until": until, "at": at, "n": n})
+
+
+func tick_temps(seat: int, at: String) -> void:
+	for q in players:
+		for u in [q.hero] + q.board:
+			var keep := []
+			for tm in u.temps:
+				if int(tm["until"]) == seat and str(tm["at"]) == at:
+					tm["n"] = int(tm["n"]) - 1
+					if int(tm["n"]) <= 0:
+						continue
+				keep.append(tm)
+			u.temps = keep
 
 
 func has_taunt(u: Card) -> bool:
-	if has_temp(u, "no_taunt"):
+	if has_temp(u, "no_taunt") or has_temp(u, "chained"):
 		return false
 	return (u.id in TAUNT and not u.is_hero) or has_temp(u, "taunt")
 
@@ -590,7 +663,7 @@ func can_heal_unit(u: Card) -> bool:
 
 func energy_in_hand(p: Player) -> int:
 	var n := 0
-	for c in p.hand:
+	for c in p.hand + p.stolen:
 		if c.id == "arcane_energy":
 			n += 1
 	return n
@@ -608,6 +681,7 @@ func run() -> void:
 		await take_turn(current)
 		if game_over:
 			break
+		tick_temps(current, "end")
 		if turn_jump >= 0 and players[turn_jump].alive:
 			current = turn_jump
 		else:
@@ -630,7 +704,10 @@ func pregame() -> void:
 			var s := new_card("holy_sword", p.seat)
 			s.zone = "device"
 			p.devices.append(s)
-		draw(p, OPENING_HAND)
+		if hand_locked(p):
+			refill_hand(p)
+		else:
+			draw(p, OPENING_HAND)
 	for p in players:
 		var qs: Array = p.deck.filter(func(c): return ctype(c) == "quest")
 		for q in qs:
@@ -651,6 +728,11 @@ func take_turn(seat: int) -> void:
 	if seat == first_seat or round_number == 0:
 		round_number += 1
 	p.turns_taken += 1
+	if p.down:
+		p.down = false
+		p.hero.hp = clampi(p.witness_hp, 1, p.hero.max_hp)
+		emit_ev({"t": "dream_return", "seat": seat, "hp": p.hero.hp})
+		note("見證死亡：%s 從夢裡醒來，血量回到 %d" % [p.name, p.hero.hp])
 	begin_turn_reset(p)
 	emit_ev({"t": "turn", "seat": seat, "turn": turn_number, "round": round_number})
 	note("—— %s 的回合（第 %d 輪）——" % [p.name, round_number])
@@ -661,7 +743,7 @@ func take_turn(seat: int) -> void:
 	var n := 0
 	while n < MAX_ACTIONS_PER_TURN:
 		n += 1
-		if game_over or not p.alive or turn_jump >= 0:
+		if game_over or not p.alive or p.down or turn_jump >= 0:
 			return
 		if p.end_turn_flag:
 			break
@@ -672,7 +754,7 @@ func take_turn(seat: int) -> void:
 		await perform(p, act)
 		await check_deaths()
 		sync()
-	if game_over or not p.alive or turn_jump >= 0:
+	if game_over or not p.alive or p.down or turn_jump >= 0:
 		return
 	await end_phase(p)
 	await check_deaths()
@@ -681,9 +763,19 @@ func take_turn(seat: int) -> void:
 
 
 func begin_turn_reset(p: Player) -> void:
-	for q in players:
-		for u in units_of(q):
-			u.temps = u.temps.filter(func(t): return t["until"] != p.seat)
+	tick_temps(p.seat, "begin")
+	if p.temp_shield > 0:
+		var cut := mini(p.temp_shield, p.hero.shield)
+		p.hero.shield -= cut
+		emit_ev({"t": "shield", "dst": p.hero.uid, "amount": -cut, "total": p.hero.shield})
+	p.temp_shield = 0
+	p.acted = false
+	p.cards_played = 0
+	p.power_used = false
+	p.mirror = false
+	p.covert = false
+	p.dream_last = ""
+	p.witness_hp = 0
 	p.barrier = false
 	p.spread_fear = false
 	p.spells_played = 0
@@ -699,8 +791,8 @@ func begin_turn_reset(p: Player) -> void:
 
 
 func start_phase(p: Player) -> void:
-	var drawn := draw(p, DRAW_PER_TURN)
-	if p.hero_id == "rhine_maxwell":
+	var drawn := refill_hand(p) if hand_locked(p) else draw(p, DRAW_PER_TURN)
+	if hero_is(p, "rhine_maxwell"):
 		for c in drawn:
 			if c.id == "arcane_energy":
 				note("萊茵：抽到奧術能量，再抽一張")
@@ -716,7 +808,7 @@ func start_phase(p: Player) -> void:
 		emit_ev({"t": "fx", "kind": "wood_spirit", "seat": p.seat, "targets": units_of(p).map(func(u): return u.uid)})
 		for u in units_of(p):
 			heal(p.seat, u, 2)
-	if p.hero_id == "dora" and p.dora_turns < 3:
+	if hero_is(p, "dora") and p.dora_turns < 3:
 		p.dora_turns += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 		note("朵拉：多抽一張牌，並分配兩層瘟疫（%d/3）" % p.dora_turns)
@@ -734,7 +826,7 @@ func start_phase(p: Player) -> void:
 
 func end_phase(p: Player) -> void:
 	for u in p.board.duplicate():
-		if u.id == "arcane_stag" and u.zone == "board" and p.energy_discarded > 0:
+		if u.id == "arcane_stag" and u.zone == "board" and active(u) and p.energy_discarded > 0:
 			var picks = await distribute(p.seat, all_units(), p.energy_discarded,
 				"奧術雄鹿：分配 %d 點傷害" % p.energy_discarded, "damage")
 			emit_ev({"t": "fx", "kind": "arcane_stag", "seat": p.seat, "src": u.uid, "targets": picks.map(func(t): return t.uid)})
@@ -742,7 +834,7 @@ func end_phase(p: Player) -> void:
 				damage(u, t, 1, "effect")
 			await check_deaths()
 	for u in p.board:
-		if u.id == "guardian_beast" and u.hp >= u.max_hp:
+		if u.id == "guardian_beast" and u.hp >= u.max_hp and active(u):
 			add_temp(u, "taunt", p.seat)
 			add_temp(u, "undying", p.seat)
 			emit_ev({"t": "fx", "kind": "guardian", "seat": p.seat, "targets": [u.uid]})
@@ -752,6 +844,31 @@ func end_phase(p: Player) -> void:
 		var cs = await choose_cards(p.seat, p.hand, n, n, "手牌上限 %d 張：選擇 %d 張棄置" % [HAND_LIMIT, n], false, "discard")
 		for c in cs:
 			discard_from_hand(p, c)
+	if on_field(p.hero):
+		_dream_end(p)
+
+
+## 回合結束：滿桌蛋糕結算、情人之吻、依用牌數得到護盾
+func _dream_end(p: Player) -> void:
+	if p.cake_shield > 0:
+		var left := mini(p.cake_shield, p.hero.shield)
+		p.cake_shield = 0
+		if left > 0:
+			p.hero.shield -= left
+			emit_ev({"t": "shield", "dst": p.hero.uid, "amount": -left, "total": p.hero.shield})
+			note("滿桌蛋糕：剩下的 %d 點護盾化為 %d 點血量" % [left, int(left / 2.0)])
+			heal(p.seat, p.hero, int(left / 2.0))
+	for s in p.end_heals:
+		emit_ev({"t": "fx", "kind": "kiss_end", "seat": p.seat, "targets": [p.hero.uid, players[s].hero.uid]})
+		note("情人之吻：%s 與 %s 恢復 5 點血量" % [p.name, players[s].name])
+		heal(p.seat, p.hero, 5)
+		heal(p.seat, players[s].hero, 5)
+	p.end_heals = []
+	if p.faction == "dream" and p.cards_played > 0:
+		var before: int = p.hero.shield
+		add_shield(p.hero, p.cards_played * DREAM_SHIELD)
+		p.temp_shield = p.hero.shield - before
+		note("夢境行者：用了 %d 張牌，獲得 %d 點護盾（下回合解除）" % [p.cards_played, p.temp_shield])
 
 
 func finish_by_cap() -> void:
@@ -772,20 +889,22 @@ func finish_by_cap() -> void:
 func legal_actions(p: Player) -> Dictionary:
 	var res := {"play": [], "attack": {}, "device": [], "ability": [], "hero_power": false, "revive": []}
 	for c in p.hand:
-		if can_play_card(p, c):
+		if can_play_card(p, c) or c.id == "pigeon":
+			res["play"].append(c.uid)
+	for c in p.stolen:
+		if can_play_card(p, c) or can_bluff(p, c):
 			res["play"].append(c.uid)
 	for u in p.board:
 		if can_attack(u):
 			var ts := attack_targets(u)
 			if not ts.is_empty():
 				res["attack"][u.uid] = ts.map(func(t): return t.uid)
-		if u.id == "gate_of_light" and u.ability_turn != turn_number:
+		if u.id == "gate_of_light" and u.ability_turn != turn_number and active(u):
 			res["ability"].append(u.uid)
 	for d in p.devices:
 		if fx.can_use_device(p, d):
 			res["device"].append(d.uid)
-	if p.hero_id == "bell" and p.spells_played >= 2 and not p.bell_used:
-		res["hero_power"] = true
+	res["hero_power"] = hero_power_ready(p)
 	if p.board.size() < MAX_BOARD:
 		for c in p.sacrificed:
 			if c.id == "wraith":
@@ -793,7 +912,17 @@ func legal_actions(p: Player) -> Dictionary:
 	return res
 
 
+func hero_power_ready(p: Player) -> bool:
+	if hero_is(p, "bell"):
+		return p.spells_played >= 2 and not p.bell_used
+	if hero_is(p, "laike"):
+		return not p.power_used and not p.hand.is_empty()
+	return false
+
+
 func can_play_card(p: Player, c: Card) -> bool:
+	if not dream_allows(p, c):
+		return false
 	match ctype(c):
 		"summon":
 			return p.board.size() < MAX_BOARD and energy_available(p) >= int(ENERGY_COST.get(c.id, 0))
@@ -802,8 +931,15 @@ func can_play_card(p: Player, c: Card) -> bool:
 	return true
 
 
+## 夢境行者：惡夢與美夢只能交替使用（每回合重新開始）
+func dream_allows(p: Player, c: Card) -> bool:
+	if p.faction != "dream" or p.dream_last == "":
+		return true
+	return str(cdef(c.id).get("dream", "")) != p.dream_last
+
+
 func can_attack(u: Card) -> bool:
-	if u.is_hero or u.zone != "board":
+	if u.is_hero or u.zone != "board" or has_temp(u, "chained"):
 		return false
 	var p: Player = players[u.owner]
 	if not p.alive or p.seat != current:
@@ -836,7 +972,7 @@ func perform(p: Player, act: Dictionary) -> void:
 	match str(act.get("type", "")):
 		"play":
 			var c = units.get(int(act["uid"]))
-			if c != null and c.zone == "hand" and c.owner == p.seat:
+			if c != null and c.zone in ["hand", "stolen"] and c.owner == p.seat:
 				await play_card(p, c)
 		"attack":
 			await do_attack(units[int(act["attacker"])], units[int(act["target"])])
@@ -845,12 +981,23 @@ func perform(p: Player, act: Dictionary) -> void:
 		"ability":
 			var u: Card = units[int(act["uid"])]
 			if u.id == "gate_of_light" and u.ability_turn != turn_number:
+				p.acted = true
 				u.ability_turn = turn_number
 				emit_ev({"t": "fx", "kind": "gate_of_light", "seat": p.seat, "src": u.uid, "targets": [p.hero.uid]})
 				note("光之門：抽一張牌")
 				draw(p, 1)
 		"hero_power":
-			if p.hero_id == "bell" and not p.bell_used:
+			if hero_is(p, "laike") and not p.power_used:
+				p.power_used = true
+				p.acted = true
+				var n := p.hand.size()
+				emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
+				note("萊克：丟棄所有手牌，換成 %d 張新的" % n)
+				for hc in p.hand.duplicate():
+					discard_from_hand(p, hc)
+				_draw_cards(p, n)
+			if hero_is(p, "bell") and not p.bell_used:
+				p.acted = true
 				p.bell_used = true
 				p.double_next = true
 				emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
@@ -858,6 +1005,7 @@ func perform(p: Player, act: Dictionary) -> void:
 		"revive":
 			var c2: Card = units[int(act["uid"])]
 			if c2.zone == "sacrificed" and c2.id == "wraith" and p.board.size() < MAX_BOARD:
+				p.acted = true
 				note("怨魂從獻祭區歸來，英雄受到 2 點傷害")
 				await summon_card(p, c2)
 				damage(p.hero, p.hero, 2, "effect")
@@ -865,43 +1013,293 @@ func perform(p: Player, act: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 出牌
 
+## 從手牌或盜竊區出牌。鴿子可以改放進盜竊區；盜竊區的牌可能可以蓋著吹牛
 func play_card(p: Player, c: Card) -> void:
+	if c.id == "pigeon" and c.zone == "hand":
+		var can_summon := can_play_card(p, c)
+		var opts := (["召喚到場上"] if can_summon else []) + ["放進盜竊區"]
+		var i := await choose_option(p.seat, opts, "鴿子：要怎麼用？", true, "pigeon_mode", {"card": c.id, "can_summon": can_summon})
+		if i < 0:
+			return
+		if i == opts.size() - 1:
+			_commit(p, c)
+			c.zone = "stolen"
+			p.stolen.append(c)
+			emit_ev({"t": "hide", "seat": p.seat, "uid": c.uid, "card": card_info(c), "see": [p.seat]})
+			note("%s 把一張牌藏進了盜竊區" % p.name)
+			return
+	elif c.zone == "stolen" and can_bluff(p, c):
+		var open := can_play_card(p, c)
+		var opts2 := (["亮出「%s」使用" % cname(c.id)] if open else []) + ["蓋著打出，宣稱它是……"]
+		var j := await choose_option(p.seat, opts2, "盜竊區的「%s」：要怎麼用？" % cname(c.id), true, "bluff_mode", {"card": c.id, "uid": c.uid, "can_open": open})
+		if j < 0:
+			return
+		if j == opts2.size() - 1:
+			await play_bluff(p, c)
+			return
+	await play_open(p, c, true)
+
+
+## 牌離開手牌／盜竊區，正式打出
+func _commit(p: Player, c: Card) -> void:
+	p.acted = true
+	p.cards_played += 1
+	if c.zone == "stolen" and p.gift > 0 and not c.token:
+		p.gift -= 1
+		c.kept = true
+		note("惡魔的禮物：這張偷來的牌不會被歸還")
+	remove_from_zone(c)
+	var k := str(cdef(c.id).get("dream", ""))
+	if p.faction == "dream":
+		if k == "nightmare" or k == "sweet":
+			p.dream_last = k
+		elif k == "wild" and p.dream_last != "":        # 不明插曲：當成與上一張相反的那種
+			p.dream_last = "sweet" if p.dream_last == "nightmare" else "nightmare"
+
+
+func play_open(p: Player, c: Card, cancellable: bool) -> void:
+	if not can_play_card(p, c):
+		return
 	match ctype(c):
 		"summon":
-			if p.board.size() >= MAX_BOARD:
-				return
 			var need := int(ENERGY_COST.get(c.id, 0))
-			if energy_available(p) < need:
-				return
-			p.hand.erase(c)
-			c.zone = "limbo"
+			_commit(p, c)
 			emit_ev({"t": "play", "seat": p.seat, "card": card_info(c)})
 			note("%s 召喚「%s」" % [p.name, cname(c.id)])
 			pay_energy(p, need)
 			count_played(p, c)
 			await summon_card(p, c)
 		"device":
-			p.hand.erase(c)
-			c.zone = "device"
-			c.uses_left = int(DEVICE_USES.get(c.id, -1))
-			c.used_turn = -100
-			p.devices.append(c)
+			_commit(p, c)
 			emit_ev({"t": "play", "seat": p.seat, "card": card_info(c)})
-			emit_ev({"t": "device_placed", "seat": p.seat, "device": device_info(c)})
+			place_device(p, c)
 			note("%s 放置裝置「%s」" % [p.name, cname(c.id)])
 			count_played(p, c)
 		"quest":
-			p.hand.erase(c)
+			_commit(p, c)
 			emit_ev({"t": "play", "seat": p.seat, "card": card_info(c)})
 			count_played(p, c)
 			await place_quest(p, c)
 		"spell":
-			await play_spell(p, c)
+			await play_spell(p, c, null, cancellable)
+
+
+func place_device(p: Player, c: Card) -> void:
+	c.zone = "device"
+	c.uses_left = int(DEVICE_USES.get(c.id, -1))
+	c.used_turn = -100
+	c.turn_uses = 0
+	c.layers = 0
+	p.devices.append(c)
+	emit_ev({"t": "device_placed", "seat": p.seat, "device": device_info(c)})
+
+
+# ---------------------------------------------------------------- 吹牛
+
+## 魔術師使用盜竊區的牌時可以吹牛；鴿子本身就是拿來騙人的，任何英雄都能用牠吹牛
+func can_bluff(p: Player, c: Card) -> bool:
+	return c.zone == "stolen" and (hero_is(p, "sadin") or c.id == "pigeon") and not claim_ids(p).is_empty()
+
+
+## 可以宣稱的牌：場上其他玩家的派系裡，現在真的打得出來的牌
+func claim_ids(p: Player) -> Array:
+	var facs := {}
+	for q in players:
+		if q.alive and q != p:
+			facs[q.faction] = true
+	var out := []
+	for cid in db.card_ids:
+		var d: Dictionary = cdef(cid)
+		if not facs.has(d.get("faction", "")) or d.get("type", "") == "quest" or cid in REACTIONS or cid in db.NOT_DECKABLE:
+			continue
+		if can_play_card(p, probe_card(cid, p.seat)):
+			out.append(cid)
+	return out
+
+
+func play_bluff(p: Player, c: Card) -> void:
+	var ids := claim_ids(p)
+	if can_play_card(p, c) and not (c.id in ids):
+		ids.push_front(c.id)
+	var claim: String = str(await ask(p.seat, {"kind": "claim", "ids": ids, "uid": c.uid, "card": c.id, "cancellable": true, "intent": "claim",
+		"prompt": "蓋著的是「%s」。要宣稱它是哪一張？" % cname(c.id)}))
+	if claim == "":
+		return
+	var truth := claim == c.id
+	emit_ev({"t": "bluff", "seat": p.seat, "claim": claim})
+	note("%s 蓋下一張偷來的牌，宣稱是「%s」" % [p.name, cname(claim)])
+	var by := -1
+	var n := players.size()
+	for i in range(1, n):
+		var q: Player = players[posmod(p.seat + i, n)]
+		if not q.alive or q.down:
+			continue
+		if await ask_yesno(q.seat, "%s 蓋著一張偷來的牌，宣稱是「%s」。要抓他吹牛嗎？\n抓到：這張牌失效。抓錯：被他偷走一張牌。" % [p.name, cname(claim)],
+				"call_bluff", {"spell": claim, "caster": p.seat}):
+			by = q.seat
+			break
+	if not p.alive or c.zone != "stolen":
+		return
+	if by >= 0:
+		emit_ev({"t": "bluff_called", "seat": p.seat, "by": by, "claim": claim, "real": c.id, "caught": not truth})
+		if not truth:
+			note("%s 抓到了！那其實是「%s」" % [players[by].name, cname(c.id)])
+			p.acted = true
+			p.cards_played += 1
+			to_discard(c)
+			return
+		note("%s 抓錯了，那真的是「%s」" % [players[by].name, cname(c.id)])
+		if not hand_locked(players[by]) and not players[by].hand.is_empty():
+			await steal_from_hand(p, players[by])
+		else:
+			steal_from_deck(p, players[by])
+	if truth:
+		await play_open(p, c, false)
+		return
+	var fake := new_card(claim, p.seat)
+	fake.token = true
+	fake.zone = "limbo"
+	_commit(p, c)
+	c.zone = "stack"
+	p.acted = false                     # 讓宣稱的牌照自己的條件打出（例如秘密行動）
+	p.cards_played -= 1
+	await play_open(p, fake, false)
+	p.acted = true
+	emit_ev({"t": "bluff_reveal", "seat": p.seat, "claim": claim, "real": c.id})
+	note("揭曉：那張「%s」其實是「%s」" % [cname(claim), cname(c.id)])
+	if c.id == "pigeon" and p.alive and not game_over and p.board.size() < MAX_BOARD:
+		note("鴿子騙過了所有人，飛上場並獲得快攻")
+		await summon_card(p, c)
+		c.charge = true
+		emit_ev({"t": "refresh", "uid": c.uid, "why": "快攻"})
+	else:
+		to_discard(c)
+
+
+# ---------------------------------------------------------------- 偷竊
+
+func hand_steal_seats(seat: int) -> Array:
+	return other_alive_seats(seat).filter(func(s): return not hand_locked(players[s]) and not players[s].hand.is_empty())
+
+
+func deck_steal_seats(seat: int) -> Array:
+	return other_alive_seats(seat).filter(func(s): return not (players[s].deck.is_empty() and players[s].discard.is_empty()))
+
+
+func discard_steal_seats(seat: int) -> Array:
+	return other_alive_seats(seat).filter(func(s): return not players[s].discard.is_empty())
+
+
+## 把一張牌移進 p 的盜竊區；src："hand"（只有雙方知道是什麼）、"deck"（只有自己知道）、"discard"（公開）
+func steal(p: Player, c: Card, src: String) -> void:
+	var from: Player = players[c.owner]
+	remove_from_zone(c)
+	reset_card(c)
+	c.owner = p.seat
+	c.zone = "stolen"
+	p.stolen.append(c)
+	p.stats["stolen"] += 1
+	var ev := {"t": "steal", "seat": p.seat, "from": from.seat, "src": src, "card": card_info(c)}
+	if src != "discard":
+		ev["see"] = [p.seat, from.seat] if src == "hand" else [p.seat]
+	emit_ev(ev)
+	match src:
+		"hand":
+			note("%s 從 %s 的手牌偷走一張牌" % [p.name, from.name])
+		"deck":
+			note("%s 從 %s 的牌堆偷走一張牌" % [p.name, from.name])
+		_:
+			note("%s 從 %s 的棄牌區偷走「%s」" % [p.name, from.name, cname(c.id)])
+	_on_steal(p)
+
+
+func _on_steal(p: Player) -> void:
+	if hero_is(p, "sata"):
+		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
+		note("竊賊薩塔：偷竊成功，抽一張牌")
+		draw(p, 1)
+	for u in p.board:
+		if not active(u):
+			continue
+		if u.id == "pirate_pet":
+			heal(p.seat, u, u.max_hp)
+		elif u.id == "blackrock_tower":
+			u.charge = true
+			u.attacks_made = 0
+			emit_ev({"t": "refresh", "uid": u.uid, "why": "快攻"})
+	for d in p.devices:
+		if d.id == "trade_guide" and d.layers < GUIDE_MAX:
+			d.layers += 1
+			emit_ev({"t": "device_layers", "uid": d.uid, "layers": d.layers})
+
+
+func steal_from_deck(p: Player, q: Player):
+	_ensure_deck(q)
+	if q.deck.is_empty():
+		return null
+	var c: Card = q.deck.back()
+	steal(p, c, "deck")
+	return c
+
+
+## 隨機偷一張；用過折射鏡的回合可以指定
+func steal_from_hand(p: Player, q: Player):
+	if hand_locked(q) or q.hand.is_empty():
+		return null
+	var c: Card = q.hand[rng.randi_range(0, q.hand.size() - 1)]
+	if p.mirror and q.hand.size() > 1:
+		var cs = await choose_cards(p.seat, q.hand, 1, 1, "折射鏡：指定要偷走 %s 的哪一張手牌" % q.name, false, "steal_pick")
+		c = cs[0]
+	steal(p, c, "hand")
+	return c
+
+
+## 行業指南：每三層法術傷害 +1
+func guide_bonus(p: Player) -> int:
+	var b := 0
+	for d in p.devices:
+		if d.id == "trade_guide":
+			b += int(d.layers / 3.0)
+	return b
+
+
+# ---------------------------------------------------------------- 夢境行者的代價
+
+## 千變裝置的「減傷」
+func guard_of(p: Player) -> int:
+	var n := 0
+	for d in p.devices:
+		if d.id == "morph_device" and "guard" in d.mods:
+			n += 1
+	return n
+
+
+func dream_cost(p: Player, id: String) -> int:
+	return maxi(int(DREAM_COST.get(id, 0)) - guard_of(p), 0)
+
+
+func pay_dream_cost(p: Player, id: String) -> void:
+	if int(DREAM_COST.get(id, 0)) <= 0:
+		return
+	if hero_is(p, "nightmare"):
+		var seats := other_alive_seats(p.seat).filter(func(s): return not players[s].down)
+		var s := await choose_player(p.seat, seats, "夢魘：要請誰替你承受代價（損失 %d 點血量）？取消就自己承受" % dream_cost(p, id), true, "bear_ask", dream_cost(p, id))
+		if s >= 0:
+			var n := dream_cost(players[s], id)
+			var yes := await ask_yesno(s, "%s（夢魘）想用「%s」，請你替他承受代價：損失 %d 點血量。你願意嗎？" % [p.name, cname(id), n],
+				"bear_cost", {"spell": id, "caster": p.seat, "amount": n})
+			if yes:
+				emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
+				note("夢魘：%s 替 %s 承受了代價" % [players[s].name, p.name])
+				lose_hp(players[s].hero, n, "dream_cost")
+				return
+			note("%s 拒絕替夢魘承受代價" % players[s].name)
+	lose_hp(p.hero, dream_cost(p, id), "dream_cost")
 
 
 ## recast_from：由老舊的古書重新施放時傳入古書；回傳是否真的施放（未取消）
-func play_spell(p: Player, c: Card, recast_from = null) -> bool:
-	var ctx := {"seat": p.seat, "card": c, "id": c.id, "cancellable": true, "second": false,
+func play_spell(p: Player, c: Card, recast_from = null, cancellable := true) -> bool:
+	var ctx := {"seat": p.seat, "card": c, "id": c.id, "cancellable": cancellable, "second": false,
 		"recast": recast_from != null, "staff": false, "targets": []}
 	if not fx.can_play(p, c, recast_from != null):
 		return false
@@ -910,11 +1308,12 @@ func play_spell(p: Player, c: Card, recast_from = null) -> bool:
 		return false
 	ctx["cancellable"] = false
 	if recast_from == null:
-		p.hand.erase(c)
+		_commit(p, c)
 		c.zone = "stack"
 	emit_ev({"t": "play", "seat": p.seat, "card": card_info(c), "recast": recast_from != null})
 	note("%s 施放「%s」%s" % [p.name, cname(c.id), "（古書）" if recast_from != null else ""])
 	await fx.pay(ctx)
+	await pay_dream_cost(p, c.id)
 	p.spells_played += 1
 	p.stats["spells"] += 1
 	if recast_from == null:
@@ -925,16 +1324,27 @@ func play_spell(p: Player, c: Card, recast_from = null) -> bool:
 			to_discard(c)
 		return true
 	var times := 1
+	var why := ""
+	var dk := str(cdef(c.id).get("dream", ""))
 	if p.double_next:
 		p.double_next = false
 		times = 2
+		why = "追獵者貝爾"
+	if dk == "nightmare" and p.double_night:
+		p.double_night = false
+		times = 2
+		why = "樂極生悲"
+	elif dk == "sweet" and p.double_sweet:
+		p.double_sweet = false
+		times = 2
+		why = "否極泰來"
 	for i in times:
 		if i == 1:
 			if game_over or not p.alive:
 				break
 			ctx["second"] = true
 			ctx["targets"] = []
-			note("追獵者貝爾：「%s」再觸發一次" % cname(c.id))
+			note("%s：「%s」再觸發一次" % [why, cname(c.id)])
 			var ok2: bool = await fx.choose(ctx)
 			if not ok2:
 				break
@@ -947,10 +1357,12 @@ func play_spell(p: Player, c: Card, recast_from = null) -> bool:
 		for d in p.devices:
 			if d.id == "arcane_staff":
 				add_shield(p.hero, 1)
+	if not game_over:
+		await plagiarism_window(p, ctx)
 	if recast_from != null or c.zone != "stack":
 		return true
 	for d in p.devices:
-		if d.id == "old_tome" and d.stored == null and c.id != "disrupt" and p.alive:
+		if d.id == "old_tome" and d.stored == null and c.id != "disrupt" and p.alive and not c.token:
 			var yes := await ask_yesno(p.seat, "是否將「%s」放到老舊的古書後方，之後可再使用？" % cname(c.id), "tome_store", {"card": c.id})
 			if yes:
 				c.zone = "tome"
@@ -967,7 +1379,7 @@ func count_played(p: Player, c: Card) -> void:
 	if str(cdef(c.id).get("faction", "")) != "arcane":
 		return
 	p.arcane_played += 1
-	if p.hero_id == "ernest" and p.arcane_played % 4 == 0 and p.ernest_draws < 3:
+	if hero_is(p, "ernest") and p.arcane_played % 4 == 0 and p.ernest_draws < 3:
 		p.ernest_draws += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 		note("鬥聖歐尼斯特：本回合使用了 %d 張奧術牌，抽一張牌" % p.arcane_played)
@@ -992,7 +1404,7 @@ func discard_energy(p: Player, n: int) -> int:
 	var done := 0
 	for i in n:
 		var e = null
-		for c in p.hand:
+		for c in p.hand + p.stolen:
 			if c.id == "arcane_energy":
 				e = c
 				break
@@ -1002,7 +1414,7 @@ func discard_energy(p: Player, n: int) -> int:
 		done += 1
 		p.energy_discarded += 1
 		for u in p.board:
-			if u.id == "arcane_cat":
+			if u.id == "arcane_cat" and active(u):
 				u.atk += 1
 				emit_ev({"t": "buff", "uid": u.uid, "atk": 1, "hp": 0})
 	return done
@@ -1015,11 +1427,7 @@ func counter_window(caster: int, spell: Card, ctx: Dictionary) -> bool:
 		var q: Player = players[s]
 		if not q.alive:
 			continue
-		var d = null
-		for c in q.hand:
-			if c.id == "disrupt":
-				d = c
-				break
+		var d = _reaction_card(q, "disrupt")
 		if d == null:
 			continue
 		var targets: Array = ctx.get("targets", [])
@@ -1027,7 +1435,7 @@ func counter_window(caster: int, spell: Card, ctx: Dictionary) -> bool:
 			"counter", {"spell": spell.id, "caster": caster, "targets": targets})
 		if not yes:
 			continue
-		q.hand.erase(d)
+		remove_from_zone(d)
 		d.zone = "stack"
 		emit_ev({"t": "play", "seat": s, "card": card_info(d)})
 		emit_ev({"t": "fx", "kind": "disrupt", "seat": s, "targets": [players[caster].hero.uid]})
@@ -1046,6 +1454,49 @@ func counter_window(caster: int, spell: Card, ctx: Dictionary) -> bool:
 	return false
 
 
+## 手牌或盜竊區裡可以在別人回合用的牌
+func _reaction_card(q: Player, id: String):
+	if q.down or has_temp(q.hero, "silenced"):
+		return null
+	for c in q.hand + q.stolen:
+		if c.id == id:
+			return c
+	return null
+
+
+## 抄襲：別人在自己的回合施放法術後，照樣再施放一次（代價不用再付，目標重新選）
+func plagiarism_window(caster: Player, ctx: Dictionary) -> void:
+	if ctx["id"] in REACTIONS or caster.seat != current:
+		return
+	var n := players.size()
+	for i in range(1, n):
+		var q: Player = players[posmod(caster.seat + i, n)]
+		if not q.alive or game_over:
+			continue
+		var d = _reaction_card(q, "plagiarism")
+		if d == null:
+			continue
+		if not await ask_yesno(q.seat, "%s 施放了「%s」，要用「抄襲」照樣施放一次嗎？" % [caster.name, cname(ctx["id"])],
+				"plagiarize", {"spell": ctx["id"], "caster": caster.seat}):
+			continue
+		var cp := ctx.duplicate()
+		cp.merge({"seat": q.seat, "card": d, "cancellable": true, "second": true, "copy": true, "staff": false, "targets": []}, true)
+		if not await fx.choose(cp):
+			continue
+		remove_from_zone(d)
+		d.zone = "stack"
+		emit_ev({"t": "play", "seat": q.seat, "card": card_info(d)})
+		note("%s 使用「抄襲」，照樣施放「%s」" % [q.name, cname(ctx["id"])])
+		if await counter_window(q.seat, d, cp):
+			to_discard(d)
+			continue
+		emit_ev({"t": "fx", "kind": ctx["id"], "seat": q.seat, "targets": cp["targets"].duplicate(), "element": str(cdef(ctx["id"]).get("element", ""))})
+		await fx.apply(cp)
+		await check_deaths()
+		if d.zone == "stack":
+			to_discard(d)
+
+
 # ---------------------------------------------------------------- 召喚
 
 func summon_card(p: Player, c: Card) -> bool:
@@ -1055,7 +1506,7 @@ func summon_card(p: Player, c: Card) -> bool:
 	reset_card(c)
 	c.owner = p.seat
 	c.zone = "board"
-	if p.hero_id == "patty" and cdef(c.id).has("element"):
+	if hero_is(p, "patty") and cdef(c.id).has("element"):
 		c.max_hp += 2
 		c.hp += 2
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
@@ -1069,6 +1520,14 @@ func summon_card(p: Player, c: Card) -> bool:
 	emit_ev({"t": "summon", "seat": p.seat, "unit": unit_info(c)})
 	await fx.on_summoned(p, c)
 	return true
+
+
+func summon_token(p: Player, id: String) -> bool:
+	if p.board.size() >= MAX_BOARD or not p.alive:
+		return false
+	var c := new_card(id, p.seat)
+	c.token = true
+	return await summon_card(p, c)
 
 
 func place_quest(p: Player, q: Card) -> void:
@@ -1112,6 +1571,7 @@ func do_attack(u: Card, target: Card) -> void:
 	if not can_attack(u) or not (target in attack_targets(u)):
 		return
 	var p: Player = players[u.owner]
+	p.acted = true
 	u.attacks_made += 1
 	emit_ev({"t": "attack", "src": u.uid, "dst": target.uid})
 	note("「%s」攻擊 %s" % [cname(u.id), unit_label(target)])
@@ -1146,19 +1606,31 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		blocked = "結界"
 	elif has_temp(target, "invincible"):
 		blocked = "無敵"
+	elif owner.covert:
+		blocked = "秘密行動"
+	elif has_temp(target, "ward"):
+		blocked = "不可見之牆"
 	elif target.is_hero and quest_stage(owner, "evangelism") >= 2 and not owner.board.is_empty():
 		blocked = "佈道四方"
-	elif target.id == "filth_pig" and not target.is_hero and kind == "spell" and owner.plague > 0:
+	elif target.id == "filth_pig" and not target.is_hero and active(target) and kind == "spell" and owner.plague > 0:
 		blocked = "污豬"
+	elif target.is_hero and guard_of(owner) > 0:
+		amount -= guard_of(owner)
+		if amount <= 0:
+			blocked = "減傷"
 	if blocked != "":
 		emit_ev({"t": "blocked", "dst": target.uid, "reason": blocked})
 		return 0
 	var absorbed := mini(target.shield, amount)
 	target.shield -= absorbed
+	if target.is_hero and absorbed > 0:         # 會消失的護盾先扣
+		var k := mini(owner.temp_shield, absorbed)
+		owner.temp_shield -= k
+		owner.cake_shield = maxi(owner.cake_shield - (absorbed - k), 0)
 	var rest := amount - absorbed
 	if rest > 0:
 		target.hp -= rest
-		if has_temp(target, "undying") and eff_hp(target) < 1:
+		if _cannot_die(target) and eff_hp(target) < 1:
 			target.hp += 1 - eff_hp(target)
 	target.last_src = src.uid if src != null else -1
 	target.last_tag = tag
@@ -1168,7 +1640,7 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 	if src != null:
 		var sp: Player = players[src.owner]
 		sp.stats["damage"] += amount
-		if sp.hero_id == "mule" and current == sp.seat and not sp.mule_done and sp.alive:
+		if hero_is(sp, "mule") and current == sp.seat and not sp.mule_done and sp.alive:
 			sp.mule_done = true
 			emit_ev({"t": "hero_power", "seat": sp.seat, "hero": sp.hero_id})
 			note("被拯救者姆勒：本回合首次造成傷害，獲得 4 點護盾")
@@ -1176,10 +1648,18 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		var es := count_board(sp, "earth_spirit")
 		if es > 0 and on_field(src):
 			add_shield(src, es)
-		if target.id == "arcane_bear" and not target.is_hero and src.owner != target.owner and owner.alive:
+		if kind == "spell" and src.owner != target.owner and sp.robbery > 0 and sp.alive:
+			sp.robbery -= 1
+			note("搶劫得手：%s 順手偷走 %s 牌堆頂的牌" % [sp.name, owner.name])
+			steal_from_deck(sp, owner)
+		if target.id == "arcane_bear" and not target.is_hero and active(target) and src.owner != target.owner and owner.alive:
 			note("奧術熊受到敵方傷害：抽一張牌")
 			draw(owner, 1)
 	return amount
+
+
+func _cannot_die(u: Card) -> bool:
+	return has_temp(u, "undying") or has_temp(u, "chained")
 
 
 func lose_hp(u: Card, n: int, reason := "") -> void:
@@ -1189,7 +1669,7 @@ func lose_hp(u: Card, n: int, reason := "") -> void:
 		emit_ev({"t": "blocked", "dst": u.uid, "reason": "無敵"})
 		return
 	u.hp -= n
-	if has_temp(u, "undying") and eff_hp(u) < 1:
+	if _cannot_die(u) and eff_hp(u) < 1:
 		u.hp += 1 - eff_hp(u)
 	emit_ev({"t": "lose_hp", "dst": u.uid, "amount": n, "reason": reason, "hp": eff_hp(u)})
 
@@ -1325,21 +1805,39 @@ func resolve_plague(p: Player, n: int, voluntary: bool) -> void:
 
 # ---------------------------------------------------------------- 牌區移動
 
+## 夢境行者不會因任何原因抽牌
 func draw(p: Player, n: int) -> Array:
+	if hand_locked(p):
+		return []
+	return _draw_cards(p, n)
+
+
+## 夢境行者：把手牌補到五張
+func refill_hand(p: Player) -> Array:
+	return _draw_cards(p, DREAM_HAND - p.hand.size())
+
+
+## 牌庫空了就把棄牌區洗回去
+func _ensure_deck(p: Player) -> void:
+	if not p.deck.is_empty() or p.discard.is_empty():
+		return
+	for c in p.discard:
+		c.zone = "deck"
+	p.deck = p.discard
+	p.discard = []
+	shuffle_cards(p.deck)
+	emit_ev({"t": "reshuffle", "seat": p.seat, "count": p.deck.size()})
+	note("%s 的牌庫用完，將棄牌區洗回牌庫" % p.name)
+
+
+func _draw_cards(p: Player, n: int) -> Array:
 	var drawn := []
 	if not p.alive:
 		return drawn
 	for i in n:
+		_ensure_deck(p)
 		if p.deck.is_empty():
-			if p.discard.is_empty():
-				break
-			for c in p.discard:
-				c.zone = "deck"
-			p.deck = p.discard
-			p.discard = []
-			shuffle_cards(p.deck)
-			emit_ev({"t": "reshuffle", "seat": p.seat, "count": p.deck.size()})
-			note("%s 的牌庫用完，將棄牌區洗回牌庫" % p.name)
+			break
 		var c: Card = p.deck.pop_back()
 		c.zone = "hand"
 		p.hand.append(c)
@@ -1374,6 +1872,8 @@ func remove_from_zone(c: Card) -> void:
 			p.discard.erase(c)
 		"sacrificed":
 			p.sacrificed.erase(c)
+		"stolen":
+			p.stolen.erase(c)
 		"tome":
 			for q in players:
 				for d in q.devices:
@@ -1399,22 +1899,48 @@ func reset_card(c: Card) -> void:
 	c.last_tag = ""
 
 
+## 離場的牌要去哪：衍生物消失；惡魔的禮物留在盜竊區；其餘回到原主人那裡（歸還）
+func _settle(c: Card, zone: String) -> void:
+	var holder: Player = players[c.owner]
+	var keep := c.kept and holder.alive
+	c.kept = false
+	reset_card(c)
+	if c.token:
+		c.zone = "gone"
+		return
+	if keep:
+		c.zone = "stolen"
+		holder.stolen.append(c)
+		emit_ev({"t": "kept", "seat": holder.seat, "id": c.id})
+		return
+	if c.origin != c.owner:
+		c.owner = c.origin
+		emit_ev({"t": "returned", "seat": holder.seat, "to": c.origin, "id": c.id})
+	var home: Player = players[c.owner]
+	if zone == "hand" and (hand_locked(home) or not home.alive):
+		zone = "discard"
+	c.zone = zone
+	match zone:
+		"hand":
+			home.hand.append(c)
+		"sacrificed":
+			home.sacrificed.append(c)
+		_:
+			home.discard.append(c)
+
+
 func to_discard(c: Card) -> void:
 	var stored = c.stored
 	c.stored = null
 	remove_from_zone(c)
-	reset_card(c)
-	c.zone = "discard"
-	players[c.owner].discard.append(c)
+	_settle(c, "discard")
 	if stored != null:
 		to_discard(stored)
 
 
 func to_hand(c: Card) -> void:
 	remove_from_zone(c)
-	reset_card(c)
-	c.zone = "hand"
-	players[c.owner].hand.append(c)
+	_settle(c, "hand")
 	emit_ev({"t": "to_hand", "seat": c.owner, "uid": c.uid, "id": c.id})
 
 
@@ -1435,25 +1961,25 @@ func remove_device(d: Card) -> void:
 
 
 func sacrifice(c: Card, no_chain := false) -> void:
-	if c == null or c.zone == "sacrificed" or c.is_hero:
+	if c == null or c.zone in ["sacrificed", "gone"] or c.is_hero:
 		return
+	var user := c.owner
 	var p: Player = players[c.owner]
 	var from := c.zone
 	var stored = c.stored
 	c.stored = null
 	remove_from_zone(c)
-	reset_card(c)
-	c.zone = "sacrificed"
-	p.sacrificed.append(c)
+	_settle(c, "sacrificed")
 	if stored != null:
 		to_discard(stored)
-	emit_ev({"t": "sacrifice", "seat": c.owner, "uid": c.uid, "id": c.id, "from": from})
+	emit_ev({"t": "sacrifice", "seat": user, "uid": c.uid, "id": c.id, "from": from})
 	note("%s 的「%s」被獻祭" % [p.name, cname(c.id)])
-	await on_sacrificed(c, no_chain)
+	await on_sacrificed(c, no_chain, user)
 
 
-func on_sacrificed(c: Card, no_chain: bool) -> void:
-	var p: Player = players[c.owner]
+## user：獻祭當下使用這張牌的人（偷來的牌不一定是原主人）
+func on_sacrificed(c: Card, no_chain: bool, user: int) -> void:
+	var p: Player = players[user]
 	match c.id:
 		"wither":
 			if p.alive:
@@ -1462,13 +1988,13 @@ func on_sacrificed(c: Card, no_chain: bool) -> void:
 					emit_ev({"t": "fx", "kind": "wither", "seat": p.seat, "targets": [t.uid]})
 					damage(p.hero, t, 3, "spell")
 		"twin_demon":
-			for d in p.deck:
+			for d in players[c.owner].deck:
 				if d.id == "twin_demon":
 					note("雙生惡魔：牽動牌庫中的另一個雙生惡魔")
 					await sacrifice(d, no_chain)
 					break
 		"rabbit":
-			if p.hero_id == "professor_elun" and p.alive:
+			if hero_is(p, "professor_elun") and p.alive:
 				emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 				note("俄倫教授：兔子被獻祭，抽一張牌")
 				draw(p, 1)
@@ -1489,8 +2015,8 @@ func on_sacrificed(c: Card, no_chain: bool) -> void:
 func destroy(u: Card) -> void:
 	if not on_field(u):
 		return
-	if has_temp(u, "invincible"):
-		emit_ev({"t": "blocked", "dst": u.uid, "reason": "無敵"})
+	if has_temp(u, "invincible") or has_temp(u, "chained"):
+		emit_ev({"t": "blocked", "dst": u.uid, "reason": "無敵" if has_temp(u, "invincible") else "鎖鏈"})
 		return
 	if u.is_hero:
 		u.hp = mini(u.hp, 0)
@@ -1525,7 +2051,7 @@ func check_deaths() -> void:
 		var n := players.size()
 		for i in n:
 			var p: Player = players[posmod(current + i, n)]
-			if p.alive and p.hero.hp <= 0:
+			if p.alive and not p.down and p.hero.hp <= 0:
 				dying = p
 				break
 		if dying != null:
@@ -1551,19 +2077,33 @@ func kill_summon(u: Card) -> void:
 		to_hand(u)
 		add_plague(p, 1, p.seat)
 		return
+	if u.id == "mystic_flower":
+		to_discard(u)
+		if p.alive and not game_over:
+			var t = await choose_unit(p.seat, all_units(), "神秘之花凋謝：選擇一個單位恢復 3 點血量", false, "heal", 3)
+			if t != null:
+				emit_ev({"t": "fx", "kind": "mystic_flower", "seat": p.seat, "targets": [t.uid]})
+				heal(p.seat, t, 3)
+		return
 	var lelaiye_kill: bool = killer != null and not killer.is_hero and killer.id == "underworld_king" \
-		and players[killer.owner].hero_id == "lelaiye"
-	if p.hero_id == "lelaiye" or lelaiye_kill:
+		and hero_is(players[killer.owner], "lelaiye")
+	if hero_is(p, "lelaiye") or lelaiye_kill:
 		await sacrifice(u, no_chain)
 	else:
 		to_discard(u)
 
 
 func hero_dying(p: Player) -> void:
+	if p.witness_hp > 0:
+		p.down = true
+		p.hero.hp = 0
+		emit_ev({"t": "dream_down", "seat": p.seat})
+		note("見證死亡：%s 倒下了，但輪到自己時會回來" % p.name)
+		return
 	for t in players:
-		if t == p or not t.alive or t.hero_id != "tewen":
+		if t == p or not t.alive or not hero_is(t, "tewen"):
 			continue
-		if not can_heal_unit(p.hero):
+		if not can_heal_unit(p.hero) or t.down or has_temp(t.hero, "silenced"):
 			continue
 		var spells: Array = t.hand.filter(func(c): return c.id in HEAL_SPELLS)
 		if spells.is_empty():
@@ -1614,9 +2154,16 @@ func eliminate(p: Player) -> void:
 		to_discard(d)
 	for q in p.quests.duplicate():
 		to_discard(q)
-	for c in p.hand.duplicate():
+	for c in p.hand.duplicate() + p.stolen.duplicate():
 		to_discard(c)
 	p.plague = 0
+	p.down = false
+	var heir: int = next_alive(p.seat)
+	for q in players:                                     # 等他回合才到期的效果，改由下一位接手
+		for u in [q.hero] + q.board:
+			for tm in u.temps:
+				if int(tm["until"]) == p.seat:
+					tm["until"] = heir
 	var alive := alive_players()
 	if alive.size() <= 1:
 		game_over = true
@@ -1632,6 +2179,7 @@ func use_device(p: Player, d: Card) -> void:
 	if d.zone != "device" or d.owner != p.seat or not fx.can_use_device(p, d):
 		return
 	if d.id == "old_tome":
+		p.acted = true
 		d.used_turn = turn_number
 		emit_ev({"t": "device", "seat": p.seat, "uid": d.uid, "id": d.id})
 		var done: bool = await play_spell(p, d.stored, d)
@@ -1645,6 +2193,10 @@ func use_device(p: Player, d: Card) -> void:
 	if not ok:
 		return
 	ctx["cancellable"] = false
+	p.acted = true
+	if d.used_turn != turn_number:
+		d.turn_uses = 0
+	d.turn_uses += 1
 	d.used_turn = turn_number
 	emit_ev({"t": "device", "seat": p.seat, "uid": d.uid, "id": d.id})
 	emit_ev({"t": "fx", "kind": d.id, "seat": p.seat, "targets": ctx["targets"].duplicate(), "element": str(cdef(d.id).get("element", ""))})
@@ -1675,6 +2227,12 @@ func card_info(c: Card) -> Dictionary:
 	return {"uid": c.uid, "id": c.id, "owner": c.owner, "zone": c.zone}
 
 
+func stolen_info(c: Card) -> Dictionary:
+	var d := card_info(c)
+	d["origin"] = c.origin
+	return d
+
+
 func unit_info(u: Card) -> Dictionary:
 	return {
 		"uid": u.uid, "id": u.id, "owner": u.owner,
@@ -1683,7 +2241,7 @@ func unit_info(u: Card) -> Dictionary:
 		"sick": u.summoned_turn == turn_number and not has_charge(u),
 		"can_attack": can_attack(u), "attacked": u.attacks_made > 0,
 		"invincible": has_temp(u, "invincible"), "undying": has_temp(u, "undying"),
-		"reversal": u.reversal,
+		"reversal": u.reversal, "chained": has_temp(u, "chained"), "covert": players[u.owner].covert,
 		"base_hp": int(cdef(u.id).get("health", 0)), "base_atk": int(cdef(u.id).get("attack", 0)),
 	}
 
@@ -1691,7 +2249,8 @@ func unit_info(u: Card) -> Dictionary:
 func device_info(d: Card) -> Dictionary:
 	var stored = d.stored
 	return {"uid": d.uid, "id": d.id, "owner": d.owner, "uses": d.uses_left,
-		"used": d.used_turn == turn_number, "stored": stored.id if stored != null else ""}
+		"used": d.used_turn == turn_number, "stored": stored.id if stored != null else "",
+		"layers": d.layers, "mods": d.mods.duplicate()}
 
 
 func quest_info(q: Card) -> Dictionary:
@@ -1720,11 +2279,17 @@ func snapshot(viewer: int) -> Dictionary:
 			"sword_dmg": p.sword_dmg, "sword_shield": p.sword_shield, "battery": p.battery,
 			"double_next": p.double_next, "spells_played": p.spells_played,
 			"energy_discarded": p.energy_discarded, "turns_taken": p.turns_taken,
-			"hero_power_ready": p.hero_id == "bell" and p.spells_played >= 2 and not p.bell_used and current == p.seat,
+			"hero_power_ready": current == p.seat and hero_power_ready(p),
+			"stolen_count": p.stolen.size(), "down": p.down, "witness": p.witness_hp, "covert": p.covert,
+			"robbery": p.robbery, "gift": p.gift, "mirror": p.mirror, "ward": has_temp(p.hero, "ward"),
+			"chained": has_temp(p.hero, "chained"), "silenced": has_temp(p.hero, "silenced"),
+			"dream_last": p.dream_last, "double_night": p.double_night, "double_sweet": p.double_sweet,
+			"temp_shield": p.temp_shield, "cards_played": p.cards_played,
 			"stats": p.stats.duplicate(),
 		}
 		if p.seat == viewer:
 			pd["hand"] = p.hand.map(func(c): return card_info(c))
+			pd["stolen"] = p.stolen.map(func(c): return stolen_info(c))
 		ps.append(pd)
 	return {
 		"viewer": viewer, "current": current, "turn": turn_number, "round": round_number,
@@ -1745,6 +2310,12 @@ func filter_batch(batch: Array, viewer: int) -> Array:
 			var e2: Dictionary = ev.duplicate()
 			e2.erase("cards")
 			out.append(e2)
+			continue
+		if ev.has("see") and not (viewer in ev["see"]):
+			var e3: Dictionary = ev.duplicate()
+			e3.erase("card")
+			e3.erase("uid")
+			out.append(e3)
 			continue
 		out.append(ev)
 	return out

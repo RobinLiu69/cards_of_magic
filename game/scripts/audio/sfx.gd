@@ -8,6 +8,7 @@ const NAMES := [
 	"hit", "hit_heavy", "death", "heal", "shield", "fire", "water", "nature", "wind", "earth",
 	"dark", "holy", "arcane", "plague", "counter", "turn", "victory", "defeat", "pack_open",
 	"reveal_rare", "reveal_legendary", "coin", "sacrifice", "plague_pass", "device", "quest", "rps",
+	"steal", "bluff", "dream",
 ]
 const POOL_SIZE := 14
 

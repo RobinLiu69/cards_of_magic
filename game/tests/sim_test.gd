@@ -10,6 +10,9 @@ const DeckRules := preload("res://scripts/core/deck_rules.gd")
 var db
 var problems := []
 var current_game := 0
+var total := 0
+var total_ok := 0
+var known := {}
 
 
 func _init() -> void:
@@ -24,6 +27,7 @@ func _init() -> void:
 	var played_ids := {}
 	for g in games:
 		current_game = g
+		total = 0
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed0 + g * 7919
 		var n := rng.randi_range(2, 4)
@@ -99,17 +103,22 @@ func _check(E, batch: Array, played_ids: Dictionary) -> void:
 	for ev in fb:
 		if ev["t"] == "sync":
 			for pd in ev["state"]["players"]:
-				if pd["seat"] != 0 and pd.has("hand"):
-					problems.append("game %d: hand leaked" % current_game)
+				if pd["seat"] != 0 and (pd.has("hand") or pd.has("stolen")):
+					problems.append("game %d: hand or stolen zone leaked" % current_game)
 		if ev["t"] == "draw" and ev["seat"] != 0 and ev.has("cards"):
 			problems.append("game %d: draw leaked" % current_game)
+		if ev["t"] == "steal" and ev["seat"] != 0 and ev.has("card") and not (ev["src"] == "discard" or (ev["src"] == "hand" and ev["from"] == 0)):
+			problems.append("game %d: stolen card leaked" % current_game)
+		if ev["t"] == "bluff" and ev.size() > 3:
+			problems.append("game %d: bluff leaked %s" % [current_game, str(ev)])
 
 
 func _invariants(E) -> void:
 	var seen := {}
+	var real := {}
 	for p in E.players:
 		var zones := {"hand": p.hand, "deck": p.deck, "discard": p.discard, "sacrificed": p.sacrificed,
-			"board": p.board, "device": p.devices, "quest": p.quests}
+			"board": p.board, "device": p.devices, "quest": p.quests, "stolen": p.stolen}
 		if p.board.size() > E.MAX_BOARD:
 			problems.append("game %d: board overflow" % current_game)
 		if p.plague < 0:
@@ -125,7 +134,23 @@ func _invariants(E) -> void:
 					problems.append("game %d: zone mismatch %s %s!=%s" % [current_game, c.id, c.zone, z])
 				if c.owner != p.seat:
 					problems.append("game %d: owner mismatch %s" % [current_game, c.id])
-		if p.alive:
-			for u in p.board:
-				if E.eff_hp(u) <= 0 and not E.game_over:
-					pass
+				if z in ["hand", "deck", "discard"] and c.origin != p.seat:
+					problems.append("game %d: %s of seat %d ended in %s of seat %d" % [current_game, c.id, c.origin, z, p.seat])
+				if not c.token and not c.id in ["blessed_disciple", "silent_disciple"]:      # 傳教任務會憑空帶來兩個信徒
+					real[c.uid] = c
+		for d in p.devices:
+			if d.stored != null:
+				real[d.stored.uid] = d.stored
+	# 牌不會憑空消失或增加。正在結算的那一張會暫時不在任何區域，所以數量不對超過兩個回合才算問題
+	if total == 0 or real.size() == total or E.game_over:
+		total = maxi(total, real.size())
+		total_ok = E.turn_number
+		known = real
+	elif real.size() > total or E.turn_number > total_ok + 2:
+		var extra := []
+		for uid in real:
+			if not known.has(uid):
+				extra.append(real[uid].id)
+		problems.append("game %d turn %d: %d cards, expected %d, new: %s" % [current_game, E.turn_number, real.size(), total, str(extra)])
+		total = real.size()
+		total_ok = E.turn_number

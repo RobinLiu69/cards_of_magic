@@ -582,6 +582,52 @@ def sfx_rps():
     return fade(norm(x, 0.7))
 
 
+def sfx_steal():
+    """順手牽羊：袖口掠過的風聲、一聲輕彈、錢幣在指縫間滑過"""
+    d = 0.62
+    n = int(SR * d)
+    x = np.zeros(n)
+    w = bandpass(noise(0.26), 900, 6500) * env(int(SR * 0.26), 0.12, 0.10, 0.1, 0.03)
+    add_at(x, w * 0.9, 0)
+    add_at(x, highpass_fast(noise(0.03), 2500) * exp_env(int(SR * 0.03), 0.006) * 0.9, int(SR * 0.24))
+    for i, m in enumerate((86, 91, 95)):
+        add_at(x, sine(note_freq(m), 0.22) * exp_env(int(SR * 0.22), 0.045) * 0.28, int(SR * (0.27 + 0.055 * i)))
+    return fade(norm(reverb(x, 0.25, 0.18, 0.3), 0.75))
+
+
+def sfx_bluff():
+    """吹牛：把牌面朝下按在桌上，再來一小段屏息的撥弦"""
+    d = 1.15
+    n = int(SR * d)
+    x = np.zeros(n)
+    slap = lowpass_fast(noise(0.12), 1600) * exp_env(int(SR * 0.12), 0.018) + sine(120, 0.12) * exp_env(int(SR * 0.12), 0.03)
+    add_at(x, slap * 0.9, 0)
+    for i, m in enumerate((57, 60, 63, 66, 63)):
+        k = int(SR * 0.42)
+        f = note_freq(m)
+        p = (tri(f, 0.42) + 0.4 * sine(f * 2.01, 0.42)) * exp_env(k, 0.075)
+        add_at(x, p * (0.34 + 0.05 * i), int(SR * (0.20 + 0.125 * i)))
+    return fade(norm(reverb(x, 0.35, 0.25, 0.5), 0.75))
+
+
+def sfx_dream():
+    """入夢：音樂盒倒著轉，慢慢沉下去"""
+    d = 1.9
+    n = int(SR * d)
+    t = t_axis(d)
+    x = np.zeros(n)
+    for i, m in enumerate((88, 84, 81, 76, 79, 72)):
+        l = 0.8
+        k = int(SR * l)
+        f = note_freq(m) * (1 - 0.018 * np.linspace(0, 1, k))
+        b = (sine(f, l) + 0.35 * sine(f * 3.0, l) * exp_env(k, 0.05)) * exp_env(k, 0.26)
+        add_at(x, b * 0.32, int(SR * 0.17 * i))
+    pad_ = sum(sine(note_freq(m) * (1 + 0.004 * np.sin(2 * np.pi * (0.6 + 0.2 * j) * t)), d) for j, m in enumerate((52, 59, 64, 68))) / 4
+    x += pad_ * env(n, 0.5, 0.5, 0.6, 0.7) * 0.45
+    x += bandpass(noise(d), 500, 2600) * env(n, 0.7, 0.4, 0.3, 0.6) * 0.06
+    return fade(norm(reverb(x, 0.8, 0.5, 1.2), 0.75))
+
+
 SFX = {
     "ui_click": sfx_ui_click, "ui_hover": sfx_ui_hover, "ui_back": sfx_ui_back, "error": sfx_error,
     "card_draw": sfx_card_draw, "card_play": sfx_card_play, "summon": sfx_summon,
@@ -592,7 +638,7 @@ SFX = {
     "turn": sfx_turn, "victory": sfx_victory, "defeat": sfx_defeat, "pack_open": sfx_pack_open,
     "reveal_rare": sfx_reveal_rare, "reveal_legendary": sfx_reveal_legendary, "coin": sfx_coin,
     "sacrifice": sfx_sacrifice, "plague_pass": sfx_plague_pass, "device": sfx_device,
-    "quest": sfx_quest, "rps": sfx_rps,
+    "quest": sfx_quest, "rps": sfx_rps, "steal": sfx_steal, "bluff": sfx_bluff, "dream": sfx_dream,
 }
 
 

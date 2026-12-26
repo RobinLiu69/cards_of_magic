@@ -8,6 +8,7 @@ uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform vec4 zone_a[4];      // 火 水 木 風
 uniform vec4 zone_b[4];      // 土 瘟疫 聖 暗
 uniform vec4 zone_c[4];      // 奧術 行動中 淘汰
+uniform vec4 zone_d[4];      // 詐術 夢境
 uniform vec4 zone_color[4];
 uniform float zone_angle[4];
 uniform int zone_count = 0;
@@ -48,19 +49,19 @@ void fragment() {
 	vec2 p = wpos.xz;
 	float r = length(p);
 	float th = atan(p.y, p.x);
-	vec4 A = vec4(0.0); vec4 B = vec4(0.0); vec4 C = vec4(0.0); vec4 TC = vec4(0.0);
+	vec4 A = vec4(0.0); vec4 B = vec4(0.0); vec4 C = vec4(0.0); vec4 TC = vec4(0.0); vec4 D = vec4(0.0);
 	float ws = 0.0;
 	float half_w = PI / float(max(zone_count, 1));
 	for (int i = 0; i < 4; i++) {
 		if (i >= zone_count) { break; }
 		float w = 1.0 - smoothstep(half_w - 0.20, half_w + 0.20, adiff(th, zone_angle[i]));
-		A += zone_a[i] * w; B += zone_b[i] * w; C += zone_c[i] * w; TC += zone_color[i] * w; ws += w;
+		A += zone_a[i] * w; B += zone_b[i] * w; C += zone_c[i] * w; D += zone_d[i] * w; TC += zone_color[i] * w; ws += w;
 	}
-	if (ws > 0.0) { A /= ws; B /= ws; C /= ws; TC /= ws; }
+	if (ws > 0.0) { A /= ws; B /= ws; C /= ws; D /= ws; TC /= ws; }
 	vec3 N1 = texture(noise_tex, p / 9.0).rgb;
 	vec3 N2 = texture(noise_tex, p / 4.1 + 0.37).rgb;
 	float zm = smoothstep(2.4, 3.0, r + (N1.g - 0.5) * 0.8) * (1.0 - smoothstep(ring_r - 0.5, ring_r + 0.3, r));
-	A *= zm; B *= zm; C *= zm;
+	A *= zm; B *= zm; C *= zm; D *= zm;
 
 	vec3 T = texture(floor_tex, p / 26.0 + 0.5).rgb;
 	float ln = T.g;
@@ -143,6 +144,38 @@ void fragment() {
 	line_dark *= 1.0 - C.x * 0.7;
 	float arcs = edge(fract(r * 0.8) , 0.5, 1.2) + edge(fract(th * 16.0 / TAU), 0.5, 1.2) * step(0.5, fract(r * 0.4));
 	col = mix(col, vec3(0.55, 0.82, 1.0), clamp(arcs, 0.0, 1.0) * C.x * 0.5);
+	// 詐術：石磚被人偷偷換成了菱格，換到一半
+	vec2 dg = vec2(p.x * 0.86 + p.y * 0.56, p.x * 0.86 - p.y * 0.56) * 1.15;
+	vec2 di = floor(dg); vec2 df = abs(fract(dg) - 0.5);
+	float dpick = texture(noise_tex, (di + 0.5) * 0.137).g * 0.75 + N1.g * 0.35;
+	float don = step(1.0 - D.x * 0.72, dpick) * step(0.02, D.x);
+	float dl = 0.5 - max(df.x, df.y);
+	vec3 harl = mix(vec3(0.40, 0.055, 0.095), vec3(0.80, 0.70, 0.52), step(0.5, fract((di.x + di.y) * 0.5)));
+	harl = mix(harl, vec3(0.10, 0.075, 0.12), step(0.5, fract((di.x * 2.0 + di.y) / 3.0 + 0.1)) * step(0.5, fract((di.x + di.y) * 0.5)) * 0.85);
+	harl *= 0.90 + 0.16 * step(0.5, N2.b);
+	col = mix(col, harl, don * 0.92);
+	col = mix(col, vec3(0.78, 0.52, 0.16), don * smoothstep(0.07, 0.055, dl) * smoothstep(0.02, 0.035, dl));
+	col = mix(col, inkc, don * smoothstep(0.028, 0.014, dl));
+	line_dark *= 1.0 - don * 0.75;
+	// 夢境：地板退開，底下是另一片夜空
+	float yn = N1.r * 0.55 + N1.b * 0.45 + sin(TIME * 0.5 + p.x * 0.9 + p.y * 0.6) * 0.014;
+	float yth = 0.98 - D.y * 0.62;
+	float ym = smoothstep(yth, yth + 0.012, yn) * step(0.02, D.y);
+	float deepn = smoothstep(yth, yth + 0.26, yn);
+	vec3 night = mix(vec3(0.72, 0.40, 0.56), vec3(0.24, 0.20, 0.50), smoothstep(0.0, 0.35, deepn));
+	night = mix(night, vec3(0.050, 0.060, 0.200), smoothstep(0.30, 0.95, deepn));
+	float sw = abs(fract(length(p - vec2(cos(zone_angle[0]), sin(zone_angle[0]))) * 0.8 + N2.g * 0.5 - TIME * 0.05) - 0.5);
+	night = mix(night, night * 1.5 + 0.03, smoothstep(0.10, 0.06, sw) * step(0.45, N2.r));
+	vec2 sg = p * 1.9; vec2 si = floor(sg); vec2 sf = fract(sg) - 0.5;
+	vec2 sr = texture(noise_tex, (si + 0.5) * 0.0931).rg;
+	sf = abs(sf - (sr - 0.5) * 0.9);
+	float tw = 0.55 + 0.45 * sin(TIME * (1.0 + sr.x * 2.0) + sr.y * 40.0);
+	float sst = step(0.55, sr.r + sr.g * 0.3) * smoothstep(0.30, 0.10, sf.x * sf.y * 70.0 + (sf.x + sf.y) * 1.9);
+	col = mix(col, night, ym);
+	emit += (vec3(1.25, 1.15, 0.85) * sst * tw * smoothstep(0.15, 0.4, deepn) + night * 0.35) * ym;
+	line_dark *= 1.0 - ym * 0.9;
+	col = mix(col, vec3(0.97, 0.88, 0.94), edge(yn, yth + 0.012, 3.2) * step(0.02, D.y) * 0.9);
+	col = mix(col, inkc, edge(yn, yth, 1.6) * step(0.02, D.y));
 
 	col = mix(col, inkc, line_dark);
 

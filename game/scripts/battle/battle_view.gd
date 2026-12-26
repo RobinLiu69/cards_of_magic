@@ -10,7 +10,7 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const Hud := preload("res://scripts/battle/battle_hud.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 
-const FRIENDLY_INTENTS := ["heal", "buff", "shield", "sanctuary", "grow", "revive", "cleanse", "moss", "taunt", "spirit_cost", "own", "wisp", "hope"]
+const FRIENDLY_INTENTS := ["heal", "buff", "shield", "sanctuary", "grow", "revive", "cleanse", "moss", "taunt", "spirit_cost", "own", "wisp", "hope", "draw_other", "abyss", "bear_ask"]
 
 var arena
 var camera: Camera3D
@@ -31,6 +31,7 @@ var dist_picks: Array = []
 var sender: Callable
 var callbacks := {}
 var base_speed := 1.0
+var _chain := 0                # 這回合已經演出的動作數
 var unit_scale := 1.0
 var autoplay := false
 var finished := false
@@ -139,7 +140,7 @@ func _pump() -> void:
 			fast = 8.0
 		elif backlog > 25:
 			fast = 3.0
-		vfx.speed = base_speed * fast
+		vfx.speed = base_speed * fast * (1.0 + clampf((_chain - 6) * 0.07, 0.0, 1.6))   # 一回合連鎖越長，演出越快
 		var item: Dictionary = queue.pop_front()
 		if item.has("req"):
 			_show_request(item["req"])
@@ -228,6 +229,36 @@ func _play_event(ev: Dictionary) -> void:
 			Sfx.play("wind")
 		"sword":
 			_popup_seat(int(ev["seat"]), "聖劍強化 %d/%d" % [int(ev["dmg"]), int(ev["shield"])], Color(1.0, 0.9, 0.5))
+		"steal":
+			await _ev_steal(ev)
+		"hide":
+			Sfx.play("card_draw", -4.0, 0.8)
+			_popup_seat(int(ev["seat"]), "藏了一張牌進盜竊區", STEAL_COLOR)
+		"returned":
+			hud.add_log("「%s」歸還給 %s" % [CardDB.card_name(str(ev["id"])), player_name(int(ev["to"]))])
+		"kept":
+			_popup_seat(int(ev["seat"]), "「%s」不歸還" % CardDB.card_name(str(ev["id"])), STEAL_COLOR)
+		"refresh":
+			var rn = units.get(int(ev["uid"]))
+			if rn != null:
+				rn.update_info({"charge": true, "sick": false})
+				rn.glow_pulse(Ink.PALETTES["trickster"][2], vfx.speed)
+				vfx.floating_text(rn.top_position(), str(ev.get("why", "快攻")), STEAL_COLOR, 50)
+		"device_layers":
+			var ld = devices.get(int(ev["uid"]))
+			if ld != null:
+				ld.update_info({"layers": int(ev["layers"])})
+				vfx.floating_text(ld.top_position(), "第 %d 層" % int(ev["layers"]), STEAL_COLOR, 44)
+		"bluff":
+			await _ev_bluff(ev)
+		"bluff_called":
+			await _ev_bluff_called(ev)
+		"bluff_reveal":
+			await _ev_bluff_reveal(ev)
+		"dream_down":
+			await _ev_dream_down(ev)
+		"dream_return":
+			await _ev_dream_return(ev)
 		"tome":
 			_popup_seat(int(ev["seat"]), "「%s」收進古書" % CardDB.card_name(str(ev["card"])), Color(0.7, 0.8, 1.0))
 
@@ -248,7 +279,10 @@ func _apply_state(s: Dictionary) -> void:
 			_spawn_hero(p)
 		var hnode = units[huid]
 		hnode.update_info({"hp": p["hp"], "max_hp": p["max_hp"], "shield": p["shield"], "taunt": p["taunt"],
-			"invincible": p["invincible"], "reversal": p["reversal"]})
+			"invincible": p["invincible"], "reversal": p["reversal"], "chained": p.get("chained", false),
+			"ward": p.get("ward", false), "covert": p.get("covert", false), "silenced": p.get("silenced", false)})
+		if not hnode.dying:
+			hnode.set_down(bool(p.get("down", false)) and bool(p["alive"]), vfx.speed)
 		if not p["alive"] and not hnode.dying:
 			_fall_hero(hnode)
 		var board: Array = p["board"]
@@ -297,7 +331,7 @@ func _device_slot(z: Dictionary, i: int) -> Vector3:
 
 func _terrain_weights(p: Dictionary, s: Dictionary) -> Dictionary:
 	var w := {"fire": 0.0, "water": 0.0, "wood": 0.0, "wind": 0.0, "earth": 0.0, "plague": 0.0,
-		"holy": 0.0, "dark": 0.0, "arcane": 0.0, "active": 0.0, "dead": 0.0}
+		"holy": 0.0, "dark": 0.0, "arcane": 0.0, "trick": 0.0, "dream": 0.0, "active": 0.0, "dead": 0.0}
 	var arcane_units := 0
 	for u in p["board"]:
 		var cid := str(u["id"])
@@ -324,6 +358,10 @@ func _terrain_weights(p: Dictionary, s: Dictionary) -> Dictionary:
 			w["arcane"] += 0.3 + 0.12 * arcane_units
 		"plague":
 			w["plague"] += 0.06
+		"trickster":
+			w["trick"] += 0.42 + 0.06 * int(p.get("stolen_count", 0)) + 0.06 * (p["board"] as Array).size()
+		"dream":
+			w["dream"] += 0.40 + 0.07 * (p["board"] as Array).size() + 0.02 * int(p["shield"])
 	w["plague"] += 0.17 * int(p["plague"])
 	w["active"] = 1.0 if int(s.get("current", -1)) == int(p["seat"]) else 0.0
 	w["dead"] = 0.0 if p["alive"] else 1.0
@@ -525,6 +563,7 @@ func _relayout_board(seat: int, count: int) -> void:
 
 func _ev_turn(ev: Dictionary) -> void:
 	var seat := int(ev["seat"])
+	_chain = 0
 	var mine := seat == local_seat
 	Sfx.play("turn")
 	hud.turn_banner("你的回合" if mine else "%s 的回合" % player_name(seat), UiTheme.HEAD if mine else seat_color(seat))
@@ -535,6 +574,7 @@ func _ev_turn(ev: Dictionary) -> void:
 
 
 func _ev_play(ev: Dictionary) -> void:
+	_chain += 1
 	var c: Dictionary = ev["card"]
 	var cid := str(c["id"])
 	var seat := int(ev["seat"])
@@ -581,6 +621,7 @@ func _ev_summon(ev: Dictionary) -> void:
 
 
 func _ev_attack(ev: Dictionary) -> void:
+	_chain += 1
 	var a = units.get(int(ev["src"]))
 	var d = units.get(int(ev["dst"]))
 	if a == null or d == null:
@@ -933,6 +974,84 @@ func _ev_game_over(ev: Dictionary) -> void:
 	hud.show_game_over(title, sub, UiTheme.HEAD if won else UiTheme.DANGER, buttons)
 
 
+# ---------------------------------------------------------------- 詐術與夢境
+
+const STEAL_COLOR := Color(1.0, 0.62, 0.55)
+
+
+## 一張牌從對方身邊飛到自己手裡；看得到內容的人會知道偷了什麼
+func _ev_steal(ev: Dictionary) -> void:
+	var seat := int(ev["seat"])
+	var from := int(ev["from"])
+	var a := hero_ground(from) + Vector3(0, 1.5, 0)
+	if str(ev["src"]) != "hand":
+		a = zone_center(from).lerp(hero_ground(from), 0.5) + Vector3(0, 0.5, 0)
+	var h = units.get(hero_uid(from))
+	if h != null and not h.dying:
+		h.hit_react(vfx.speed, Color(0.75, 0.15, 0.25))
+	Sfx.play("steal")
+	await vfx.card_fly(a, cast_point(seat, -1), "trickster", 0.55)
+	var known: bool = ev.has("card")
+	var text := "偷到「%s」" % CardDB.card_name(str(ev["card"]["id"])) if known else "偷走一張牌"
+	_popup_seat(seat, text, STEAL_COLOR)
+	if known and (seat == local_seat or from == local_seat):
+		hud.reveal_card(str(ev["card"]["id"]), "%s 偷走" % player_name(seat), 0.5 / vfx.speed, true)
+	await vfx.wait(0.25)
+
+
+func _ev_bluff(ev: Dictionary) -> void:
+	var seat := int(ev["seat"])
+	Sfx.play("bluff")
+	hud.show_bluff(str(ev["claim"]), "" if seat == local_seat else player_name(seat))
+	var h = units.get(hero_uid(seat))
+	if h != null and not h.dying:
+		h.cast(vfx.speed)
+		vfx.magic_circle(h.global_position, "trickster", 1.5, 0.9)
+	await vfx.wait(0.8)
+
+
+func _ev_bluff_called(ev: Dictionary) -> void:
+	var caught: bool = ev["caught"]
+	var by := int(ev["by"])
+	var h = units.get(hero_uid(by))
+	if h != null and not h.dying:
+		h.cast(vfx.speed)
+	Sfx.play("counter" if caught else "bluff", 0.0, 1.0 if caught else 0.8)
+	hud.flip_bluff(str(ev["real"]), "%s抓到了！其實是「%s」" % [player_name(by), CardDB.card_name(str(ev["real"]))] if caught
+		else "%s抓錯了，真的是「%s」" % [player_name(by), CardDB.card_name(str(ev["real"]))], UiTheme.DANGER if caught else UiTheme.GOOD, 1.3 / vfx.speed)
+	await vfx.wait(1.4)
+
+
+func _ev_bluff_reveal(ev: Dictionary) -> void:
+	Sfx.play("bluff", 0.0, 1.2)
+	hud.flip_bluff(str(ev["real"]), "騙到了！其實是「%s」" % CardDB.card_name(str(ev["real"])), UiTheme.HEAD, 1.0 / vfx.speed)
+	await vfx.wait(1.1)
+
+
+func _ev_dream_down(ev: Dictionary) -> void:
+	var seat := int(ev["seat"])
+	var h = units.get(hero_uid(seat))
+	Sfx.play("dream", 0.0, 0.7)
+	if h != null:
+		vfx.cloud(h.global_position, "dream", 1.3, 1.6)
+		h.set_down(true, vfx.speed)
+	hud.popup_center("%s 見證了自己的死亡……" % player_name(seat), Color(0.75, 0.78, 1.0), 38)
+	await vfx.wait(0.9)
+
+
+func _ev_dream_return(ev: Dictionary) -> void:
+	var seat := int(ev["seat"])
+	var h = units.get(hero_uid(seat))
+	Sfx.play("dream")
+	if h != null:
+		h.set_down(false, vfx.speed)
+		h.update_info({"hp": int(ev["hp"])})
+		vfx.pillar(h.global_position, "dream", 0.8, 1.0, 8.0)
+		vfx.spiral(h.global_position, "dream", 2.4, 1.0)
+	hud.popup_center("%s 從夢裡醒來" % player_name(seat), Color(0.75, 0.78, 1.0), 38)
+	await vfx.wait(0.8)
+
+
 func _hero_of(seat: int) -> String:
 	for p in players:
 		if int(p["seat"]) == seat:
@@ -996,6 +1115,8 @@ func _show_request(req: Dictionary) -> void:
 			hud.show_number(prompt, int(req.get("min", 0)), int(req.get("max", 0)), dv)
 		"cards":
 			hud.show_cards(prompt, req.get("cards", []), int(req.get("min", 0)), int(req.get("max", 1)), cancellable)
+		"claim":
+			hud.show_claim(prompt, req.get("ids", []), str(req.get("card", "")))
 		"yesno":
 			hud.show_yesno(prompt, req)
 		"rps":
@@ -1335,8 +1456,11 @@ func _auto_answer(req: Dictionary):
 		"player":
 			var ss: Array = req.get("seats", [])
 			return ss[_rng.randi_range(0, ss.size() - 1)] if not ss.is_empty() else -1
+		"claim":
+			var cl: Array = req["ids"]
+			return cl[_rng.randi_range(0, cl.size() - 1)]
 		"option":
-			return 0
+			return _rng.randi_range(0, maxi((req.get("options", []) as Array).size() - 1, 0))
 		"number":
 			return int(req.get("max", 0))
 		"cards":

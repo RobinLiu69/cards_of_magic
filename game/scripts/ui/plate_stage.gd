@@ -8,7 +8,7 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const BG := preload("res://shaders/plate_bg.gdshader")
 const FLOOR := preload("res://shaders/plate_floor.gdshader")
 const WARD := preload("res://shaders/ward.gdshader")
-const KINDS := {"fire": 0, "water": 1, "wood": 2, "wind": 3, "earth": 4, "warlock": 5, "holy": 6, "arcane": 7, "plague": 8, "elemental": 9}
+const KINDS := {"fire": 0, "water": 1, "wood": 2, "wind": 3, "earth": 4, "warlock": 5, "holy": 6, "arcane": 7, "plague": 8, "elemental": 9, "trickster": 11, "dream": 12}
 const ASPECT := 176.0 / 112.0
 
 ## 沒有自己模型的卡牌：用道具與特效擺出一幅靜物。每件＝[模型, 顏色組（空＝卡牌自己的）, 位置, 旋轉（度）, 大小]
@@ -62,6 +62,36 @@ const SCENES := {
 	"plague_reversal": {"p": [["fx_rune", "", Vector3(0, 0.03, 0), Vector3.ZERO, 1.05], ["t_plague_a", "", Vector3(-0.45, 0, 0.1), Vector3.ZERO, 0.95], ["t_wood_b", "", Vector3(0.45, 0, 0.0), Vector3.ZERO, 1.35], ["fx_shard", "", Vector3(0.45, 1.0, 0), Vector3.ZERO, 0.24]]},
 	"pandemic": {"p": [["plague_rat", "", Vector3(0, 0, -0.35), Vector3(0, 48, 0), 1.0], ["plague_rat", "", Vector3(-1.0, 0, 0.55), Vector3(0, 42, 0), 0.85], ["plague_rat", "", Vector3(1.05, 0, 0.45), Vector3(0, 55, 0), 0.85], ["fx_skull", "", Vector3(0.05, 0.55, 1.2), Vector3(0, 8, 0), 0.95]]},
 	"mutation": {"p": [["filth_pig", "", Vector3(0, 0, 0), Vector3(0, 40, 0), 1.0], ["fx_burst", "", Vector3(0.35, 0.72, 0.5), Vector3(0, 0, -24), 0.85], ["t_plague_b", "", Vector3(-0.8, 0, -0.5), Vector3.ZERO, 0.8]]},
+	# 詐術術師
+	"stealing_hand": {"p": [["stealing_hand", "", Vector3.ZERO, Vector3(0, 38, 0), 1.0]]},
+	"blackrock_tower": {"p": [["blackrock_tower", "", Vector3.ZERO, Vector3(0, 26, 0), 1.0]], "top": 0.36},
+	"pigeon": {"p": [["pigeon", "", Vector3(0, 0, 0), Vector3(0, 26, 0), 1.0]]},
+	"pickpocket": {"p": [["pl_deck", "", Vector3(0.30, 0, 0.15), Vector3(0, -24, 0), 1.55], ["stealing_hand", "", Vector3(-0.62, 0.30, -0.05), Vector3(0, -58, 0), 0.82], ["pl_card", "", Vector3(-1.05, 0.95, 0.35), Vector3(14, 26, 24), 0.62]]},
+	"mimicry": {"p": [["pl_mask", "", Vector3(-0.52, 0.05, 0.0), Vector3(0, 34, 7), 1.0], ["pl_mask", "arcane", Vector3(0.62, 0.12, 0.45), Vector3(0, -30, -7), 0.92], ["pl_card", "", Vector3(0.10, 0.02, -0.55), Vector3(16, 8, -14), 0.62]]},
+	"pass_swap": {"p": [["pl_deck", "", Vector3(-0.95, 0, 0), Vector3(0, 24, 0), 1.05], ["pl_deck", "", Vector3(0.95, 0, 0), Vector3(0, -160, 0), 1.05], ["pl_card", "", Vector3(-0.55, 0.62, 0.0), Vector3(10, 16, 40), 0.66], ["pl_cardr", "", Vector3(-0.02, 0.88, 0.0), Vector3(10, 6, 86), 0.66], ["pl_card", "", Vector3(0.70, 0.64, 0.0), Vector3(10, -16, 138), 0.66]]},
+	"switcheroo": {"p": [["pl_hat", "", Vector3(0, 0, 0), Vector3(0, 0, -5), 1.0], ["pl_rose", "", Vector3(0.02, 0.30, 0.0), Vector3(0, 20, -14), 0.92], ["pl_card", "", Vector3(-0.42, 0.52, 0.05), Vector3(10, 24, 30), 0.72], ["pl_cardr", "", Vector3(0.52, 0.48, 0.05), Vector3(10, -20, -34), 0.72]]},
+	"eavesdrop": {"p": [["pl_door", "", Vector3(0.25, 0, 0.25), Vector3(0, -10, 0), 1.0], ["pigeon", "", Vector3(-0.72, 0.28, -0.35), Vector3(0, 150, 0), 0.92]], "top": 0.10},
+	"robbery": {"p": [["pl_sack", "", Vector3(0.10, 0, 0), Vector3(0, 12, 0), 1.0], ["stealing_hand", "", Vector3(-0.70, 0.28, -0.42), Vector3(0, -62, 0), 0.80]]},
+	"covert_action": {"p": [["sata", "", Vector3(0.05, 0, 0), Vector3(0, 74, 0), 1.0], ["pl_door", "", Vector3(1.05, 0, 0.75), Vector3(0, -26, 0), 1.10]], "top": 0.30},
+	"empty_handed": {"p": [["pl_wolf", "", Vector3(0, 0, 0), Vector3(0, 34, 0), 1.0], ["pl_cardr", "", Vector3(-1.15, 0.62, 0.1), Vector3(12, 26, 22), 0.60]], "top": 0.16},
+	"plagiarism": {"p": [["pl_quill", "", Vector3(0.55, 0, -0.1), Vector3(0, 0, 0), 0.95], ["pl_page", "", Vector3(-0.72, 0.10, 0.10), Vector3(-6, 24, 9), 1.25], ["pl_page", "", Vector3(-0.12, 0.22, 0.45), Vector3(-6, 14, -5), 1.25], ["pl_mask", "", Vector3(-1.02, 0.12, -0.35), Vector3(0, 26, 8), 0.62]]},
+	# 夢境行者
+	"scorned_one": {"p": [["scorned_one", "", Vector3.ZERO, Vector3(0, 18, 0), 1.0]], "top": 0.44},
+	"nm_scorned": {"p": [["scorned_one", "", Vector3(0, 0, 0.35), Vector3(0, 14, 0), 1.0], ["pl_mask", "", Vector3(-1.30, 0.75, 0.0), Vector3(0, -30, 12), 0.72], ["pl_mask", "", Vector3(1.32, 0.95, 0.1), Vector3(0, 40, -14), 0.66], ["pl_mask", "", Vector3(-1.05, 1.75, 0.6), Vector3(0, -24, -10), 0.55]], "top": 0.42},
+	"nm_pursuit": {"p": [["arcane_jackal", "dream", Vector3(-0.55, 0, 0.35), Vector3(0, -58, 0), 1.10, 0.85], ["arcane_jackal", "dream", Vector3(-1.15, 0, 1.05), Vector3(0, -54, 0), 1.0, 0.6], ["rabbit", "", Vector3(0.95, 0, -0.35), Vector3(0, -62, 0), 0.72]]},
+	"nm_shackle": {"p": [["student_b", "", Vector3(0, 0, 0), Vector3(0, 20, 0), 1.0], ["pl_chain", "", Vector3(0, 0.25, 0), Vector3(7, 0, 9), 0.72], ["pl_chain", "", Vector3(0, 0.55, 0), Vector3(-9, 60, -7), 0.62]], "top": 0.12},
+	"nm_wall": {"p": [["pl_wall", "", Vector3(0.10, 0, 0.2), Vector3(0, 30, 0), 1.0], ["fx_dart", "blood", Vector3(-0.42, 0.92, -0.42), Vector3(-4, -66, 0), 0.62]]},
+	"nm_witness": {"p": [["pl_hourglass", "", Vector3(-0.28, 0, 0), Vector3(0, 16, 0), 1.0], ["fx_skull", "", Vector3(0.62, 0, -0.25), Vector3(0, -10, 0), 0.72]]},
+	"nm_abyss": {"p": [["pl_eye", "", Vector3(0, 0, 0), Vector3(0, 8, 0), 1.0]]},
+	"nm_fortune": {"p": [["fx_skull", "ink", Vector3(0.35, 0, 0.35), Vector3(0, 14, 0), 0.95], ["mystic_flower", "", Vector3(-0.42, 0, -0.35), Vector3(0, 20, 8), 1.15], ["pl_cloud", "", Vector3(0.95, 1.0, 0.8), Vector3(0, 0, 0), 0.62]]},
+	"sd_cake": {"p": [["pl_cake", "", Vector3(0, 0, 0), Vector3(0, 8, 0), 1.0], ["pl_cake", "", Vector3(-1.02, 0, 0.45), Vector3(0, 60, 0), 0.62], ["pl_cake", "", Vector3(1.05, 0, 0.50), Vector3(0, -40, 0), 0.55]]},
+	"sd_kiss": {"p": [["pl_letter", "", Vector3(-0.10, 0.12, 0.1), Vector3(-8, 14, 6), 1.25], ["pl_rose", "", Vector3(0.55, 0.02, -0.38), Vector3(0, 0, 34), 0.86]]},
+	"sd_flowers": {"p": [["mystic_flower", "", Vector3(0, 0, 0), Vector3(0, 14, 0), 1.15], ["mystic_flower", "", Vector3(-0.72, 0, 0.35), Vector3(0, 130, 5), 0.92], ["mystic_flower", "", Vector3(0.74, 0, 0.25), Vector3(0, 240, -6), 0.98]]},
+	"sd_haven": {"p": [["pl_bed", "", Vector3(0, 0, 0), Vector3(0, 38, 0), 1.0], ["pl_moon", "", Vector3(-1.05, 0.95, 0.6), Vector3(0, 10, 0), 0.62], ["pl_cloud", "", Vector3(0.98, 0.98, 0.75), Vector3(0, 0, 0), 0.60]]},
+	"sd_feast": {"p": [["pl_feast", "", Vector3(0, 0, 0), Vector3(0, 12, 0), 1.0]], "top": 0.30},
+	"sd_tech": {"p": [["morph_device", "", Vector3(0, 0, 0), Vector3(0, 16, 0), 1.0], ["fx_burst", "", Vector3(0, 0.70, 0.35), Vector3.ZERO, 0.62]], "top": 0.12},
+	"sd_sorrow": {"p": [["pl_mask", "", Vector3(-0.50, 0.10, 0), Vector3(0, 26, 10), 1.0], ["pl_mask_sad", "", Vector3(0.50, 0.02, 0.30), Vector3(0, -18, -12), 1.0]]},
+	"interlude": {"p": [["pl_gramophone", "", Vector3(0, 0, 0), Vector3(0, 6, 0), 1.0], ["pl_page", "", Vector3(-1.0, 0.72, 0.1), Vector3(16, 26, 28), 0.55], ["pl_page", "", Vector3(-1.32, 0.30, -0.1), Vector3(12, 40, -16), 0.42]]},
 	"bio_spread": {"p": [["crow", "", Vector3(-0.35, 0.55, 0.2), Vector3(0, 40, 0), 1.0], ["plague_rat", "", Vector3(0.55, 0, -0.3), Vector3(0, 48, 0), 0.75], ["t_plague_a", "", Vector3(-0.75, 0, 0.2), Vector3.ZERO, 0.7], ["fx_shard", "", Vector3(0.75, 1.05, 0), Vector3(0, 0, -30), 0.2]]},
 }
 

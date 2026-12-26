@@ -1,7 +1,7 @@
 shader_type spatial;
 // 課本插圖的底：羊皮紙、一抹水彩、與派系或元素有關的刻線
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
-uniform int kind = 7;                                  // 0火 1水 2木 3風 4土 5術士 6聖職 7秘法 8瘟疫 9元素 10無
+uniform int kind = 7;                                  // 0火 1水 2木 3風 4土 5術士 6聖職 7秘法 8瘟疫 9元素 10無 11詐術 12夢境
 uniform vec3 deep : source_color = vec3(0.1, 0.1, 0.3);
 uniform vec3 mid : source_color = vec3(0.3, 0.4, 0.8);
 uniform vec3 bright : source_color = vec3(0.8, 0.9, 1.0);
@@ -79,6 +79,33 @@ void fragment() {
 			float a2 = a1 + 2.51327;
 			v = max(v, max(ln(length(q - c) - 0.26, 0.007), ln(length(q - c) - 0.21, 0.004)));
 			v = max(v, ln(seg(q, c, vec2(cos(a2), sin(a2)) * 0.68), 0.004) * step(0.26, length(q - c)));
+		}
+	} else if (kind == 11) {                           // 詐術：斜斜的菱格，有幾格被換了花樣
+		vec2 g = vec2(q.x * 0.94 + q.y * 0.62, q.x * 0.94 - q.y * 0.62) * 3.4 + seed * 4.0 + (fb(q * 1.3) - 0.5) * 0.35;
+		vec2 id = floor(g); vec2 f = abs(fract(g) - 0.5);
+		float d = 0.5 - max(f.x, f.y); float w = max(fwidth(g.x), fwidth(g.y));
+		v = smoothstep(0.030 + w, 0.030, d);
+		float pick = h2(id + floor(seed * 50.0));
+		v = max(v, step(0.62, pick) * smoothstep(0.022 + w, 0.022, abs(d - 0.12)));
+		float hx = fract((g.x + g.y) * 4.0); float hw = max(fwidth((g.x + g.y) * 4.0), 1e-3);
+		v = max(v, step(0.84, pick) * step(0.12, d) * smoothstep(0.16 + hw, 0.16, abs(hx - 0.5)));
+	} else if (kind == 12) {                           // 夢境：捲雲、月相與小星星
+		for (int i = 0; i < 7; i++) {
+			float fi = float(i);
+			vec2 c = vec2(-1.45 + fi * 0.48 + (h2(vec2(fi, seed)) - 0.5) * 0.3, 0.55 - 0.45 * sin(fi * 1.7 + seed * 6.0) + (h2(vec2(seed, fi)) - 0.5) * 0.35);
+			float R = 0.24 + 0.14 * h2(vec2(fi, 3.0 + seed));
+			vec2 e = q - c; float l = length(e); float t = atan(e.y, e.x) / 6.28318;
+			float sp = l / R * 2.4 - t * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
+			v = max(v, iso(sp, 1.0, 0.055) * step(l, R));
+			v = max(v, ln(l - R, 0.007));
+		}
+		vec2 mc = vec2(0.72 - 1.44 * step(0.5, fract(seed * 7.0)), -0.52);
+		float m1 = length(q - mc) - 0.27; float m2 = length(q - mc - vec2(0.12, -0.03)) - 0.225;
+		v = max(v, max(ln(max(m1, -m2), 0.008), ln(m1 - 0.06, 0.003)));
+		for (int i = 0; i < 14; i++) {
+			vec2 c = vec2(h2(vec2(float(i), seed + 2.0)) * 3.0 - 1.5, -0.95 + 1.0 * h2(vec2(seed + 2.0, float(i))));
+			vec2 d = abs(q - c);
+			v = max(v, step(d.x * d.y * 900.0 + (d.x + d.y) * 6.0, 0.35));
 		}
 	} else {
 		v = iso(q.y + fb(q * 0.8 + seed * 3.0) * 0.4, 7.0, 0.05) * 0.5;

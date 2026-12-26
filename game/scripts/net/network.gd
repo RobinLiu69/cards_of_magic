@@ -15,7 +15,10 @@ signal request(req: Dictionary)
 const MatchScript := preload("res://scripts/core/match.gd")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
 
-const PROTOCOL := 1
+const Discovery := preload("res://scripts/net/discovery.gd")
+const RoomCode := preload("res://scripts/net/room_code.gd")
+
+const PROTOCOL := 2
 const DEFAULT_PORT := 24680
 const MAX_SEATS := 4
 const CHAT_MAX := 200
@@ -28,6 +31,9 @@ var match_node = null               # 主機端的 Match
 var match_seat_of_peer := {}        # peer id -> 對戰座位
 var port := DEFAULT_PORT
 var upnp_status := ""
+var external_ip := ""               # UPnP 成功後得知的外網位址
+var discovery: Node = null         # 尋找／公布同一個區網裡的房間
+var room_id := ""
 
 var _peer: ENetMultiplayerPeer = null
 var _upnp: UPNP = null
@@ -36,6 +42,8 @@ var _connect_deadline := 0.0
 
 
 func _ready() -> void:
+	discovery = Discovery.new()
+	add_child(discovery)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -81,6 +89,9 @@ func host(listen_port: int, player: String, deck: Dictionary) -> String:
 	seats.append(_empty_seat("open"))
 	seats.append(_empty_seat("closed"))
 	seats.append(_empty_seat("closed"))
+	room_id = "%08x" % (randi() & 0xFFFFFFFF)
+	discovery.stop_search()
+	discovery.announce(_describe_room)
 	_broadcast_lobby()
 	return ""
 
@@ -93,6 +104,7 @@ func join(address: String, join_port: int, player: String, deck: Dictionary) -> 
 		_peer = null
 		return "位址無效：%s" % address
 	multiplayer.multiplayer_peer = _peer
+	discovery.stop_search()
 	mode = "client"
 	my_seat = -1
 	seats = []
@@ -105,6 +117,9 @@ func join(address: String, join_port: int, player: String, deck: Dictionary) -> 
 func leave() -> void:
 	_stop_match()
 	_close_upnp()
+	external_ip = ""
+	if discovery != null:
+		discovery.quiet()
 	if _peer != null:
 		_peer.close()
 	_peer = null
@@ -518,6 +533,29 @@ func _h_chat(who: String, text: String) -> void:
 # ---------------------------------------------------------------- 位址與 UPnP
 
 ## 本機可供區網連線的 IPv4 位址
+## 給附近的人看的房間資訊：只有房主名字、人數與連接埠
+func _describe_room() -> Dictionary:
+	var taken := 0
+	var total := 0
+	for s in seats:
+		if s["kind"] in ["host", "human", "ai"]:
+			taken += 1
+		if s["kind"] != "closed":
+			total += 1
+	return {"id": room_id, "name": str(seats[0]["name"]) if not seats.is_empty() else "", "port": port, "taken": taken, "seats": total,
+		"playing": in_match, "hash": data_hash()}
+
+
+## 房號：外網位址優先，接著是每個區網位址。回傳 [[房號, 說明], …]
+func room_codes() -> Array:
+	var out := []
+	if external_ip != "":
+		out.append([RoomCode.encode(external_ip, port), "外網"])
+	for a in lan_addresses():
+		out.append([RoomCode.encode(a, port), "虛擬區網" if str(a).begins_with("100.") else "區域網路"])
+	return out.filter(func(c): return c[0] != "")
+
+
 func lan_addresses() -> Array:
 	var out := []
 	var others := []
@@ -529,6 +567,13 @@ func lan_addresses() -> Array:
 		else:
 			others.append(a)
 	return out if not out.is_empty() else others
+
+
+## 外面連不到的位址（私有網段、電信商共用的 100.64.0.0/10）
+func _is_private(a: String) -> bool:
+	var p := a.split(".")
+	return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("127.") or a.begins_with("169.254.") or a.begins_with("0.") or _is_172_private(a) \
+		or (p[0] == "100" and int(p[1]) >= 64 and int(p[1]) <= 127)
 
 
 func _is_172_private(a: String) -> bool:
@@ -550,19 +595,21 @@ func _upnp_work(p: int):
 	var u := UPNP.new()
 	var status := ""
 	var ok := false
+	var ext := ""
 	if u.discover(2000, 2, "InternetGatewayDevice") == UPNP.UPNP_RESULT_SUCCESS and u.get_gateway() != null and u.get_gateway().is_valid_gateway():
 		if u.add_port_mapping(p, p, "Cards of Magic", "UDP", 0) == UPNP.UPNP_RESULT_SUCCESS:
 			ok = true
-			status = "外網位址：%s　連接埠：%d" % [u.query_external_address(), p]
+			ext = u.query_external_address()
+			status = "外網已開放　位址：%s　連接埠：%d" % [ext, p]
 		else:
 			status = "路由器拒絕自動開放，請手動轉發 UDP %d" % p
 	else:
 		status = "找不到支援 UPnP 的路由器，請手動轉發 UDP %d 或使用虛擬區網" % p
-	_upnp_done.call_deferred(status)
+	_upnp_done.call_deferred(status, ext)
 	return u if ok else null
 
 
-func _upnp_done(status: String) -> void:
+func _upnp_done(status: String, ext := "") -> void:
 	if _upnp_thread == null:
 		return
 	var u = _upnp_thread.wait_to_finish()
@@ -573,6 +620,9 @@ func _upnp_done(status: String) -> void:
 		return
 	_upnp = u
 	upnp_status = status
+	external_ip = ext if ext.count(".") == 3 and not _is_private(ext) else ""
+	if ext != "" and external_ip == "":
+		upnp_status = "路由器外面還有一層網路（位址 %s），外網的朋友連不進來，請改用虛擬區網" % ext
 	lobby_changed.emit()
 
 

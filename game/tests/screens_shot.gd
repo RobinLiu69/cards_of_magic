@@ -17,12 +17,17 @@ func _ready() -> void:
 	add_child(m)
 	await _wait(1.0)
 	var plan := [["menu", {}], ["solo", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
-		["collection", {}], ["collection5", {"tab": 5}], ["shop", {}], ["settings", {}], ["help", {}]]
+		["collection", {}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["settings", {}], ["help", {}]]
 	for p in plan:
 		var id: String = p[0]
 		if not only.is_empty() and not (id in only):
 			continue
-		m.show_screen(id.trim_suffix("5"), p[1])
+		if id == "online":                    # 假裝附近有兩個房間
+			for r in [["小明", 24680, 2, 3, false], ["雷恩", 24681, 2, 2, true]]:
+				var d = Net.Discovery.new()
+				add_child(d)
+				d.announce(func(): return {"id": r[0], "name": r[0], "port": r[1], "taken": r[2], "seats": r[3], "playing": r[4], "hash": Net.data_hash()})
+		m.show_screen(id.trim_suffix("7").trim_suffix("6"), p[1])
 		await _wait(1.2)
 		var guard := 0
 		while Portraits.enabled and (Portraits.busy or not Portraits.queue.is_empty()) and guard < 400:

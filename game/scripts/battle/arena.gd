@@ -8,7 +8,7 @@ const Hall := preload("res://scripts/battle/hall.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
 
 const SEAT_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("3f8a3c"), Color("c98a1f")]
-const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "active", "dead"]
+const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "trick", "dream", "active", "dead"]
 const PAPER := Color(0.898, 0.843, 0.714)
 const PAPER_SICK := Color(0.80, 0.82, 0.60)
 
@@ -187,8 +187,9 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		if k == 0:                         # 自己的英雄站在左側，像越過肩膀看出去，不擋住場上的召喚物
 			hero_at = outward * (4.3 if n == 2 else 6.5) - right * (4.9 if n == 2 else 4.6) * signf(right.x)
 		var slots := []
+		var shift := 0.60 * signf(right.x) if k == 0 and n == 2 else 0.0      # 站滿五隻時，最左邊那隻才不會貼著自己的英雄
 		for i in 5:
-			var off := (i - 2) * gap
+			var off := (i - 2) * gap + shift
 			slots.append(outward * (row_r + (stagger if i % 2 == 1 else -stagger * 0.4)) + right * off)
 		var devs := []
 		for i in 4:
@@ -196,7 +197,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 			var lvl := float(i / 2)
 			var dx := (2.2 if n == 2 else 1.9) + lvl * 0.35
 			if k == 0:
-				devs.append(outward * (4.9 if n == 2 else 5.9) - right * signf(right.x) * (2.5 - i * 1.15))
+				devs.append(outward * (4.9 if n == 2 else 5.9) - right * signf(right.x) * ((1.8 if n == 2 else 2.5) - i * 1.15))
 			else:
 				devs.append(outward * (hero_r - 0.3 - lvl * 0.95) + right * side * dx)
 		var z := {
@@ -268,6 +269,8 @@ func _build_zone_emitters(z: Dictionary) -> void:
 		"holy": ["holy", 24, Vector3(0, 0.6, 0), 0.15, Vector3.ZERO, VFX.STAR],
 		"dark": ["warlock", 24, Vector3(0, 0.6, 0), 0.16, Vector3.ZERO, VFX.BLOB],
 		"arcane": ["arcane", 26, Vector3(0, 0.6, 0), 0.15, Vector3.ZERO, VFX.STAR],
+		"trick": ["trickster", 14, Vector3(0.4, 0.5, 0), 0.13, Vector3(0, -0.12, 0), VFX.LEAF],
+		"dream": ["dream", 26, Vector3(0.1, 0.35, 0), 0.17, Vector3(0, 0.04, 0), VFX.STAR],
 	}
 	for key in spec:
 		var s: Array = spec[key]
@@ -341,6 +344,7 @@ func _push_floor_uniforms() -> void:
 	var za := PackedVector4Array()
 	var zb := PackedVector4Array()
 	var zc := PackedVector4Array()
+	var zd := PackedVector4Array()
 	var zcol := PackedVector4Array()
 	var zang := PackedFloat32Array()
 	for i in 4:
@@ -349,6 +353,7 @@ func _push_floor_uniforms() -> void:
 			za.append(Vector4(c["fire"], c["water"], c["wood"], c["wind"]))
 			zb.append(Vector4(c["earth"], c["plague"], c["holy"], c["dark"]))
 			zc.append(Vector4(c["arcane"], c["active"], c["dead"], 0.0))
+			zd.append(Vector4(c["trick"], c["dream"], 0.0, 0.0))
 			var col: Color = zones[i]["color"]
 			zcol.append(Vector4(col.r, col.g, col.b, 1.0))
 			zang.append(float(zones[i]["angle"]))
@@ -356,11 +361,13 @@ func _push_floor_uniforms() -> void:
 			za.append(Vector4.ZERO)
 			zb.append(Vector4.ZERO)
 			zc.append(Vector4.ZERO)
+			zd.append(Vector4.ZERO)
 			zcol.append(Vector4.ZERO)
 			zang.append(0.0)
 	floor_mat.set_shader_parameter("zone_a", za)
 	floor_mat.set_shader_parameter("zone_b", zb)
 	floor_mat.set_shader_parameter("zone_c", zc)
+	floor_mat.set_shader_parameter("zone_d", zd)
 	floor_mat.set_shader_parameter("zone_color", zcol)
 	floor_mat.set_shader_parameter("zone_angle", zang)
 	floor_mat.set_shader_parameter("zone_count", zones.size())

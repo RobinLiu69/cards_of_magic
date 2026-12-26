@@ -264,6 +264,31 @@ func projectile(from: Vector3, to: Vector3, pal: String, size := 0.24, dur := 0.
 
 
 ## 多發投射物（奧術飛彈等），每發間隔 gap；await 直到最後一發抵達
+## 一張牌背朝上的牌打著轉飛過去
+func card_fly(from: Vector3, to: Vector3, pal: String, dur := 0.55) -> void:
+	var s := Sprite3D.new()
+	s.texture = preload("res://assets/textures/card_back.webp")
+	s.pixel_size = 0.95 / s.texture.get_height()
+	s.double_sided = true
+	s.shaded = false
+	s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	s.render_priority = 5
+	root.add_child(s)
+	s.global_position = from
+	burst(from, "paper", 8, 2.0, 0.14, 0.5, Vector3(0, -3, 0))
+	var mid := (from + to) * 0.5 + Vector3(0, 1.8, 0)
+	var tw := tween()
+	tw.tween_method(func(v: float):
+		if is_instance_valid(s):
+			s.global_position = from.lerp(mid, v).lerp(mid.lerp(to, v), v)
+			s.rotation.z = v * TAU
+			s.scale = Vector3.ONE * lerpf(1.0, 0.55, v), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_SINE)
+	await wait(dur)
+	if is_instance_valid(s):
+		s.queue_free()
+	burst(to, pal, 14, 2.4, 0.18, 0.6)
+
+
 func volley(from: Vector3, targets: Array, pal: String, gap := 0.12, size := 0.2, dur := 0.4, id := "fx_dart") -> void:
 	for i in targets.size():
 		var to: Vector3 = targets[i]
@@ -361,6 +386,39 @@ func vine(pos: Vector3, pal := "wood", height := 2.0, dur := 1.0) -> void:
 	_form(d, 1.0, 0.0, dur * 0.35, tw).set_delay(dur * 0.95 / speed)
 	tw.chain().tween_callback(n.queue_free)
 	burst(pos + Vector3(0, 0.4, 0), pal, 14, 1.4, 0.18, 1.2, Vector3(0, 0.8, 0), 60.0, Vector3.UP, 0.5)
+
+
+## 道具憑空出現、停一下、再化成墨點散掉（蛋糕、床、門、大眼睛……）。drop > 0 時從天上落下來
+func apparition(id: String, pal: String, pos: Vector3, scale := 1.4, dur := 1.2, yaw := PI, drop := 0.0, sway := 0.10) -> void:
+	var d := thing(id, pal, pos + Vector3(0, drop, 0), scale, 0.0)
+	var n: Node3D = d["root"]
+	n.rotation.y = yaw - sway
+	n.scale = Vector3.ONE * scale * 0.55
+	var tw := tween().set_parallel(true)
+	_form(d, 0.1, 1.0, 0.22, tw)
+	tw.tween_property(n, "scale", Vector3.ONE * scale, 0.30 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	if drop > 0.0:
+		tw.tween_property(n, "global_position", pos, 0.34 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BOUNCE)
+	tw.tween_property(n, "rotation:y", yaw + sway, dur / speed).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+	_form(d, 1.0, 0.0, 0.32, tw).set_delay(maxf(dur - 0.32, 0.3) / speed)
+	tw.chain().tween_callback(n.queue_free)
+	burst(pos + Vector3(0, 0.5 * scale, 0), pal, 12, 2.0, 0.17, 0.7, Vector3(0, 0.6, 0), 180.0, Vector3.UP, 0.4 * scale)
+
+
+## 幾張牌在兩點之間灑開（詐術）
+func card_shower(pos: Vector3, pal := "trickster", count := 5, height := 2.0) -> void:
+	for i in count:
+		var d := thing("pl_card" if i % 2 == 0 else "pl_cardr", pal, pos + Vector3(0, 0.3, 0), 0.55)
+		var n: Node3D = d["root"]
+		var a := TAU * i / count + randf() * 0.5
+		var out := pos + Vector3(cos(a) * 1.2, height * randf_range(0.7, 1.0), sin(a) * 1.2)
+		n.rotation = Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.6, 0.6))
+		var tw := tween().set_parallel(true)
+		tw.tween_property(n, "global_position", out, 0.32 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_property(n, "rotation", n.rotation + Vector3(randf_range(-2, 2), 5.0, randf_range(-2, 2)), 0.95 / speed)
+		tw.tween_property(n, "global_position", out + Vector3(cos(a) * 0.5, -height * 0.8, sin(a) * 0.5), 0.6 / speed).set_delay(0.34 / speed).set_ease(Tween.EASE_IN)
+		_form(d, 1.0, 0.0, 0.25, tw).set_delay(0.72 / speed)
+		tw.chain().tween_callback(n.queue_free)
 
 
 func wings(pos: Vector3, pal := "holy", yaw := 0.0, scale := 1.0, dur := 1.0) -> void:
@@ -627,6 +685,7 @@ func floating_text(pos: Vector3, text: String, color: Color, size := 72, rise :=
 	l.render_priority = 10
 	l.outline_render_priority = 9
 	root.add_child(l)
+	pos = _keep_on_screen(pos, l.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * l.pixel_size * 0.5 + 0.1)
 	l.global_position = pos
 	l.scale = Vector3.ONE * 0.4
 	var tw := tween().set_parallel(true)
@@ -635,3 +694,18 @@ func floating_text(pos: Vector3, text: String, color: Color, size := 72, rise :=
 	tw.chain().tween_property(l, "modulate:a", 0.0, 0.3 / speed)
 	tw.parallel().tween_property(l, "outline_modulate:a", 0.0, 0.3 / speed)
 	tw.chain().tween_callback(l.queue_free)
+
+
+## 自己的英雄站在畫面左緣，長一點的字會被切掉：把它沿著鏡頭的水平方向推回畫面裡
+func _keep_on_screen(pos: Vector3, half: float) -> Vector3:
+	var cam := root.get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(pos):
+		return pos
+	var x := cam.unproject_position(pos).x
+	var right := cam.global_basis.x
+	var per := cam.unproject_position(pos + right).x - x        # 這個深度下，一公尺等於幾個像素
+	if per < 1.0:
+		return pos
+	var w := root.get_viewport().get_visible_rect().size.x
+	var lack := maxf(half * per + 8.0 - x, 0.0) - maxf(x + half * per + 8.0 - w, 0.0)
+	return pos + right * lack / per

@@ -20,6 +20,8 @@ const PALETTES := {
 	"blood": [Color("4a0d14"), Color("b8242c"), Color("ff8a6a"), Color("fff0e4")],
 	"ink": [Color("120f1c"), Color("3d3548"), Color("8d8296"), Color("e9dfc8")],
 	"paper": [Color("4a3a28"), Color("c9b488"), Color("f4ead0"), Color("ffffff")],
+	"trickster": [Color("2c0b18"), Color("9c2340"), Color("ffb648"), Color("fff0c8")],
+	"dream": [Color("191a4c"), Color("5a5fc0"), Color("c3b8ff"), Color("fff4fb")],
 	"seat0": [Color("10284a"), Color("2f6fb8"), Color("9fd0ff"), Color("f0faff")],
 	"seat1": [Color("48120c"), Color("b83a2c"), Color("ff9a7a"), Color("fff2ea")],
 	"seat2": [Color("163a14"), Color("3f8a3c"), Color("a6e08a"), Color("f4ffe8")],

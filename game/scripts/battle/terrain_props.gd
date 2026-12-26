@@ -7,14 +7,15 @@ const ModelLib := preload("res://scripts/battle/model_lib.gd")
 const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
 
 const PER_KEY := 8
-const KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane"]
+const KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "trick", "dream"]
 const VARIANTS := {"fire": ["t_fire_a", "t_fire_b"], "water": ["t_water_a", "t_water_b"], "wood": ["t_wood_a", "t_wood_b"],
 	"wind": ["t_wind"], "earth": ["t_earth_a", "t_earth_b"], "plague": ["t_plague_a", "t_plague_b"],
-	"holy": ["t_holy_a", "t_holy_b"], "dark": ["t_dark_a", "t_dark_b"], "arcane": ["t_arcane_a", "t_arcane_b"]}
+	"holy": ["t_holy_a", "t_holy_b"], "dark": ["t_dark_a", "t_dark_b"], "arcane": ["t_arcane_a", "t_arcane_b"],
+	"trick": ["t_trick_a", "t_trick_b"], "dream": ["t_dream_a", "t_dream_b"]}
 const GLOWS := {"fire": "fire", "water": "water", "wood": "wood", "wind": "wind", "earth": "earth", "plague": "plague",
-	"holy": "holy", "dark": "warlock", "arcane": "arcane"}
+	"holy": "holy", "dark": "warlock", "arcane": "arcane", "trick": "trickster", "dream": "dream"}
 ## 這些模型沒有會動的部分
-const STILL := ["t_wood_a", "t_wood_b", "t_earth_a", "t_earth_b", "t_plague_a", "t_holy_a", "t_holy_b", "t_dark_a", "t_water_a", "t_water_b"]
+const STILL := ["t_wood_a", "t_wood_b", "t_earth_a", "t_earth_b", "t_plague_a", "t_holy_a", "t_holy_b", "t_dark_a", "t_water_a", "t_water_b", "t_trick_a", "t_trick_b"]
 
 var zone := {}
 var half_width := PI / 2
