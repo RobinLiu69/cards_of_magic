@@ -117,6 +117,13 @@ python3 scripts/build_docs.py
 godot --headless --path game -s tests/sim_test.gd
 ```
 
+列出八個派系的入門牌組兩兩對戰的勝率（看平衡），或替一個派系自動找更好的入門牌組：
+
+```bash
+godot --headless --path game -s tests/matrix_test.gd
+godot --headless --path game -s tests/deck_tune.gd -- arcane 60
+```
+
 檢查每張卡的規則、房號與「附近的房間」：
 
 ```bash

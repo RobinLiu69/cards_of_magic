@@ -34,6 +34,7 @@ const DEVICE_USES := {
 	"quack_luggage": 3, "terminal_care": 3, "gas_device": 3,
 	"demon_gift": 3, "refractor": 3, "rally_horn": 3,
 }
+const DISCIPLES := ["blessed_disciple", "silent_disciple"]
 const DREAM_HAND := 5              # 夢境行者：每回合補到五張
 const DREAM_SHIELD := 3            # 回合結束時，每用一張牌得到的護盾
 const DREAM_COST := {"nm_pursuit": 4, "nm_scorned": 5, "nm_shackle": 4, "nm_wall": 7, "nm_witness": 8, "nm_abyss": 7, "nm_fortune": 4}
@@ -107,7 +108,7 @@ class Player extends RefCounted:
 	var gift := 0
 	var mirror := false
 	var covert := false
-	var dream_last := ""           # 本回合上一張是 nightmare 還是 sweet
+	var dream_last := ""           # 上一張（跨回合也算）是 nightmare 還是 sweet
 	var double_night := false
 	var double_sweet := false
 	var temp_shield := 0           # 夢境行者回合結束的護盾，下回合解除
@@ -848,10 +849,6 @@ func pregame() -> void:
 		plist.append({"seat": p.seat, "team": p.team, "name": p.name, "hero": p.hero_id, "faction": p.faction})
 	emit_ev({"t": "start", "players": plist})
 	for p in players:
-		if p.faction == "holy":
-			var s := new_card("holy_sword", p.seat)
-			s.zone = "device"
-			p.devices.append(s)
 		if hand_locked(p):
 			refill_hand(p)
 		else:
@@ -924,7 +921,6 @@ func begin_turn_reset(p: Player) -> void:
 	p.covert = false
 	for q in players:
 		q.plates.erase(p.seat)
-	p.dream_last = ""
 	p.witness_hp = 0
 	p.barrier = false
 	p.spread_fear = false
@@ -1334,8 +1330,11 @@ func place_device(p: Player, c: Card) -> void:
 	c.used_turn = -100
 	c.turn_uses = 0
 	c.layers = 0
+	c.summoned_turn = turn_number
 	p.devices.append(c)
 	emit_ev({"t": "device_placed", "seat": p.seat, "device": device_info(c)})
+	if c.id in DISCIPLES:
+		check_preach_quest(p)
 
 
 # ---------------------------------------------------------------- 吹牛
@@ -1606,6 +1605,10 @@ func play_spell(p: Player, c: Card, recast_from = null, cancellable := true) -> 
 		await plagiarism_window(p, ctx)
 	if recast_from != null or c.zone != "stack":
 		return true
+	if c.id == "sd_tech":                  # 這張牌變成了千變裝置：跟裝置一樣，不進棄牌區
+		remove_from_zone(c)
+		_settle(c, "gone")
+		return true
 	for d in p.devices:
 		if d.id == "old_tome" and d.stored == null and c.id != "disrupt" and p.alive and not c.token:
 			var yes := await ask_yesno(p.seat, "是否將「%s」放到老舊的古書後方，之後可再使用？" % cname(c.id), "tome_store", {"card": c.id})
@@ -1786,14 +1789,21 @@ func place_quest(p: Player, q: Card) -> void:
 	p.quests.append(q)
 	emit_ev({"t": "quest", "seat": p.seat, "quest": quest_info(q), "stage": 0})
 	note("%s 布置任務「%s」" % [p.name, cname(q.id)])
-	if q.id == "evangelism":
-		for did in ["blessed_disciple", "silent_disciple"]:
-			var d := new_card(did, p.seat)
-			d.zone = "device"
-			p.devices.append(d)
-			emit_ev({"t": "device_placed", "seat": p.seat, "device": device_info(d)})
+	check_preach_quest(p)
+
+
+## 佈道四方：場上有兩個信徒 → 用過 5 次 → 用過 8 次
+func check_preach_quest(p: Player) -> void:
+	var q = quest_of(p, "evangelism")
+	if q == null:
+		return
+	if q.uses_left < 1 and p.devices.filter(func(d): return d.id in DISCIPLES).size() >= 2:
 		advance_quest(p, q, 1, "攜帶兩個信徒：抽兩張牌")
 		draw(p, 2)
+	if q.uses_left == 1 and p.disciple_uses >= 5:
+		advance_quest(p, q, 2, "場上有召喚物時，英雄免疫所有傷害")
+	if q.uses_left == 2 and p.disciple_uses >= 8:
+		advance_quest(p, q, 3, "信徒改為兩倍效果")
 
 
 func quest_of(p: Player, id: String):
@@ -2197,6 +2207,9 @@ func _settle(c: Card, zone: String) -> void:
 		holder.stolen.append(c)
 		emit_ev({"t": "kept", "seat": holder.seat, "id": c.id})
 		return
+	if zone == "gone":
+		c.zone = "gone"
+		return
 	if c.origin != c.owner:
 		c.owner = c.origin
 		emit_ev({"t": "returned", "seat": holder.seat, "to": c.origin, "id": c.id})
@@ -2239,9 +2252,15 @@ func discard_spirit(u: Card) -> void:
 	to_discard(u)
 
 
+## 上過場的裝置不會進棄牌區：用盡後就離開這場對戰，洗牌也不會再抽到
 func remove_device(d: Card) -> void:
 	emit_ev({"t": "device_removed", "uid": d.uid, "id": d.id, "seat": d.owner})
-	to_discard(d)
+	var stored = d.stored
+	d.stored = null
+	remove_from_zone(d)
+	_settle(d, "gone")
+	if stored != null:
+		to_discard(stored)
 
 
 func sacrifice(c: Card, no_chain := false) -> void:
@@ -2437,7 +2456,7 @@ func eliminate(p: Player) -> void:
 	for u in p.board.duplicate():
 		to_discard(u)
 	for d in p.devices.duplicate():
-		to_discard(d)
+		remove_device(d)
 	for q in p.quests.duplicate():
 		to_discard(q)
 	for c in p.hand.duplicate() + p.stolen.duplicate():
@@ -2488,14 +2507,9 @@ func use_device(p: Player, d: Card) -> void:
 	emit_ev({"t": "device", "seat": p.seat, "uid": d.uid, "id": d.id})
 	emit_ev({"t": "fx", "kind": d.id, "seat": p.seat, "targets": ctx["targets"].duplicate(), "element": str(cdef(d.id).get("element", ""))})
 	await fx.dev_apply(ctx)
-	if d.id == "blessed_disciple" or d.id == "silent_disciple":
+	if d.id in DISCIPLES:
 		p.disciple_uses += 1
-		var q = quest_of(p, "evangelism")
-		if q != null:
-			if q.uses_left == 1 and p.disciple_uses >= 5:
-				advance_quest(p, q, 2, "場上有召喚物時，英雄免疫所有傷害")
-			if q.uses_left == 2 and p.disciple_uses >= 8:
-				advance_quest(p, q, 3, "信徒改為兩倍效果")
+		check_preach_quest(p)
 	_consume_device(d)
 
 
@@ -2504,7 +2518,7 @@ func _consume_device(d: Card) -> void:
 		d.uses_left -= 1
 		emit_ev({"t": "device_uses", "uid": d.uid, "uses": d.uses_left})
 		if d.uses_left == 0 and d.zone == "device":
-			note("「%s」用盡" % cname(d.id))
+			note("「%s」用盡，離開這場對戰" % cname(d.id))
 			remove_device(d)
 
 

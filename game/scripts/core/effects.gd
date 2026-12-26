@@ -131,9 +131,9 @@ func can_use_device(p, d) -> bool:
 		"refractor":
 			return E.other_alive_seats(p.seat).any(func(s): return not E.players[s].hand.is_empty())
 		"blessed_disciple":
-			return p.turns_taken >= 2 and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
+			return d.summoned_turn != E.turn_number and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
 		"silent_disciple":
-			return p.turns_taken >= 2 and not E.hand_steal_seats(p.seat).is_empty()
+			return d.summoned_turn != E.turn_number and not E.hand_steal_seats(p.seat).is_empty()
 		"holy_sword":
 			return not E.all_summons().is_empty()
 		"old_tome":

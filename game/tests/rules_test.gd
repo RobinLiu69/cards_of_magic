@@ -90,6 +90,7 @@ func _init() -> void:
 	await dream_tests()
 	await fallen_tests()
 	await team_tests()
+	await device_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -294,6 +295,7 @@ func dream_tests() -> void:
 	E.begin_turn_reset(a)
 	ok(a.hero.shield == 0, "下回合解除護盾")
 	# 代價與被唾棄者
+	a.dream_last = ""
 	a.hand = []
 	a.hero.hp = 20
 	await play(0, give(0, "nm_scorned"))
@@ -341,6 +343,7 @@ func dream_tests() -> void:
 	E.begin_turn_reset(a)
 	ok(not E.has_temp(g, "chained"), "兩回合後解開")
 	# 不可見之牆
+	a.dream_last = ""
 	a.hero.hp = 20
 	a.hand = []
 	await play(0, give(0, "nm_wall"))
@@ -348,6 +351,7 @@ func dream_tests() -> void:
 	ok(a.hero.hp == 13, "不可見之牆：不受傷害，只付 7 點代價")
 	# 見證死亡
 	E.begin_turn_reset(a)
+	a.dream_last = ""
 	a.hero.hp = 20
 	await play(0, give(0, "nm_witness"))
 	ok(a.witness_hp == 12, "見證死亡記住 12 點血")
@@ -361,6 +365,7 @@ func dream_tests() -> void:
 	a.hand = []
 	a.hero.hp = 20
 	E.begin_turn_reset(a)
+	a.dream_last = ""
 	ctl[0].answers = {"abyss": 1}
 	b.hero.hp = 20
 	await play(0, give(0, "nm_abyss"))
@@ -626,6 +631,64 @@ func fallen_tests() -> void:
 
 
 ## 四人對戰：座位 0、2 對 1、3
+func device_tests() -> void:
+	fresh(["patty", "sata"])
+	var a = E.players[0]
+	var b = E.players[1]
+	# 用盡的裝置離開對戰，不進棄牌區，洗牌也抽不到
+	var totem = give(0, "stream_totem")
+	await play(0, totem)
+	ok(totem.zone == "device" and totem in a.devices and totem.uses_left == 3, "裝置打出後留在場上")
+	totem.uses_left = 1
+	var spare = give(0, "fireball")
+	ctl[0].answers = {"discard": [spare.uid]}
+	await E.perform(a, {"type": "device", "uid": totem.uid})
+	ok(totem.zone == "gone" and a.devices.is_empty() and not totem in a.discard, "裝置用盡：離開對戰，不進棄牌區")
+	a.deck.clear()
+	E.draw(a, 10)
+	ok(not totem in a.hand and not totem in a.deck, "洗牌後也抽不到用盡的裝置")
+	# 還沒打出就被棄掉的裝置照樣進棄牌區
+	var unused = give(0, "moss_totem")
+	E.discard_from_hand(a, unused)
+	ok(unused in a.discard, "手上的裝置被棄掉仍進棄牌區")
+	# 偷來的裝置用盡也不歸還
+	var stolen = give(1, "rockslide_totem", "stolen")
+	E.current = 1
+	await play(1, stolen)
+	stolen.uses_left = 1
+	ctl[1].answers = {"damage": a.hero.uid}
+	await E.perform(b, {"type": "device", "uid": stolen.uid})
+	ok(stolen.zone == "gone" and not stolen in a.discard and not stolen in b.discard, "偷來的裝置用盡也離開對戰")
+	# 科技爆炸變成千變裝置，不進棄牌區
+	fresh(["laike", "patty"])
+	a = E.players[0]
+	var tech = give(0, "sd_tech")
+	await play(0, tech)
+	ok(tech.zone == "gone" and a.devices.size() == 1 and a.devices[0].id == "morph_device", "科技爆炸：變成裝置，不進棄牌區")
+	# 惡夢與美夢跨回合也要交替
+	ok(a.dream_last == "sweet", "記得上一張是美夢")
+	await E.start_phase(a)
+	ok(not E.can_play_card(a, give(0, "sd_cake")) and E.can_play_card(a, give(0, "nm_pursuit")), "下個回合仍要接惡夢")
+	# 聖劍與信徒是一般裝置牌
+	fresh(["mule", "patty"])
+	a = E.players[0]
+	ok(a.devices.is_empty() or a.devices.all(func(d): return d.id != "holy_sword"), "聖劍不再免費附送")
+	a.devices.clear()
+	a.quests.clear()
+	var quest = give(0, "evangelism")
+	await play(0, quest)
+	ok(E.quest_stage(a, "evangelism") == 0 and a.devices.is_empty(), "佈道四方不會送信徒")
+	var d1 = give(0, "blessed_disciple")
+	var d2 = give(0, "silent_disciple")
+	await play(0, d1)
+	ok(E.quest_stage(a, "evangelism") == 0 and not E.fx.can_use_device(a, d1), "只有一個信徒還不算；首回合不能用")
+	var before: int = a.hand.size()
+	await play(0, d2)
+	ok(E.quest_stage(a, "evangelism") == 1 and a.hand.size() == before + 1, "兩個信徒都在場：抽兩張牌")
+	E.turn_number += 2
+	ok(E.fx.can_use_device(a, d1), "之後的回合可以使用信徒")
+
+
 func team_tests() -> void:
 	fresh(["fallen_warrior", "patty", "fallen_warrior", "ernest"])
 	var a = E.players[0]

@@ -173,11 +173,17 @@ func _invariants(E) -> void:
 					problems.append("game %d: owner mismatch %s" % [current_game, c.id])
 				if z in ["hand", "deck", "discard"] and c.origin != p.seat:
 					problems.append("game %d: %s of seat %d ended in %s of seat %d" % [current_game, c.id, c.origin, z, p.seat])
-				if not c.token and not c.id in ["blessed_disciple", "silent_disciple"]:      # 傳教任務會憑空帶來兩個信徒
+				if not c.token:
 					real[c.uid] = c
 		for d in p.devices:
 			if d.stored != null:
 				real[d.stored.uid] = d.stored
+	for uid in E.units:                       # 用盡的裝置離開對戰，其他牌都不該消失
+		var c = E.units[uid]
+		if c.zone == "gone" and not c.token:
+			real[uid] = c
+			if E.ctype(c) != "device" and c.id != "sd_tech":
+				problems.append("game %d: %s left the game" % [current_game, c.id])
 	# 牌不會憑空消失或增加。正在結算的那一張會暫時不在任何區域，所以數量不對超過兩個回合才算問題
 	if total == 0 or real.size() == total or E.game_over:
 		total = maxi(total, real.size())

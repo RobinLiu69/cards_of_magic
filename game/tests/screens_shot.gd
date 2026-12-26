@@ -17,7 +17,7 @@ func _ready() -> void:
 	add_child(m)
 	await _wait(1.0)
 	var plan := [["menu", {}], ["solo", {}], ["solo4", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
-		["collection", {}], ["collection8", {"tab": 8}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["settings", {}], ["help", {}]]
+		["collection", {}], ["collection8", {"tab": 8}], ["collection2", {"tab": 2}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["settings", {}], ["help", {}]]
 	for p in plan:
 		var id: String = p[0]
 		if not only.is_empty() and not (id in only):
@@ -29,7 +29,7 @@ func _ready() -> void:
 				d.announce(func(): return {"id": r[0], "name": r[0], "port": r[1], "taken": r[2], "seats": r[3], "playing": r[4], "hash": Net.data_hash()})
 		if id == "solo4":
 			Profile.data["settings"]["solo_opponents"] = [{"faction": "arcane", "level": 1}, {"faction": "fallen", "level": 1}, {"faction": "", "level": 0}]
-		m.show_screen(id.trim_suffix("8").trim_suffix("7").trim_suffix("6").trim_suffix("4"), p[1])
+		m.show_screen(id.trim_suffix("8").trim_suffix("7").trim_suffix("6").trim_suffix("4").trim_suffix("2"), p[1])
 		await _wait(1.2)
 		var guard := 0
 		while Portraits.enabled and (Portraits.busy or not Portraits.queue.is_empty()) and guard < 400:

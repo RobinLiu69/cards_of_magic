@@ -67,6 +67,32 @@ func _grant_starters(had: Array) -> void:
 	data["starters"] = Array(CardDB.faction_ids).duplicate()
 
 
+## 入門牌組調整過配法：存檔裡還是舊配法、沒動過的那幾副換成新的；玩家改過的不碰
+func _refresh_starters() -> void:
+	var old: Dictionary = CardDB.config.get("old_starter_decks", {})
+	for f in old:
+		var now: Dictionary = DeckRules.starter(CardDB, f)
+		for i in data["decks"].size():
+			var d: Dictionary = data["decks"][i]
+			if d["name"] != now["name"]:
+				continue
+			for o in old[f]:
+				if d["hero"] == str(o["hero"]) and _same_cards(d["cards"], o["cards"]):
+					data["decks"][i] = now
+					for k in now["cards"]:             # 新配法要用的牌一併補齊
+						data["collection"][k] = maxi(owned(k), int(now["cards"][k]))
+					break
+
+
+static func _same_cards(a: Dictionary, b: Dictionary) -> bool:
+	if a.size() != b.size():
+		return false
+	for k in a:
+		if int(a[k]) != int(b.get(k, 0)):
+			return false
+	return true
+
+
 func _normalize() -> void:
 	var col := {}
 	for k in data["collection"]:
@@ -79,6 +105,7 @@ func _normalize() -> void:
 			cards[str(k)] = int(d["cards"][k])
 		decks.append({"name": str(d.get("name", "牌組")), "hero": str(d.get("hero", "")), "cards": cards})
 	data["decks"] = decks
+	_refresh_starters()
 	data["gold"] = int(data["gold"])
 	data["dust"] = int(data["dust"])
 	data["selected_deck"] = clampi(int(data.get("selected_deck", 0)), 0, maxi(decks.size() - 1, 0))

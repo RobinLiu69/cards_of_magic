@@ -16,7 +16,7 @@ const MOD_TEXT := {
 	"guard": "持有時減傷 1（包含代價）",
 }
 const MOD_SHORT := {"power": "強擊", "shield": "護盾", "again": "連用", "burst": "爆裂", "guard": "減傷"}
-const NOT_DECKABLE := ["holy_sword", "blessed_disciple", "silent_disciple", "scorned_one", "mystic_flower", "morph_device"]
+const NOT_DECKABLE := ["scorned_one", "mystic_flower", "morph_device"]
 
 const UNLIMITED := ["arcane_energy", "soul_shard"]       # 張數不限
 const RANK_NAMES := {1: "一般亡魂", 2: "高級亡魂", 3: "終極亡魂"}
