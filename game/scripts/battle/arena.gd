@@ -8,6 +8,8 @@ const Hall := preload("res://scripts/battle/hall.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
 
 const SEAT_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("3f8a3c"), Color("c98a1f")]
+const TEAM_NAMES := ["藍隊", "紅隊"]
+const TEAM_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("2a93a6"), Color("cf6a22")]      # 2v2：同隊同色系
 const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "trick", "dream", "fallen", "active", "dead"]
 const PAPER := Color(0.898, 0.843, 0.714)
 const PAPER_SICK := Color(0.80, 0.82, 0.60)
@@ -160,7 +162,11 @@ func cheer(n := 5) -> void:
 
 # ---------------------------------------------------------------- 區域
 
-## 依人數排列區域：本機玩家在下方（+Z，靠近鏡頭），其他人依座位順序逆時針
+static func seat_color(seat: int, count: int) -> Color:
+	return (TEAM_COLORS if count == 4 else SEAT_COLORS)[seat % 4]
+
+
+## 依人數排列區域：本機玩家在下方（+Z，靠近鏡頭），其他人依座位順序逆時針。2v2 時隊友正好在對面
 func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 	zones.clear()
 	var anchor := maxi(local_seat, 0)
@@ -203,7 +209,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var z := {
 			"seat": seat, "angle": ang, "outward": outward, "forward": forward, "right": right,
 			"hero_pos": hero_at + Vector3(0, dais, 0), "slots": slots, "device_slots": devs,
-			"color": SEAT_COLORS[seat % SEAT_COLORS.size()],
+			"color": seat_color(seat, seat_count),
 			"target": {}, "current": {}, "emitters": {},
 		}
 		for key in TERRAIN_KEYS:

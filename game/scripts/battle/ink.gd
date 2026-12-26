@@ -27,6 +27,8 @@ const PALETTES := {
 	"seat1": [Color("48120c"), Color("b83a2c"), Color("ff9a7a"), Color("fff2ea")],
 	"seat2": [Color("163a14"), Color("3f8a3c"), Color("a6e08a"), Color("f4ffe8")],
 	"seat3": [Color("4a3008"), Color("c98a1f"), Color("ffd877"), Color("fff8e0")],
+	"mate2": [Color("0c3a44"), Color("2a93a6"), Color("93e2ec"), Color("effdff")],
+	"mate3": [Color("4e2208"), Color("cf6a22"), Color("ffbb7e"), Color("fff5ea")],
 }
 
 

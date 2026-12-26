@@ -32,7 +32,7 @@ func _ready() -> void:
 	await _wait(1.0)
 	await _press("單人對戰")
 	await _wait(0.5)
-	await _press("%d 位" % int(opts.get("opponents", "1")))
+	await _press(["1 對 1", "三人混戰", "2 對 2"][int(opts.get("opponents", "1")) - 1])
 	await _press("開始對戰")
 	await _wait(1.0)
 	if main.view == null:

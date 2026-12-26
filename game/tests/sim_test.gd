@@ -1,6 +1,6 @@
 extends SceneTree
 ## 無頭模擬測試：所有座位都是 AI，跑很多局檢查不會當掉、狀態合法。
-## 用法：godot --headless --path game -s tests/sim_test.gd -- [局數] [起始種子] [第一席固定的派系]
+## 用法：godot --headless --path game -s tests/sim_test.gd -- [局數] [起始種子] [第一席固定的派系，any 為不固定] [人數]
 
 const CardDBScript := preload("res://scripts/core/card_db.gd")
 const EngineScript := preload("res://scripts/core/engine.gd")
@@ -13,6 +13,11 @@ var current_game := 0
 var total := 0
 var total_ok := 0
 var known := {}
+var mate_dmg := 0          # 2v2：打到隊友的傷害
+var foe_dmg := 0
+var mate_by := {}
+var last_play := ""
+var side := {}             # uid → 在場上時的主人（偷來的牌離場會歸還原主，不能事後再查）
 
 
 func _init() -> void:
@@ -28,13 +33,16 @@ func _init() -> void:
 	for g in games:
 		current_game = g
 		total = 0
+		side = {}
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed0 + g * 7919
 		var n := rng.randi_range(2, 4)
+		if args.size() > 3:
+			n = int(args[3])
 		var cfg := {"seed": seed0 + g, "players": []}
 		for i in n:
 			var faction: String = db.faction_ids[rng.randi_range(0, db.faction_ids.size() - 1)]
-			if i == 0 and args.size() > 2:
+			if i == 0 and args.size() > 2 and args[2] != "any":
 				faction = args[2]
 			var deck: Dictionary
 			if rng.randf() < 0.5:
@@ -72,6 +80,8 @@ func _init() -> void:
 	keys.sort()
 	for k in keys:
 		print("  win %s: %d" % [k, wins[k]])
+	if mate_dmg > 0:
+		print("damage to allies %d / foes %d  %s" % [mate_dmg, foe_dmg, str(mate_by)])
 	var never := []
 	for cid in db.card_ids:
 		if not played_ids.has(cid):
@@ -90,11 +100,28 @@ func _init() -> void:
 func _check(E, batch: Array, played_ids: Dictionary) -> void:
 	for ev in batch:
 		match ev["t"]:
+			"attack":
+				if E.allied(_owner(E, ev["src"]), _owner(E, ev["dst"])):
+					problems.append("game %d: attacked an ally" % current_game)
+			"damage":
+				if int(ev["src"]) >= 0 and _owner(E, ev["src"]) != _owner(E, ev["dst"]):
+					if E.allied(_owner(E, ev["src"]), _owner(E, ev["dst"])):
+						mate_dmg += int(ev["amount"])
+						mate_by[last_play] = int(mate_by.get(last_play, 0)) + int(ev["amount"])
+					else:
+						foe_dmg += int(ev["amount"])
+			"game_over":
+				for q in E.players:
+					if q.alive and ev["reason"] == "last" and not (q.seat in ev["winners"]):
+						problems.append("game %d: a survivor is not among the winners" % current_game)
 			"play":
+				last_play = ev["card"]["id"]
 				played_ids[ev["card"]["id"]] = true
 			"device":
+				last_play = ev["id"]
 				played_ids[ev["id"]] = true
 			"summon":
+				side[ev["unit"]["uid"]] = int(ev["unit"]["owner"])
 				played_ids[ev["unit"]["id"]] = true
 			"quest":
 				played_ids[ev["quest"]["id"]] = true
@@ -113,6 +140,10 @@ func _check(E, batch: Array, played_ids: Dictionary) -> void:
 			problems.append("game %d: stolen card leaked" % current_game)
 		if ev["t"] == "bluff" and ev.size() > 3:
 			problems.append("game %d: bluff leaked %s" % [current_game, str(ev)])
+
+
+func _owner(E, uid: int) -> int:
+	return int(side.get(uid, E.units[uid].owner))
 
 
 func _invariants(E) -> void:

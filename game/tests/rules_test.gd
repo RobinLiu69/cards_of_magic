@@ -1,5 +1,5 @@
 extends SceneTree
-## 規則單元測試：詐術術師、夢境行者與隕落戰士。每項測試擺好場面、用腳本回答詢問，再檢查結果。
+## 規則單元測試：詐術術師、夢境行者、隕落戰士與 2v2。每項測試擺好場面、用腳本回答詢問，再檢查結果。
 ## 用法：godot --headless --path game -s tests/rules_test.gd
 
 const CardDBScript := preload("res://scripts/core/card_db.gd")
@@ -89,6 +89,7 @@ func _init() -> void:
 	await trick_tests()
 	await dream_tests()
 	await fallen_tests()
+	await team_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -622,3 +623,123 @@ func fallen_tests() -> void:
 	give(0, "lost_crystal", "device")
 	await E.start_phase(a)
 	ok(a.soul == 2, "偷來的水晶也能給別人靈能")
+
+
+## 四人對戰：座位 0、2 對 1、3
+func team_tests() -> void:
+	fresh(["fallen_warrior", "patty", "fallen_warrior", "ernest"])
+	var a = E.players[0]
+	var b = E.players[1]
+	var c = E.players[2]
+	var d = E.players[3]
+	ok(E.teams_on() and E.allied(0, 2) and E.allied(1, 3) and not E.allied(0, 1), "四人是 2v2，隔壁是對手")
+	ok(E.foe_seats(0) == [1, 3], "敵方是另一隊的兩人")
+	# 攻擊
+	var mine = give(0, "soul_footman", "board")
+	var pal = give(2, "soul_archer", "board")
+	var f1 = give(1, "arcane_cat", "board")
+	var ts: Array = E.attack_targets(mine)
+	ok(not (pal in ts) and not (c.hero in ts), "不能攻擊隊友")
+	ok(f1 in ts and b.hero in ts and d.hero in ts, "可以攻擊任一名對手")
+	var guard = give(3, "arcane_dog", "board")
+	ts = E.attack_targets(mine)
+	ok(guard in ts and not (d.hero in ts) and b.hero in ts, "嘲諷只保護自己那一家")
+	# 友方：戰弩、百夫長、黏土精靈王、裝甲鍍層
+	var bal = give(2, "watch_ballista", "board")
+	var hp: int = b.hero.hp
+	await E.do_attack(mine, b.hero)
+	ok(b.hero.hp == hp - 3 - 2, "隊友的哨塔戰弩會跟著射擊")
+	var boss = give(0, "centurion", "board")
+	ok(pal in E.order_targets(a, boss), "百夫長可以指揮隊友的手下")
+	var king = give(0, "clay_spirit_king", "board")
+	var k0: int = E.eff_atk(king)
+	give(2, "fire_spirit", "board")
+	ok(E.eff_atk(king) == k0 + 1, "黏土精靈王會算進隊友的精靈")
+	give(1, "fire_spirit", "board")
+	ok(E.eff_atk(king) == k0 + 1, "對手的精靈不算")
+	a.soul = 6
+	await play(0, give(0, "armor_plating"))
+	E.damage(b.hero, c.hero, 4)
+	ok(c.hero.hp == 18, "裝甲鍍層也保護隊友")
+	E.begin_turn_reset(c)
+	E.damage(b.hero, c.hero, 4)
+	ok(c.hero.hp == 16, "到施放者的下個回合才結束")
+	E.begin_turn_reset(a)
+	E.damage(b.hero, c.hero, 4)
+	ok(c.hero.hp == 12, "施放者的回合開始後就恢復正常")
+	# 自己：猛攻、眾志成城只算自己
+	a.soul = 6
+	var pa: int = E.eff_atk(pal)
+	await play(0, give(0, "onslaught"))
+	ok(E.eff_atk(mine) == 5 and E.eff_atk(pal) == pa, "猛攻只加自己的手下")
+	# 敵方傷害
+	var bear = give(0, "arcane_bear", "board")
+	for i in 3:
+		give(0, "dusk", "deck")
+	var n: int = a.hand.size()
+	E.damage(c.hero, bear, 1)
+	ok(a.hand.size() == n, "奧術熊被隊友打到不會抽牌")
+	E.damage(b.hero, bear, 1)
+	ok(a.hand.size() == n + 1, "被對手打到才抽")
+	# 反應牌：不會問隊友
+	fresh(["patty", "ernest", "rhine_maxwell", "patty"])
+	give(2, "disrupt")
+	ctl[0].answers = {"damage": E.players[1].hero.uid}
+	await play(0, give(0, "fireball"))
+	ok(not ("counter" in ctl[2].asked) and E.players[1].hero.hp == 16, "隊友施法不會跳出亂魔")
+	give(1, "disrupt")
+	ctl[1].answers = {"counter": true}
+	await play(0, give(0, "fireball"))
+	ok("counter" in ctl[1].asked and E.players[1].hero.hp == 16, "對手可以用亂魔")
+	fresh(["patty", "sadin", "sadin", "patty"])
+	give(2, "plagiarism")
+	give(1, "plagiarism")
+	ctl[0].answers = {"damage": E.players[1].hero.uid}
+	ctl[1].answers = {"plagiarize": false}
+	await play(0, give(0, "fireball"))
+	ok("plagiarize" in ctl[1].asked and not ("plagiarize" in ctl[2].asked), "抄襲只對對手的法術")
+	# 吹牛：隊友不會來抓
+	fresh(["sadin", "patty", "dora", "patty"])
+	var card = give(0, "rabbit", "stolen")
+	ctl[0].answers = {"bluff_mode": 1, "claim": "fire_spirit"}
+	for i in [1, 2, 3]:
+		ctl[i].answers = {"call_bluff": false}
+	await play(0, card)
+	ok("call_bluff" in ctl[1].asked and "call_bluff" in ctl[3].asked and not ("call_bluff" in ctl[2].asked), "吹牛只問對手")
+	# 瘟疫：跳過隊友
+	fresh(["dora", "patty", "patty", "mule"])
+	a = E.players[0]
+	ok(E.plague_target(a) == E.players[1], "瘟疫傳給右邊的對手")
+	E.eliminate(E.players[1])
+	ok(not E.game_over, "隊伍還有人就繼續打")
+	ok(E.plague_target(a) == E.players[3], "右邊的對手倒下後，跳過隊友傳給下一位對手")
+	E.direction = -1
+	ok(E.plague_target(E.players[2]) == E.players[3], "反方向也一樣跳過隊友")
+	# 勝負
+	E.eliminate(a)
+	ok(not E.game_over, "剩一對一還沒結束")
+	E.eliminate(E.players[3])
+	ok(E.game_over and E.winner == 2 and E.winners == [0, 2], "整隊倒下才輸，倒下的隊友也算贏")
+	# 回合上限比兩人合計
+	fresh(["patty", "patty", "patty", "patty"])
+	E.players[1].hero.hp = 20
+	E.players[3].hero.hp = 3
+	E.players[0].hero.hp = 12
+	E.players[2].hero.hp = 12
+	E.finish_by_cap()
+	ok(E.winners == [0, 2], "回合上限：比兩人血量合計")
+	# 特溫先救隊友
+	fresh(["patty", "tewen", "tewen", "patty"])
+	give(1, "hope")
+	give(2, "hope")
+	E.players[0].hero.hp = 0
+	ctl[1].answers = {"rescue": 0}
+	ctl[2].answers = {"rescue": 0}
+	await E.check_deaths()
+	ok(E.players[0].alive and "rescue" in ctl[2].asked and not ("rescue" in ctl[1].asked), "瀕死時先問隊友救不救")
+	# 三人仍是各自為戰
+	fresh(["patty", "patty", "patty"])
+	ok(not E.teams_on() and E.foe_seats(0) == [1, 2], "三人還是各自為戰")
+	E.eliminate(E.players[1])
+	E.eliminate(E.players[2])
+	ok(E.game_over and E.winners == [0], "三人：最後一人獲勝")

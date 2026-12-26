@@ -18,7 +18,7 @@ const DeckRules := preload("res://scripts/core/deck_rules.gd")
 const Discovery := preload("res://scripts/net/discovery.gd")
 const RoomCode := preload("res://scripts/net/room_code.gd")
 
-const PROTOCOL := 3
+const PROTOCOL := 4
 const DEFAULT_PORT := 24680
 const MAX_SEATS := 4
 const CHAT_MAX := 200
@@ -253,6 +253,30 @@ func _relay_chat(who: String, text: String) -> void:
 			_h_chat.rpc_id(int(s["peer"]), who, text)
 
 
+## 換位子：四人對戰時 1、3 號位一隊，2、4 號位一隊。主機可以對調任兩席（自己固定在 1 號位）；
+## 客戶端只能把自己換到沒有真人的位子
+func swap_seats(a: int, b: int) -> void:
+	if not is_host() or in_match or a == b or mini(a, b) <= 0 or maxi(a, b) >= seats.size():
+		return
+	var keep: Dictionary = seats[a]
+	seats[a] = seats[b]
+	seats[b] = keep
+	for i in [a, b]:
+		if seats[i]["kind"] == "ai":
+			seats[i]["name"] = "電腦 %d" % i
+	_broadcast_lobby()
+
+
+func move_to(index: int) -> void:
+	if mode == "client" and my_seat >= 0:
+		_c_move.rpc_id(1, index)
+
+
+## 坐滿四人就是 2v2
+func teams_on() -> bool:
+	return seats.filter(func(s): return s["kind"] in ["host", "human", "ai"]).size() == 4
+
+
 ## 不能開始的原因（空字串 = 可以開始）
 func start_blocker() -> String:
 	var count := 0
@@ -465,6 +489,16 @@ func _c_ready(on) -> void:
 		return
 	seats[i]["ready"] = on
 	_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _c_move(index) -> void:
+	if not is_host() or not (typeof(index) == TYPE_INT):
+		return
+	var i := _seat_of_peer(multiplayer.get_remote_sender_id())
+	if i <= 0 or index <= 0 or index >= seats.size() or not (seats[index]["kind"] in ["open", "ai"]):
+		return
+	swap_seats(i, index)
 
 
 @rpc("any_peer", "call_remote", "reliable")

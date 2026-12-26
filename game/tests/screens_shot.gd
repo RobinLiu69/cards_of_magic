@@ -16,7 +16,7 @@ func _ready() -> void:
 	var m = Main.instantiate()
 	add_child(m)
 	await _wait(1.0)
-	var plan := [["menu", {}], ["solo", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
+	var plan := [["menu", {}], ["solo", {}], ["solo4", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
 		["collection", {}], ["collection8", {"tab": 8}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["settings", {}], ["help", {}]]
 	for p in plan:
 		var id: String = p[0]
@@ -27,7 +27,9 @@ func _ready() -> void:
 				var d = Net.Discovery.new()
 				add_child(d)
 				d.announce(func(): return {"id": r[0], "name": r[0], "port": r[1], "taken": r[2], "seats": r[3], "playing": r[4], "hash": Net.data_hash()})
-		m.show_screen(id.trim_suffix("8").trim_suffix("7").trim_suffix("6"), p[1])
+		if id == "solo4":
+			Profile.data["settings"]["solo_opponents"] = [{"faction": "arcane", "level": 1}, {"faction": "fallen", "level": 1}, {"faction": "", "level": 0}]
+		m.show_screen(id.trim_suffix("8").trim_suffix("7").trim_suffix("6").trim_suffix("4"), p[1])
 		await _wait(1.2)
 		var guard := 0
 		while Portraits.enabled and (Portraits.busy or not Portraits.queue.is_empty()) and guard < 400:
@@ -53,6 +55,10 @@ func _ready() -> void:
 			Net.send_chat("大家好，準備開打")
 			await _wait(0.8)
 			await _snap("lobby")
+			Net.set_seat_kind(2, "ai")
+			Net.set_seat_kind(3, "ai")
+			await _wait(0.5)
+			await _snap("lobby4")
 			Net.leave()
 		elif id == "collection":
 			m.screen._detail("clay_spirit_king", null)

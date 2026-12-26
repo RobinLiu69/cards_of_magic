@@ -49,7 +49,7 @@ func info() -> Dictionary:
 	for i in seats.size():
 		var s: Dictionary = seats[i]
 		var hid := str(s["hero"])
-		plist.append({"seat": i, "name": str(s["name"]), "hero": hid, "faction": str(CardDB.heroes[hid].get("faction", "")), "kind": str(s.get("kind", "ai"))})
+		plist.append({"seat": i, "team": EngineScript.team_of(i, seats.size()), "name": str(s["name"]), "hero": hid, "faction": str(CardDB.heroes[hid].get("faction", "")), "kind": str(s.get("kind", "ai"))})
 	return {"you": local_seat, "players": plist}
 
 

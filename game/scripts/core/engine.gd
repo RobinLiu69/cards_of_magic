@@ -85,6 +85,7 @@ class Card extends RefCounted:
 
 class Player extends RefCounted:
 	var seat := 0
+	var team := 0                  # 四人對戰是 2v2；其他人數時每個人自成一隊
 	var name := ""
 	var hero_id := ""
 	var faction := ""
@@ -114,7 +115,7 @@ class Player extends RefCounted:
 	var end_heals: Array = []      # 情人之吻
 	var witness_hp := 0            # 見證死亡
 	var soul := 0                  # 靈能
-	var plated := false            # 裝甲鍍層：受到的傷害減半
+	var plates: Array = []         # 裝甲鍍層：施放者的座位（受到的傷害減半，到施放者的回合為止）
 	var down := false              # 見證死亡：死了，等自己的回合回來
 	var turns_taken := 0
 	var spells_played := 0
@@ -150,7 +151,8 @@ var turn_number := 0
 var round_number := 0
 var direction := 1
 var game_over := false
-var winner := -1
+var winner := -1                # 獲勝隊伍裡還活著的座位；-1 是平手
+var winners: Array = []         # 獲勝隊伍的所有座位（含已倒下的隊友）
 var turn_jump := -1
 var elimination_order: Array = []
 var pending: Array = []
@@ -171,6 +173,7 @@ func setup(card_db, config: Dictionary) -> void:
 		var pc: Dictionary = plist[i]
 		var p := Player.new()
 		p.seat = i
+		p.team = team_of(i, plist.size())
 		p.name = str(pc.get("name", "玩家%d" % (i + 1)))
 		p.hero_id = str(pc["hero"])
 		p.faction = str(db.heroes[p.hero_id].get("faction", ""))
@@ -185,6 +188,11 @@ func setup(card_db, config: Dictionary) -> void:
 			c.zone = "deck"
 			p.deck.append(c)
 		players.append(p)
+
+
+## 四人時座位 0、2 一隊，1、3 一隊，兩隊輪流行動；其他人數各自為戰
+static func team_of(seat: int, count: int) -> int:
+	return seat % 2 if count == 4 else seat
 
 
 func set_controller(seat: int, ctl) -> void:
@@ -485,6 +493,24 @@ func other_alive_seats(seat: int) -> Array:
 	return alive_seats().filter(func(s): return s != seat)
 
 
+func teams_on() -> bool:
+	return players.size() == 4
+
+
+func allied(a: int, b: int) -> bool:
+	return players[a].team == players[b].team
+
+
+## 敵方還活著的座位（「敵方」「對手」）
+func foe_seats(seat: int) -> Array:
+	return alive_seats().filter(func(s): return not allied(s, seat))
+
+
+## 自己和隊友（「友方」），自己排最前面
+func side_of(p: Player) -> Array:
+	return [p] + players.filter(func(q): return q != p and q.alive and q.team == p.team)
+
+
 func next_alive(seat: int, dir := 1):
 	var n := players.size()
 	for i in range(1, n + 1):
@@ -495,10 +521,12 @@ func next_alive(seat: int, dir := 1):
 
 
 func plague_target(p: Player):
-	var s = next_alive(p.seat, direction)
-	if s == p.seat:
-		return null
-	return players[s]
+	var n := players.size()                     # 右邊第一位敵人（隊友不會被傳到）
+	for i in range(1, n):
+		var q: Player = players[posmod(p.seat + direction * i, n)]
+		if q.alive and q.team != p.team:
+			return q
+	return null
 
 
 func hero_of(seat: int) -> Card:
@@ -650,7 +678,8 @@ func eff_atk(u: Card) -> int:
 	var a := u.atk
 	match u.id:
 		"clay_spirit_king":
-			a += count_spirits(players[u.owner])
+			for q in side_of(players[u.owner]):
+				a += count_spirits(q)
 		"imp":
 			a += mini(sac_total(), 8)
 		"stray_cat":
@@ -774,7 +803,10 @@ func charmed(u: Card) -> bool:
 
 ## 百夫長可以指揮的友方單位
 func order_targets(p: Player, boss: Card) -> Array:
-	return p.board.filter(func(u): return u != boss and active(u) and eff_atk(u) > 0 and not attack_targets(u).is_empty())
+	var out := []
+	for q in side_of(p):
+		out.append_array(q.board.filter(func(u): return u != boss and active(u) and eff_atk(u) > 0 and not attack_targets(u).is_empty()))
+	return out
 
 
 func energy_in_hand(p: Player) -> int:
@@ -813,7 +845,7 @@ func pregame() -> void:
 		shuffle_cards(p.deck)
 	var plist := []
 	for p in players:
-		plist.append({"seat": p.seat, "name": p.name, "hero": p.hero_id, "faction": p.faction})
+		plist.append({"seat": p.seat, "team": p.team, "name": p.name, "hero": p.hero_id, "faction": p.faction})
 	emit_ev({"t": "start", "players": plist})
 	for p in players:
 		if p.faction == "holy":
@@ -890,7 +922,8 @@ func begin_turn_reset(p: Player) -> void:
 	p.power_used = false
 	p.mirror = false
 	p.covert = false
-	p.plated = false
+	for q in players:
+		q.plates.erase(p.seat)
 	p.dream_last = ""
 	p.witness_hp = 0
 	p.barrier = false
@@ -997,13 +1030,30 @@ func finish_by_cap() -> void:
 	if game_over:
 		return
 	var best = null
+	var best_hp := -1
 	for p in alive_players():
-		if best == null or p.hero.hp > best.hero.hp:
+		var hp := 0
+		for q in side_of(p):
+			hp += q.hero.hp
+		if hp > best_hp:
 			best = p
+			best_hp = hp
+	note("已達回合上限，由%s獲勝" % ("兩人血量合計較高的隊伍" if teams_on() else "血量最高者"))
+	_finish(best.team if best != null else -1, "cap")
+
+
+func _finish(team: int, reason: String) -> void:
 	game_over = true
-	winner = best.seat if best != null else -1
-	note("已達回合上限，由血量最高者獲勝")
-	emit_ev({"t": "game_over", "winner": winner, "reason": "cap"})
+	winner = -1
+	winners = []
+	for p in players:
+		if p.team == team:
+			winners.append(p.seat)
+			if winner < 0 and p.alive:
+				winner = p.seat
+	if winner >= 0:
+		note("%s 獲勝！" % "、".join(winners.map(func(s): return players[s].name)))
+	emit_ev({"t": "game_over", "winner": winner, "winners": winners.duplicate(), "reason": reason})
 
 
 # ---------------------------------------------------------------- 合法動作
@@ -1084,7 +1134,7 @@ func can_attack(u: Card) -> bool:
 func attack_targets(u: Card) -> Array:
 	var res := []
 	for q in players:
-		if q.seat == u.owner or not q.alive:
+		if allied(q.seat, u.owner) or not q.alive:
 			continue
 		var pool := units_of(q).filter(func(t): return not charm_blocks(u.owner, u, t))
 		var taunts := pool.filter(func(t): return has_taunt(t))
@@ -1326,7 +1376,7 @@ func play_bluff(p: Player, c: Card) -> void:
 	var n := players.size()
 	for i in range(1, n):
 		var q: Player = players[posmod(p.seat + i, n)]
-		if not q.alive or q.down:
+		if not q.alive or q.down or q.team == p.team:            # 隊友不會來拆穿
 			continue
 		if await ask_yesno(q.seat, "%s 蓋著一張偷來的牌，宣稱是「%s」。要抓他吹牛嗎？\n抓到：這張牌失效。抓錯：被他偷走一張牌。" % [p.name, cname(claim)],
 				"call_bluff", {"spell": claim, "caster": p.seat}):
@@ -1620,7 +1670,7 @@ func counter_window(caster: int, spell: Card, ctx: Dictionary) -> bool:
 	for i in range(1, n):
 		var s := posmod(caster + i, n)
 		var q: Player = players[s]
-		if not q.alive:
+		if not q.alive or allied(s, caster):
 			continue
 		var d = _reaction_card(q, "disrupt")
 		if d == null:
@@ -1659,14 +1709,14 @@ func _reaction_card(q: Player, id: String):
 	return null
 
 
-## 抄襲：別人在自己的回合施放法術後，照樣再施放一次（代價不用再付，目標重新選）
+## 抄襲：對手在自己的回合施放法術後，照樣再施放一次（代價不用再付，目標重新選）
 func plagiarism_window(caster: Player, ctx: Dictionary) -> void:
 	if ctx["id"] in REACTIONS or caster.seat != current:
 		return
 	var n := players.size()
 	for i in range(1, n):
 		var q: Player = players[posmod(caster.seat + i, n)]
-		if not q.alive or game_over:
+		if not q.alive or game_over or q.team == caster.team:
 			continue
 		var d = _reaction_card(q, "plagiarism")
 		if d == null:
@@ -1775,7 +1825,7 @@ func do_attack(u: Card, target: Card) -> void:
 	await strike(u, target, true)
 
 
-## 一次攻擊。lead：主動的攻擊，會帶動哨塔戰弩跟著射擊（戰弩的追擊不會再帶動其他戰弩）
+## 一次攻擊。lead：主動的攻擊，會帶動自己和隊友的哨塔戰弩跟著射擊（戰弩的追擊不會再帶動其他戰弩）
 func strike(u: Card, target: Card, lead: bool) -> void:
 	var p: Player = players[u.owner]
 	emit_ev({"t": "attack", "src": u.uid, "dst": target.uid})
@@ -1812,10 +1862,11 @@ func strike(u: Card, target: Card, lead: bool) -> void:
 					emit_ev({"t": "refresh", "uid": u.uid, "why": "再次攻擊"})
 	if not lead or game_over:
 		return
-	for b in p.board.duplicate():
-		if b.id == "watch_ballista" and b != u and b.zone == "board" and active(b) and eff_atk(b) > 0 \
-				and on_field(target) and p.alive and not charm_blocks(p.seat, b, target):
-			await strike(b, target, false)
+	for q in side_of(p):
+		for b in q.board.duplicate():
+			if b.id == "watch_ballista" and b != u and b.zone == "board" and active(b) and eff_atk(b) > 0 \
+					and on_field(target) and q.alive and not game_over and not charm_blocks(q.seat, b, target):
+				await strike(b, target, false)
 
 
 func unit_label(u: Card) -> String:
@@ -1848,7 +1899,7 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		amount -= guard_of(owner)
 		if amount <= 0:
 			blocked = "減傷"
-	if owner.plated:                            # 裝甲鍍層：減半，無條件進位
+	if not owner.plates.is_empty():                            # 裝甲鍍層：減半，無條件進位
 		amount = ceili(amount / 2.0)
 	if blocked != "":
 		emit_ev({"t": "blocked", "dst": target.uid, "reason": blocked})
@@ -1884,7 +1935,7 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 			sp.robbery -= 1
 			note("搶劫得手：%s 順手偷走 %s 牌堆頂的牌" % [sp.name, owner.name])
 			steal_from_deck(sp, owner)
-		if target.id == "arcane_bear" and not target.is_hero and active(target) and src.owner != target.owner and owner.alive:
+		if target.id == "arcane_bear" and not target.is_hero and active(target) and not allied(src.owner, target.owner) and owner.alive:
 			note("奧術熊受到敵方傷害：抽一張牌")
 			draw(owner, 1)
 	return amount
@@ -2297,7 +2348,7 @@ func kill_summon(u: Card) -> void:
 	var p: Player = players[u.owner]
 	var killer = units.get(u.last_src)
 	var no_chain := u.last_tag == "scepter"
-	if killer != null and killer.owner != u.owner:
+	if killer != null and not allied(killer.owner, u.owner):
 		players[killer.owner].stats["kills"] += 1
 	emit_ev({"t": "death", "uid": u.uid, "id": u.id, "seat": u.owner})
 	note("%s 的「%s」被擊倒" % [p.name, cname(u.id)])
@@ -2333,7 +2384,9 @@ func hero_dying(p: Player) -> void:
 		emit_ev({"t": "dream_down", "seat": p.seat})
 		note("見證死亡：%s 倒下了，但輪到自己時會回來" % p.name)
 		return
-	for t in players:
+	var savers := players.duplicate()                     # 隊友先問
+	savers.sort_custom(func(a, b): return a.team == p.team and b.team != p.team)
+	for t in savers:
 		if t == p or not t.alive or not hero_is(t, "tewen"):
 			continue
 		if not can_heal_unit(p.hero) or t.down or has_temp(t.hero, "silenced"):
@@ -2398,13 +2451,13 @@ func eliminate(p: Player) -> void:
 			for tm in u.temps:
 				if int(tm["until"]) == p.seat:
 					tm["until"] = heir
+		if p.seat in q.plates:
+			q.plates[q.plates.find(p.seat)] = heir
 	var alive := alive_players()
-	if alive.size() <= 1:
-		game_over = true
-		winner = alive[0].seat if alive.size() == 1 else -1
-		emit_ev({"t": "game_over", "winner": winner, "reason": "last"})
-		if winner >= 0:
-			note("%s 獲勝！" % players[winner].name)
+	if alive.is_empty():
+		_finish(-1, "last")
+	elif alive.all(func(q): return q.team == alive[0].team):
+		_finish(alive[0].team, "last")
 
 
 # ---------------------------------------------------------------- 裝置
@@ -2477,7 +2530,7 @@ func unit_info(u: Card) -> Dictionary:
 		"invincible": has_temp(u, "invincible"), "undying": has_temp(u, "undying"),
 		"reversal": u.reversal, "chained": has_temp(u, "chained"), "covert": players[u.owner].covert,
 		"exposed": has_temp(u, "exposed"), "onslaught": has_temp(u, "onslaught"), "charmed": charmed(u), "charming": u.charm_uid >= 0,
-		"plated": players[u.owner].plated, "ability_ready": u.id == "centurion" and u.ability_turn != turn_number,
+		"plated": not players[u.owner].plates.is_empty(), "ability_ready": u.id == "centurion" and u.ability_turn != turn_number,
 		"base_hp": int(cdef(u.id).get("health", 0)), "base_atk": int(cdef(u.id).get("attack", 0)),
 	}
 
@@ -2503,7 +2556,7 @@ func snapshot(viewer: int) -> Dictionary:
 	var ps := []
 	for p in players:
 		var pd := {
-			"seat": p.seat, "name": p.name, "hero": p.hero_id, "faction": p.faction, "alive": p.alive,
+			"seat": p.seat, "team": p.team, "name": p.name, "hero": p.hero_id, "faction": p.faction, "alive": p.alive,
 			"hero_uid": p.hero.uid, "hp": p.hero.hp, "max_hp": p.hero.max_hp, "shield": p.hero.shield,
 			"plague": p.plague, "hand_count": p.hand.size(), "deck_count": p.deck.size(),
 			"discard": p.discard.map(func(c): return c.id), "sacrificed": p.sacrificed.map(func(c): return c.id),
@@ -2520,7 +2573,7 @@ func snapshot(viewer: int) -> Dictionary:
 			"robbery": p.robbery, "gift": p.gift, "mirror": p.mirror, "ward": has_temp(p.hero, "ward"),
 			"chained": has_temp(p.hero, "chained"), "silenced": has_temp(p.hero, "silenced"),
 			"dream_last": p.dream_last, "double_night": p.double_night, "double_sweet": p.double_sweet,
-			"soul": p.soul, "plated": p.plated, "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
+			"soul": p.soul, "plated": not p.plates.is_empty(), "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
 			"temp_shield": p.temp_shield, "cards_played": p.cards_played,
 			"stats": p.stats.duplicate(),
 		}
@@ -2531,7 +2584,7 @@ func snapshot(viewer: int) -> Dictionary:
 	return {
 		"viewer": viewer, "current": current, "turn": turn_number, "round": round_number,
 		"direction": direction, "sac_total": sac_total(), "plague_total": plague_total(),
-		"players": ps, "game_over": game_over, "winner": winner,
+		"players": ps, "game_over": game_over, "winner": winner, "winners": winners.duplicate(), "teams": teams_on(),
 		"elimination_order": elimination_order.duplicate(),
 	}
 

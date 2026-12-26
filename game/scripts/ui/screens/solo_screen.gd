@@ -3,10 +3,11 @@ extends "res://scripts/ui/screens/screen_base.gd"
 
 const NetScript := preload("res://scripts/net/network.gd")
 
-var opponents: Array = []        # [{"faction": "", "level": 1}]
+var opponents: Array = []        # [{"faction": "", "level": 1}]，依座位順序；2 對 2 時第二位是隊友
 var opp_box: VBoxContainer
 var start_btn: Button
 var error_label: Label
+var hint: Label
 
 
 func open(_args := {}) -> void:
@@ -25,13 +26,15 @@ func open(_args := {}) -> void:
 	var left := section("我的牌組")
 	h.add_child(left.get_meta("panel"))
 	deck_picker(left, _refresh)
-	var right := section("對手")
+	var right := section("對戰方式")
 	h.add_child(right.get_meta("panel"))
-	right.add_child(toggle_row(["1 位", "2 位", "3 位"], opponents.size() - 1, _set_count, 20, 120))
+	right.add_child(toggle_row(["1 對 1", "三人混戰", "2 對 2"], opponents.size() - 1, _set_count, 20, 130))
 	opp_box = UiTheme.vbox(12)
 	opp_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(opp_box)
-	right.add_child(dim_label("多人對戰是各自為戰，最後存活的英雄獲勝。瘟疫會往右邊的玩家傳遞。", 16, 640))
+	hint = dim_label("", 16)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(hint)
 	error_label = UiTheme.label("", 17, UiTheme.DANGER, 600)
 	right.add_child(error_label)
 	start_btn = UiTheme.brass(UiTheme.button("開始對戰", 28, 0, 70))
@@ -51,12 +54,16 @@ func _set_count(i: int) -> void:
 
 func _build_opponents() -> void:
 	for c in opp_box.get_children():
+		opp_box.remove_child(c)
 		c.queue_free()
-	for i in opponents.size():
+	var duo := opponents.size() == 3
+	hint.text = ["打倒對手就獲勝。", "各自為戰，最後存活的英雄獲勝。瘟疫會往右邊的玩家傳遞。",
+		"兩隊輪流行動，對手兩人都倒下才算獲勝。自己先倒下，隊友打贏也算贏。"][opponents.size() - 1]
+	for i in ([1, 0, 2] if duo else range(opponents.size())):
 		var o: Dictionary = opponents[i]
 		var row := UiTheme.hbox(12)
 		opp_box.add_child(row)
-		var nl := UiTheme.label("電腦 %d" % (i + 1), 21, UiTheme.TEXT, 700)
+		var nl := UiTheme.label("隊友" if duo and i == 1 else ("對手 %d" % (1 if i == 0 else 2) if duo else "電腦 %d" % (i + 1)), 21, UiTheme.HEAD if duo and i == 1 else UiTheme.TEXT, 700)
 		nl.custom_minimum_size = Vector2(90, 0)
 		row.add_child(nl)
 		var fo := OptionButton.new()

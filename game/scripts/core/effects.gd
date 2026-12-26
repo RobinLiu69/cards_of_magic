@@ -327,7 +327,7 @@ func on_summoned(p, c) -> void:
 					if gain[3]:
 						c.charge = true
 		"soul_songstress":
-			var foes: Array = E.all_units().filter(func(u): return u.owner != p.seat)
+			var foes: Array = E.all_units().filter(func(u): return not E.allied(u.owner, p.seat))
 			var fan = await E.choose_unit(p.seat, foes, "亡魂歌姬：選擇要魅惑的對象（選英雄的話，那位玩家的一切行動都不能以她為目標）", false, "charm")
 			if fan != null:
 				c.charm_uid = fan.uid
@@ -1538,7 +1538,7 @@ func expose(u) -> void:
 
 
 func harvest_seats(seat: int) -> Array:
-	return E.other_alive_seats(seat).filter(func(s): return not E.players[s].board.is_empty())
+	return E.foe_seats(seat).filter(func(s): return not E.players[s].board.is_empty())
 
 
 ## 眾志成城的張數：一般 1、高級 2、終極 3
@@ -1571,7 +1571,8 @@ func c_armor_plating(ctx: Dictionary) -> bool:
 
 
 func a_armor_plating(ctx: Dictionary) -> void:
-	P(ctx).plated = true
+	for q in E.side_of(P(ctx)):
+		q.plates.append(ctx["seat"])
 	E.note("裝甲鍍層：%s 的單位直到下個回合受到的傷害減半" % P(ctx).name)
 
 

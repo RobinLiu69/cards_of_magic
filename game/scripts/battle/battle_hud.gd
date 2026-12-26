@@ -230,6 +230,13 @@ func _build_frames() -> void:
 		tab.add_theme_stylebox_override("panel", UiTheme.box(color, color.darkened(0.45), 1, 0))
 		tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tab.size = Vector2(13, 30)
+		if view.is_mate(seat):                              # 2v2 的隊友：書籤上寫字
+			tab.size = Vector2(50, 27)
+			var tl := UiTheme.label("隊友", 15, UiTheme.CREAM, 800)
+			tl.size = tab.size
+			tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			tab.add_child(tl)
 		root.add_child(tab)
 		_ignore_mouse(v)
 		var mark := Panel.new()
@@ -270,7 +277,7 @@ func position_frames(screen_pos: Dictionary) -> void:
 		var f: Dictionary = frames[seat]
 		var panel: PanelContainer = f["panel"]
 		var mark: Panel = f["mark"]
-		(f["tab"] as Panel).position = panel.position + Vector2(panel.size.x - 28, -8)
+		(f["tab"] as Panel).position = panel.position + Vector2(panel.size.x - 15 - (f["tab"] as Panel).size.x, -8)
 		mark.position = panel.position - Vector2(5, 5)
 		mark.size = panel.size + Vector2(10, 10)
 		if seat == local_seat:

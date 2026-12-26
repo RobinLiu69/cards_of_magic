@@ -7,6 +7,7 @@ extends Node
 ## --quit_at=5  客戶端在第幾個詢問後直接斷線
 ## --via=nearby｜code  客戶端從「附近的房間」或用房號加入
 ## --rounds=2  打幾場
+## --sit=2  客戶端先換到這個位子（0 起算；四人時 2 是主機的隊友）
 
 const Main := preload("res://scenes/main.tscn")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
@@ -119,6 +120,13 @@ func _process(delta: float) -> void:
 		return
 	if role == "client" and Net.my_seat >= 0 and main.view == null and Net.my_seat < Net.seats.size():
 		var me: Dictionary = Net.seats[Net.my_seat]
+		var want := int(opts.get("sit", "-1"))
+		if want >= 0 and Net.my_seat != want:
+			if Engine.get_process_frames() % 20 == 0:
+				for bad in [0, 9, -1, "x", null, [2]]:       # 主機的位子、不存在的位子、亂填
+					Net._c_move.rpc_id(1, bad)
+				Net.move_to(want)
+			return
 		if not me.get("ready", false) and str(me.get("error", "")) == "" and Engine.get_process_frames() % 20 == 0:
 			Net.set_ready(true)
 	if role == "host" and main.view == null and started < int(opts.get("rounds", "1")):
@@ -131,8 +139,11 @@ func _process(delta: float) -> void:
 	if main.view != null and main.view.finished and not waiting_return:
 		waiting_return = true
 		finished_rounds += 1
-		print("%s FINISHED round=%d requests=%d" % [role, finished_rounds, requests])
 		await get_tree().create_timer(1.0).timeout
+		var res := []
+		if main.view != null and main.view.hud.overlay != null:
+			res = main.view.hud.overlay.find_children("*", "Label", true, false).map(func(l): return l.text.replace("\n", " "))
+		print("%s FINISHED round=%d requests=%d turns=%d result=%s" % [role, finished_rounds, requests, int(main.view.state.get("turn", 0)) if main.view != null else -1, str(res.slice(0, 2))])
 		if finished_rounds >= int(opts.get("rounds", "1")):
 			await get_tree().create_timer(3.0 if role == "host" else 0.5).timeout
 			_done(0)
@@ -146,7 +157,7 @@ func _on_started(info: Dictionary) -> void:
 	main.view.autoplay = opts.get("fuzz", "0") != "1"
 	main.view.base_speed = 30.0
 	main.view.vfx.speed = 30.0
-	print("%s MATCH you=%d players=%s" % [role, int(info["you"]), str(info["players"].map(func(p): return p["name"] + "/" + p["hero"]))])
+	print("%s MATCH you=%d players=%s" % [role, int(info["you"]), str(info["players"].map(func(p): return "%s/%s/隊%d" % [p["name"], p["hero"], p["team"]]))])
 
 
 ## 送到這台電腦的事件裡，不該有別人才看得到的東西（手牌、盜竊區、偷了什麼、牌堆內容）

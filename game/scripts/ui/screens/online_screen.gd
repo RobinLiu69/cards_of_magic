@@ -2,6 +2,7 @@ extends "res://scripts/ui/screens/screen_base.gd"
 ## 連線對戰：開房、加入與房間。
 
 const RoomCode := preload("res://scripts/net/room_code.gd")
+const Arena := preload("res://scripts/battle/arena.gd")
 const HOWTO := "同一個 Wi-Fi：房間會自動出現在「附近的房間」，點一下就能加入；沒出現的話，請主機念房號給你。\n不同網路：主機開房後按「開放外網」，成功就會多一組外網房號；路由器不支援時，大家一起使用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的房號加入。"
 
 var seats_box: VBoxContainer
@@ -290,6 +291,7 @@ func _fill_seats() -> void:
 		c.queue_free()
 	for i in Net.seats.size():
 		seats_box.add_child(_seat_row(i, Net.seats[i]))
+	seats_box.add_child(dim_label("2 對 2：同色的兩位是隊友，輪流行動。" if Net.teams_on() else "坐滿 4 人就是 2 對 2（1、3 號位一隊，2、4 號位一隊），2～3 人各自為戰。", 15))
 	if address_label != null and is_instance_valid(address_label):
 		var ips: Array = Net.lan_addresses()
 		_fill_codes()
@@ -341,6 +343,8 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 	p.custom_minimum_size = Vector2(0, 84)
 	var h := UiTheme.hbox(12)
 	p.add_child(h)
+	if occupied and Net.teams_on():
+		h.add_child(_team_tag(i % 2))
 	var hid := str(s.get("hero", ""))
 	if kind in ["host", "human"] and CardDB.heroes.has(hid):
 		var pv = PortraitView.new()
@@ -388,6 +392,15 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 			v.add_child(UiTheme.label("等待玩家加入…", 20, UiTheme.TEXT_DIM, 600))
 		_:
 			v.add_child(UiTheme.label("關閉", 20, UiTheme.TEXT_DIM, 600))
+	if Net.is_host() and occupied and i in [1, 3] and Net.teams_on():
+		var pal := UiTheme.button("當隊友", 16, 70, 40)
+		pal.tooltip_text = "和 3 號位對調，跟你同一隊"
+		pal.pressed.connect(func(): Net.swap_seats(i, 2))
+		h.add_child(pal)
+	if not Net.is_host() and i > 0 and kind in ["open", "ai"] and Net.seats.all(func(x): return x["kind"] != "closed"):
+		var sit := UiTheme.button("坐這裡", 16, 70, 40)
+		sit.pressed.connect(func(): Net.move_to(i))
+		h.add_child(sit)
 	if Net.is_host() and i > 0 and kind != "human":
 		var names := {"open": "開放", "ai": "電腦", "closed": "關閉"}
 		for k in names:
@@ -397,6 +410,19 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 			b.pressed.connect(func(): Net.set_seat_kind(i, target))
 			h.add_child(b)
 	return p
+
+
+func _team_tag(team: int) -> Control:
+	var tag := PanelContainer.new()
+	var col: Color = Arena.TEAM_COLORS[team]
+	tag.add_theme_stylebox_override("panel", UiTheme.box(col, col.darkened(0.45), 1, 3))
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag.custom_minimum_size = Vector2(54, 32)
+	var l := UiTheme.label(Arena.TEAM_NAMES[team], 17, UiTheme.CREAM, 800)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tag.add_child(l)
+	return tag
 
 
 func _on_action() -> void:

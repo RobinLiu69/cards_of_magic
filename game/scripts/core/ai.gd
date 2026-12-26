@@ -63,8 +63,9 @@ func summon_value(E, u) -> float:
 	return v
 
 
-func is_enemy(u, seat: int) -> bool:
-	return u.owner != seat
+## 隊友的單位不是敵人
+func is_enemy(E, u, seat: int) -> bool:
+	return not E.allied(u.owner, seat)
 
 
 func immune_to(E, u, kind: String, area := false) -> bool:
@@ -87,7 +88,7 @@ func damage_score(E, seat: int, u, amount: int, kind := "spell") -> float:
 	if immune_to(E, u, kind):
 		return -50.0
 	var total: int = E.eff_hp(u) + u.shield
-	if not is_enemy(u, seat):
+	if not is_enemy(E, u, seat):
 		if u.is_hero:
 			return -60.0 - amount * 3
 		return -20.0 - summon_value(E, u) * 2
@@ -110,8 +111,11 @@ func best_damage(E, seat: int, amount: int, kind := "spell") -> float:
 
 func heal_need(E, seat: int, amount: int, exclude_hero := false) -> float:
 	var best := 0.0
-	for u in E.units_of(E.players[seat]):
-		if exclude_hero and u.is_hero:
+	var units := []
+	for q in E.side_of(E.players[seat]):                # 隊友也算
+		units.append_array(E.units_of(q))
+	for u in units:
+		if exclude_hero and u.is_hero and u.owner == seat:
 			continue
 		if not E.can_heal_unit(u):
 			continue
@@ -143,7 +147,7 @@ func strongest_enemy(E, seat: int, seats: Array) -> int:
 	var best := -1
 	var best_v := -9999.0
 	for s in seats:
-		if s == seat:
+		if E.allied(s, seat):
 			continue
 		var q = E.players[s]
 		var v: float = q.hero.hp + q.hero.shield * 0.5 + q.board.size() * 3 + q.hand.size()
@@ -341,7 +345,7 @@ func score_card(E, p, c) -> float:
 				"devourer":
 					var prey := -1.0
 					for u in E.all_summons():
-						if u.owner != seat:
+						if is_enemy(E, u, seat):
 							prey = maxf(prey, damage_score(E, seat, u, 6, "effect"))
 					s += prey * 0.8 if prey > 0 else -14.0
 			s -= int(E.ENERGY_COST.get(c.id, 0)) * 3.0
@@ -405,14 +409,14 @@ func score_spell(E, p, c) -> float:
 		"blow_away":
 			var bv := 0.0
 			for u in E.all_summons():
-				if u.owner != seat:
+				if is_enemy(E, u, seat):
 					bv = maxf(bv, summon_value(E, u))
 			return bv * 2.5 - 4.0 if bv >= 5.0 else -1.0
 		"storm":
 			var n := 0
 			for s in E.other_alive_seats(seat):
 				if not E.players[s].hand.is_empty():
-					n += 1
+					n += -1 if E.allied(s, seat) else 1
 			return 6.0 + n * 6.0
 		"rockfall":
 			return area_player_score(E, seat, 3, false)
@@ -426,14 +430,14 @@ func score_spell(E, p, c) -> float:
 			for u in E.all_units():
 				if E.eff_hp(u) >= 2 or immune_to(E, u, "spell"):
 					continue
-				if u.owner != seat:
+				if is_enemy(E, u, seat):
 					best = maxf(best, 120.0 if u.is_hero else 30.0 + summon_value(E, u) * 2.0)
-				elif not u.is_hero:
+				elif not u.is_hero and u.owner == seat:
 					best = maxf(best, 6.0)
 			return best
 		"soul_chain":
 			for dv in E.all_devices():
-				if dv.owner != seat and dv.id != "holy_sword":
+				if is_enemy(E, dv, seat) and dv.id != "holy_sword":
 					return 30.0
 			return -1.0
 		"wither":
@@ -456,7 +460,7 @@ func score_spell(E, p, c) -> float:
 				return 12.0
 			var jb := -1.0
 			for u in ts:
-				if u.owner != seat:
+				if is_enemy(E, u, seat):
 					jb = maxf(jb, 35.0 + summon_value(E, u) * 2.0 if not u.is_hero else 150.0)
 			return jb
 		"hope":
@@ -520,12 +524,12 @@ func score_spell(E, p, c) -> float:
 			return 35.0 if E.has_device(p, "crow_doctor_mask") else 22.0
 		"mutation":
 			var mp := 0
-			for s in E.other_alive_seats(seat):
+			for s in E.foe_seats(seat):
 				mp = maxi(mp, E.players[s].plague)
 			return 12.0 + 4.0 * mp if mp >= 2 else -1.0
 		"bio_spread":
 			var mu := 0
-			for s in E.other_alive_seats(seat):
+			for s in E.foe_seats(seat):
 				mu = maxi(mu, E.units_of(E.players[s]).size())
 			return 14.0 + 3.0 * mu
 		# 詐術術師
@@ -544,7 +548,7 @@ func score_spell(E, p, c) -> float:
 		"covert_action":
 			var threat := 0
 			for u in E.all_units():
-				if u.owner != seat and not u.is_hero:
+				if is_enemy(E, u, seat) and not u.is_hero:
 					threat += E.eff_atk(u)
 			if threat >= p.hero.hp + p.hero.shield - 2:          # 下一輪可能會被打死：躲一回合
 				return 70.0
@@ -555,7 +559,7 @@ func score_spell(E, p, c) -> float:
 		"nm_pursuit":
 			var pb := -1.0
 			for u in E.all_units():
-				if u.owner != seat and E.eff_hp(u) + u.shield <= 1:
+				if is_enemy(E, u, seat) and E.eff_hp(u) + u.shield <= 1:
 					pb = maxf(pb, damage_score(E, seat, u, 1))
 			return pb * 0.9 - nightmare_fear(E, p, c.id) if pb > 0 else -1.0
 		"nm_scorned":
@@ -563,7 +567,7 @@ func score_spell(E, p, c) -> float:
 		"nm_shackle":
 			var sv := 0.0
 			for u in E.all_summons():
-				if u.owner != seat and not E.has_temp(u, "chained"):
+				if is_enemy(E, u, seat) and not E.has_temp(u, "chained"):
 					sv = maxf(sv, summon_value(E, u))
 			return sv * 2.2 - nightmare_fear(E, p, c.id) if sv >= 8.0 else -1.0
 		"nm_wall":
@@ -586,7 +590,7 @@ func score_spell(E, p, c) -> float:
 		"sd_haven":
 			return 18.0 + incoming(E, seat) * 0.8
 		"sd_feast":
-			return 1.5
+			return 14.0 if E.side_of(p).any(func(q): return q != p and not E.hand_locked(q)) else 1.5      # 隊友能抽四張
 		"sd_tech":
 			return 46.0
 		"sd_sorrow":
@@ -602,7 +606,7 @@ func score_spell(E, p, c) -> float:
 			return 18.0 + k * 5.0 if k >= 2 else -1.0
 		"armor_plating":
 			var hit := incoming(E, seat)
-			return 10.0 + hit * 1.8 if hit >= 6.0 and not p.plated else -1.0
+			return 10.0 + hit * 1.8 if hit >= 6.0 and p.plates.is_empty() else -1.0
 		"soul_harvest":
 			var hb := -1.0
 			for s in E.fx.harvest_seats(seat):
@@ -634,7 +638,7 @@ func nightmare_fear(E, p, id: String) -> float:
 func incoming(E, seat: int) -> float:
 	var n := 0.0
 	for u in E.all_summons():
-		if u.owner != seat and E.active(u):
+		if is_enemy(E, u, seat) and E.active(u):
 			n += E.eff_atk(u)
 	return minf(n, 20.0)
 
@@ -649,7 +653,7 @@ func incoming_from(E, seat: int) -> float:
 func area_player_score(E, seat: int, amount: int, include_hero: bool) -> float:
 	var best := -1.0
 	for q in E.alive_players():
-		if q.seat == seat:
+		if E.allied(q.seat, seat):
 			continue
 		var s := 0.0
 		var units: Array = E.units_of(q) if include_hero else q.board
@@ -669,9 +673,9 @@ func score_device(E, p, d) -> float:
 			for u in E.all_units():
 				if u.id == "fire_spirit":
 					continue
-				diff += (1.0 if u.owner != seat else -1.2)
+				diff += (1.0 if is_enemy(E, u, seat) else -1.2)
 				if not u.is_hero and E.eff_hp(u) + u.shield <= 1:
-					diff += (3.0 if u.owner != seat else -3.0)
+					diff += (3.0 if is_enemy(E, u, seat) else -3.0)
 			return diff * 5.0 if diff > 0 else -1.0
 		"stream_totem":
 			return 8.0
@@ -698,7 +702,7 @@ func score_device(E, p, d) -> float:
 			return 20.0 if p.plague >= 4 and p.hand.size() <= 2 and p.board.is_empty() else -1.0
 		"gas_device":
 			var gp := 0
-			for s in E.other_alive_seats(seat):
+			for s in E.foe_seats(seat):
 				gp = maxi(gp, E.players[s].plague)
 			return 15.0 + 4.0 * mini(gp, 5) if gp >= 2 else -1.0
 		"holy_sword":
@@ -749,7 +753,7 @@ func choose_unit(E, seat: int, req: Dictionary) -> int:
 
 
 func unit_score(E, seat: int, u, intent: String, amount: int, req: Dictionary) -> float:
-	var own: bool = u.owner == seat
+	var own: bool = not is_enemy(E, u, seat)
 	match intent:
 		"damage", "damage_area":
 			return damage_score(E, seat, u, maxi(amount, 1))
@@ -813,7 +817,8 @@ func choose_player(E, seat: int, req: Dictionary) -> int:
 	var best_s := -99999.0
 	for s in seats:
 		var q = E.players[s]
-		var own: bool = s == seat
+		var own: bool = E.allied(s, seat)
+		var mate: bool = own and s != seat
 		var v := 0.0
 		match intent:
 			"plague_add", "mutation", "gas", "bio_spread":
@@ -832,21 +837,21 @@ func choose_player(E, seat: int, req: Dictionary) -> int:
 			"damage_area_summons":
 				v = -100.0 if own else area_one(E, seat, q, int(req.get("amount", 3)), false)
 			"cleanse":
-				v = 50.0 if own else -q.plague
+				v = (40.0 if mate else 50.0) if own else -q.plague
 			"draw_other":
-				v = -(q.hero.hp + q.board.size() * 3.0)
+				v = 50.0 if mate else -(q.hero.hp + q.board.size() * 3.0)
 			"steal_hand", "steal_deck", "steal_discard", "peek_hand":
-				v = q.hand.size() * 1.5 + q.hero.hp * 0.3 + rng.randf_range(0.0, 6.0)
+				v = q.hand.size() * 1.5 + q.hero.hp * 0.3 + rng.randf_range(0.0, 6.0) - (60.0 if mate else 0.0)
 			"eavesdrop":
 				v = (-2.0 if own else q.hero.hp * 0.3) + rng.randf_range(0.0, 3.0)
 			"heal_other":
-				v = -(q.hero.hp + q.board.size() * 3.0)
+				v = 50.0 if mate else -(q.hero.hp + q.board.size() * 3.0)
 			"abyss":
-				v = 10.0 if own else (6.0 if q.faction in ["arcane", "elemental"] else 0.0)
+				v = (4.0 if mate else 10.0) if own else (6.0 if q.faction in ["arcane", "elemental"] else 0.0)
 			"bear_ask":
-				v = q.hero.hp
+				v = q.hero.hp + (100.0 if mate else 0.0)
 			"discard_other", "rps_target":
-				v = q.hand.size() * 2.0 + q.hero.hp * 0.2
+				v = q.hand.size() * 2.0 + q.hero.hp * 0.2 - (60.0 if mate else 0.0)
 			_:
 				v = -50.0 if own else q.hero.hp * 0.5 + q.board.size() * 2.0
 		if v > best_s:
@@ -886,8 +891,9 @@ func choose_option(E, seat: int, req: Dictionary) -> int:
 			return 1
 		"luggage":
 			return 0 if p.hero.hp <= 14 else 1
-		"rescue":
-			return 0
+		"rescue":                             # 救隊友；救敵人只在還有其他對手時划算（救完輪到自己）
+			var who := int(req.get("dying", seat))
+			return 0 if E.allied(who, seat) or (not E.teams_on() and E.foe_seats(seat).size() > 1) else n - 1
 		"pigeon_mode":
 			if not req.get("can_summon", false):
 				return 0
@@ -1000,7 +1006,7 @@ func choose_distribute(E, seat: int, req: Dictionary) -> Array:
 		var best_s := -99999.0
 		for uid in ts:
 			var u = E.units[uid]
-			if u.owner == seat or immune_to(E, u, "spell"):
+			if not is_enemy(E, u, seat) or immune_to(E, u, "spell"):
 				continue
 			if remaining[uid] <= 0:
 				continue
@@ -1024,7 +1030,7 @@ func choose_yesno(E, seat: int, req: Dictionary) -> bool:
 		"counter":
 			for uid in req.get("targets", []):
 				var u = E.units.get(int(uid))
-				if u != null and u.owner == seat:
+				if u != null and not is_enemy(E, u, seat):
 					return true
 			return str(req.get("spell", "")) in ["pandemic", "mutation", "judgment", "greater_fireball", "raise_dead", "united_will", "onslaught"]
 		"call_bluff":
@@ -1040,6 +1046,9 @@ func choose_yesno(E, seat: int, req: Dictionary) -> bool:
 			return sp not in ["interlude", "guidance", "pestilence", "weather_vane", "arcane_energy", "disrupt", "sd_sorrow", "nm_fortune", "eavesdrop", "pass_swap", "robbery"]
 		"bear_cost":                          # 只有自己很健康、對方不是最大威脅時，偶爾做個人情
 			var me = E.players[seat]
+			var asker := int(req.get("caster", -1))
+			if asker >= 0 and E.allied(asker, seat):          # 隊友開口：血比較多的人扛
+				return me.hero.hp - int(req.get("amount", 0)) >= 8 and me.hero.hp >= E.players[asker].hero.hp
 			if E.alive_players().size() <= 2 or me.hero.hp - int(req.get("amount", 0)) < 12:
 				return false
 			return strongest_enemy(E, seat, E.alive_seats()) != int(req.get("caster", -1)) and rng.randf() < 0.4

@@ -94,11 +94,27 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 
 
 func seat_color(seat: int) -> Color:
-	return Arena.SEAT_COLORS[seat % Arena.SEAT_COLORS.size()]
+	return Arena.seat_color(seat, players.size())
 
 
 func seat_palette(seat: int) -> String:
-	return "seat%d" % (seat % Arena.SEAT_COLORS.size())
+	return "mate%d" % seat if teams_on() and seat >= 2 else "seat%d" % (seat % 4)
+
+
+func teams_on() -> bool:
+	return players.size() == 4
+
+
+func team_of(seat: int) -> int:
+	for p in players:
+		if int(p["seat"]) == seat:
+			return int(p.get("team", seat))
+	return -1
+
+
+## 不是自己的隊友
+func is_mate(seat: int) -> bool:
+	return local_seat >= 0 and seat != local_seat and team_of(seat) == team_of(local_seat)
 
 
 func player_name(seat: int) -> String:
@@ -576,7 +592,7 @@ func _ev_turn(ev: Dictionary) -> void:
 	_chain = 0
 	var mine := seat == local_seat
 	Sfx.play("turn")
-	hud.turn_banner("你的回合" if mine else "%s 的回合" % player_name(seat), UiTheme.HEAD if mine else seat_color(seat))
+	hud.turn_banner("你的回合" if mine else ("隊友 %s 的回合" if is_mate(seat) else "%s 的回合") % player_name(seat), UiTheme.HEAD if mine else seat_color(seat))
 	var h = units.get(hero_uid(seat))
 	if h != null:
 		vfx.magic_circle(h.global_position, seat_palette(seat), 1.7, 1.0)
@@ -942,10 +958,12 @@ func _ev_eliminated(ev: Dictionary) -> void:
 	hud.popup_center("%s 被淘汰了！" % player_name(seat), Color(1.0, 0.5, 0.45), 44)
 	await vfx.wait(0.9)
 	if seat == local_seat and not finished:
-		var alive := alive_seats()
-		alive.erase(seat)
-		if alive.size() > 1:
-			hud.show_game_over("你被淘汰了", "可以繼續觀看其他玩家對戰", Color(1.0, 0.5, 0.45),
+		var left := {}
+		for s in alive_seats():
+			if s != seat:
+				left[team_of(s)] = true
+		if left.size() > 1:
+			hud.show_game_over("你被淘汰了", "隊友還在場上，打贏了你也算贏" if left.has(team_of(seat)) else "可以繼續觀看其他玩家對戰", Color(1.0, 0.5, 0.45),
 				[["繼續觀戰", func(): hud.overlay.queue_free()], ["離開", func(): ui_leave()]])
 
 
@@ -955,23 +973,26 @@ func _ev_game_over(ev: Dictionary) -> void:
 	finished = true
 	var winner := int(ev.get("winner", -1))
 	await vfx.wait(0.6)
-	var won := winner >= 0 and winner == local_seat
+	var winners: Array = ev.get("winners", [winner] if winner >= 0 else []).map(func(x): return int(x))
+	var won := local_seat in winners
 	var reward := 0
 	if local_seat >= 0 and callbacks.has("record") and (callbacks["record"] as Callable).is_valid():
 		reward = int(callbacks["record"].call(won))
 	Sfx.play_music("")
 	Sfx.play("victory" if won else "defeat")
-	if winner >= 0:
-		var h = units.get(hero_uid(winner))
-		if h != null:
-			vfx.magic_circle(h.global_position, seat_palette(winner), 2.2, 2.4)
+	for w in winners:
+		var h = units.get(hero_uid(w))
+		if h != null and not h.dying:
+			vfx.magic_circle(h.global_position, seat_palette(w), 2.2, 2.4)
 			h.anim.play("cheer", 2.2)
 			arena.cheer(40)
 			for i in 3:
-				vfx.burst(h.center_position() + Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)), ["holy", seat_palette(winner), "paper"][i], 40, 6.0, 0.24, 1.8, Vector3(0, -4, 0), 180.0, Vector3.UP, 0.3, VFX.STAR if i == 0 else VFX.LEAF)
+				vfx.burst(h.center_position() + Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)), ["holy", seat_palette(w), "paper"][i], 40, 6.0, 0.24, 1.8, Vector3(0, -4, 0), 180.0, Vector3.UP, 0.3, VFX.STAR if i == 0 else VFX.LEAF)
 	var title := "勝利！" if won else ("平手" if winner < 0 else "敗北")
 	var sub := ""
-	if winner >= 0 and not won:
+	if teams_on() and winner >= 0:
+		sub = "%s獲勝：%s" % [Arena.TEAM_NAMES[team_of(winner)], "、".join(winners.map(func(w): return player_name(w)))]
+	elif winner >= 0 and not won:
 		sub = "%s（%s）獲勝" % [player_name(winner), CardDB.hero_name(_hero_of(winner))]
 	if str(ev.get("reason", "")) == "cap":
 		sub += "（達到回合上限，以血量判定）"
