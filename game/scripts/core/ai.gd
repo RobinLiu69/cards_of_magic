@@ -428,7 +428,7 @@ func score_spell(E, p, c) -> float:
 		"soul_drain":
 			var best := -1.0
 			for u in E.all_units():
-				if E.eff_hp(u) >= 2 or immune_to(E, u, "spell"):
+				if E.eff_hp(u) > 2 or immune_to(E, u, "spell"):
 					continue
 				if is_enemy(E, u, seat):
 					best = maxf(best, 120.0 if u.is_hero else 30.0 + summon_value(E, u) * 2.0)

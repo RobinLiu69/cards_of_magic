@@ -258,7 +258,7 @@ func sheal(ctx: Dictionary, target, base: int) -> int:
 
 
 func soul_drain_targets() -> Array:
-	return E.all_units().filter(func(u): return E.eff_hp(u) < 2)
+	return E.all_units().filter(func(u): return E.eff_hp(u) <= 2)
 
 
 func redemption_pool(p) -> Array:
@@ -585,7 +585,7 @@ func a_shadow_strike(ctx: Dictionary) -> void:
 
 
 func c_soul_drain(ctx: Dictionary) -> bool:
-	return await pick_unit(ctx, "t", soul_drain_targets(), "靈魂汲取：選擇血量低於 2 的單位獻祭", "kill")
+	return await pick_unit(ctx, "t", soul_drain_targets(), "靈魂汲取：選擇血量 2 以下的單位獻祭", "kill")
 
 
 func a_soul_drain(ctx: Dictionary) -> void:

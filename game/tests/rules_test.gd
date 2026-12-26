@@ -92,6 +92,7 @@ func _init() -> void:
 	await team_tests()
 	await device_tests()
 	await twin_tests()
+	await drain_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -727,6 +728,28 @@ func twin_tests() -> void:
 	var gone = give(0, "twin_demon", "discard")
 	await play(0, give(0, "twin_demon"))
 	ok(gone.zone == "discard" and a.board.size() == 1, "從手牌召喚只看牌庫")
+
+
+func drain_tests() -> void:
+	fresh(["lelaiye", "patty"])
+	var a = E.players[0]
+	var b = E.players[1]
+	var two = give(1, "water_spirit", "board")
+	two.hp = 2
+	var three = give(1, "fire_spirit", "board")
+	three.hp = 3
+	b.hero.hp = 3
+	var ts: Array = E.fx.soul_drain_targets()
+	ok(two in ts and not (three in ts) and not (b.hero in ts), "靈魂汲取：血量 2 可以選，3 不行")
+	var n: int = a.hand.size()
+	ctl[0].answers = {"kill": two.uid}
+	await play(0, give(0, "soul_drain"))
+	ok(two.zone == "sacrificed" and a.hand.size() == n + 1, "獻祭血量 2 的敵方單位，抽一張")
+	var mine = give(0, "rabbit", "board")
+	n = a.hand.size()
+	ctl[0].answers = {"kill": mine.uid}
+	await play(0, give(0, "soul_drain"))
+	ok(mine.zone == "sacrificed" and a.hand.size() == n + 2, "獻祭自己的滿血兔子（2 血），抽兩張")
 
 
 func team_tests() -> void:
