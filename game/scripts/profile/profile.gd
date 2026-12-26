@@ -40,6 +40,7 @@ func default_data() -> Dictionary:
 			"fullscreen": false, "ai_level": 1, "port": 24680,
 		},
 		"stats": {"games": 0, "wins": 0, "packs": 0},
+		"story": {},                                        # 章 → {page, done}；won：打贏過的劇情對戰
 	}
 
 
@@ -125,6 +126,32 @@ func setting(key: String, default = null):
 func set_setting(key: String, value) -> void:
 	data["settings"][key] = value
 	save_profile()
+
+
+## 故事讀到第幾頁（0 起算）
+func story_page(chapter: String) -> int:
+	return int(data["story"].get(chapter, {}).get("page", 0))
+
+
+func story_done(chapter: String) -> bool:
+	return bool(data["story"].get(chapter, {}).get("done", false))
+
+
+func story_mark(chapter: String, page: int, done := false) -> void:
+	if story_page(chapter) == page and (story_done(chapter) or not done):
+		return
+	data["story"][chapter] = {"page": page, "done": done or story_done(chapter)}
+	save_profile()
+
+
+func story_won(battle: String) -> bool:
+	return battle in data["story"].get("won", [])
+
+
+func story_win(battle: String) -> void:
+	if not story_won(battle):
+		data["story"]["won"] = data["story"].get("won", []) + [battle]
+		save_profile()
 
 
 func player_name() -> String:

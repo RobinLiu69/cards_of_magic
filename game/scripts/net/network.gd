@@ -18,7 +18,7 @@ const DeckRules := preload("res://scripts/core/deck_rules.gd")
 const Discovery := preload("res://scripts/net/discovery.gd")
 const RoomCode := preload("res://scripts/net/room_code.gd")
 
-const PROTOCOL := 4
+const PROTOCOL := 5
 const DEFAULT_PORT := 24680
 const MAX_SEATS := 4
 const CHAT_MAX := 200

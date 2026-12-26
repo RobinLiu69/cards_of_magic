@@ -91,7 +91,7 @@ static func duel_hall(parent: Node3D, radius: float) -> Dictionary:
 	var back := -(radius + 4.6)
 	wall(parent, Vector3(0, 0, back), PI, "B.WBWB.W.B".substr(0, 9) if radius < 10.0 else "WB.WBWB.WBW")
 	for sx in [-1.0, 1.0]:
-		wall(parent, Vector3(sx * (radius + 9.0), 0, -4.0), -sx * PI / 2, "BWBWB")
+		wall(parent, Vector3(sx * (radius + 9.0), 0, -4.0), sx * PI / 2, "BWBWB")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
 	# 場邊的學生：站在木板外
@@ -114,4 +114,49 @@ static func duel_hall(parent: Node3D, radius: float) -> Dictionary:
 		var a := -PI / 2 + lerpf(-1.7, 1.7, i / 5.0)
 		var p := Vector3(cos(a), 0, sin(a)) * (radius + 0.45)
 		out["lamps"].append(prop(parent, "lamp", p, 0.0, Vector3.ONE * 1.12))
+	return out
+
+## 石磚地。ring_r：地上刻圓的半徑，30 以上等於沒有圓
+static func stone_floor(parent: Node3D, ring_r := 30.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var m := PlaneMesh.new()
+	m.size = Vector2(90, 90)
+	mi.mesh = m
+	var fm := ShaderMaterial.new()
+	fm.shader = preload("res://shaders/floor.gdshader")
+	fm.set_shader_parameter("floor_tex", preload("res://assets/textures/floor.png"))
+	fm.set_shader_parameter("noise_tex", preload("res://assets/textures/noise.png"))
+	fm.set_shader_parameter("ring_r", ring_r)
+	mi.material_override = fm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+## 穿堂：兩排高窗與尖拱，學生三三兩兩看著 look。回傳學生的動畫控制
+static func nave(parent: Node3D, look: Vector3) -> Array:
+	var out := []
+	stone_floor(parent)
+	var z := 12.0
+	var i := 0
+	while z > -31.0:
+		for sx in [-1.0, 1.0]:
+			var yaw: float = sx * PI / 2           # 正面（窗格、旗面）朝走道
+			var w := prop(parent, "wall_window" if i % 2 == 0 else "wall_plain", Vector3(sx * 6.2, 0, z), yaw)
+			for g in w.find_children("*", "GeometryInstance3D", true, false):       # 牆不擋光，地上只留下柱子之間的光帶
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			prop(parent, "pillar", Vector3(sx * 5.75, 0, z - 2.0), yaw)
+			if i % 2 == 1:
+				banner(parent, Vector3(sx * 5.62, 6.4, z), yaw, Vector2(1.7, 4.5))
+		prop(parent, "nave_arch", Vector3(0, 0, z - 2.0))
+		z -= 4.0
+		i += 1
+	wall(parent, Vector3(0, 0, -33.0), PI, "WWW")
+	for p in [[-4.6, -6.6], [4.7, -10.4], [-4.7, -14.4], [4.7, -18.4]]:
+		prop(parent, "lamp", Vector3(p[0], 0, p[1]), 0.0, Vector3.ONE * 1.15)
+	prop(parent, "wand_rack", Vector3(5.2, 0, -7.6), PI / 2)
+	# 下課的學生：三三兩兩靠在柱邊看熱鬧
+	var spots := [[4.2, -1.4, 2], [4.75, -2.3, 0], [3.9, -7.6, 4], [-3.6, -5.4, 1], [-4.4, -4.6, 3], [-3.9, -9.8, 5], [-3.0, -10.4, 0], [1.4, -12.5, 2], [2.2, -13.1, 1], [-0.8, -17.5, 4], [0.1, -18.0, 3]]
+	for s in spots:
+		out.append(student(parent, s[2], Vector3(s[0], 0, s[1]), look, 0.96))
 	return out

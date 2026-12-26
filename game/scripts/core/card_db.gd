@@ -5,6 +5,7 @@ extends Node
 
 const CARDS_PATH := "res://data/cards.json"
 const CONFIG_PATH := "res://data/game_config.json"
+const STORY_PATH := "res://data/story.json"
 
 ## 不放入牌組的卡（由規則自動提供）
 ## 千變裝置的五種強化
@@ -55,6 +56,9 @@ var hero_ids: Array = []
 var element_names := {}
 var type_names := {}
 var config := {}
+var story := {}                  # 故事模式：章節、劇情對戰
+var story_cards := {}            # 只在故事裡出場的英雄與卡牌：不進收藏、不能組牌，也不影響連線的資料比對
+var story_heroes := {}
 var loaded := false
 
 
@@ -78,6 +82,11 @@ func load_all() -> void:
 		cards[c["id"]] = c
 		card_ids.append(c["id"])
 	config = _read_json(CONFIG_PATH)
+	story = _read_json(STORY_PATH)
+	for h in story.get("heroes", []):
+		story_heroes[h["id"]] = h
+	for c in story.get("cards", []):
+		story_cards[c["id"]] = c
 	loaded = true
 
 
@@ -96,7 +105,13 @@ func _read_json(path: String) -> Dictionary:
 func card(id: String) -> Dictionary:
 	if cards.has(id):
 		return cards[id]
-	return heroes.get(id, {})
+	if heroes.has(id):
+		return heroes[id]
+	return story_heroes.get(id, story_cards.get(id, {}))
+
+
+func is_hero(id: String) -> bool:
+	return heroes.has(id) or story_heroes.has(id)
 
 
 func card_name(id: String) -> String:
@@ -108,7 +123,7 @@ func faction_name(id: String) -> String:
 
 
 func hero_name(id: String) -> String:
-	return str(heroes.get(id, {}).get("name", id))
+	return str(card(id).get("name", id)) if is_hero(id) else id
 
 
 func faction_color(id) -> Color:

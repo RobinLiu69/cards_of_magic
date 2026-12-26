@@ -39,9 +39,11 @@ func tween() -> Tween:
 
 
 func free_later(n: Node, t: float) -> void:
+	var id := n.get_instance_id()                     # 只記編號：場景先收掉時，節點可能已經不在了
 	root.get_tree().create_timer(t / speed + 0.1, false).timeout.connect(func():
-		if is_instance_valid(n):
-			n.queue_free())
+		var x = instance_from_id(id)
+		if x != null:
+			x.queue_free())
 
 
 func shake(amount: float) -> void:
@@ -628,13 +630,13 @@ func chain(from: Vector3, to: Vector3, pal: String, dur := 0.9) -> void:
 
 
 ## 從 from 吸取靈魂到 to
-func soul_stream(from: Vector3, to: Vector3, pal: String, count := 6, dur := 0.7) -> void:
+func soul_stream(from: Vector3, to: Vector3, pal: String, count := 6, dur := 0.7, size := 0.15) -> void:
 	for i in count:
 		var f := from + Vector3(randf_range(-0.3, 0.3), randf_range(0, 0.6), randf_range(-0.3, 0.3))
 		if i == count - 1:
-			await projectile(f, to, pal, 0.15, dur, randf_range(0.5, 1.5))
+			await projectile(f, to, pal, size, dur, randf_range(0.5, 1.5))
 		else:
-			projectile(f, to, pal, 0.15, dur, randf_range(0.5, 1.5))
+			projectile(f, to, pal, size, dur, randf_range(0.5, 1.5))
 			await wait(0.06)
 
 

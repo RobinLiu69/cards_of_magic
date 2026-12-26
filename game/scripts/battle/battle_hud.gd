@@ -35,6 +35,7 @@ var piles_btn: Button
 var log_btn: Button
 var menu_btn: Button
 var turn_label: Label
+var top_bar: HBoxContainer
 var prompt_panel: PanelContainer
 var prompt_label: Label
 var prompt_cancel: Button
@@ -91,6 +92,13 @@ func setup(battle_view, player_list: Array, me: int) -> void:
 	root.add_child(util_layer)
 
 
+## 劇情對戰：在輪次旁邊寫著這一場要做什麼
+func show_goal(text: String) -> void:
+	var slip := UiTheme.panel("ui_slip_on")
+	slip.add_child(UiTheme.label("目標：" + text, 19, UiTheme.HEAD, 700))
+	top_bar.add_child(slip)
+
+
 func screen_size() -> Vector2:
 	return root.get_viewport_rect().size if root != null else Vector2(1600, 900)
 
@@ -105,6 +113,7 @@ func _build_top() -> void:
 	var slip := UiTheme.panel("ui_slip")
 	slip.add_child(turn_label)
 	bar.add_child(slip)
+	top_bar = bar
 	var right := UiTheme.hbox(8)
 	right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	right.position = Vector2(-340, 10)
@@ -364,7 +373,7 @@ func update_state(s: Dictionary) -> void:
 	if not me.is_empty() and me.has("hand"):
 		set_hand(me["hand"])
 		set_stolen(me.get("stolen", []))
-		power_btn.tooltip_text = "%s：%s" % [CardDB.hero_name(str(me["hero"])), str(CardDB.heroes[str(me["hero"])].get("ability", ""))]
+		power_btn.tooltip_text = "%s：%s" % [CardDB.hero_name(str(me["hero"])), str(CardDB.card(str(me["hero"])).get("ability", ""))]
 
 
 ## 詐術術師與夢境行者留在身上的效果

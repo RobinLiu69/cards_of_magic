@@ -4,6 +4,7 @@
 
 ![兩人對戰](docs/images/duel.jpg)
 
+- 故事模式：萊茵在魔法學院的三章故事，每一段都有 3D 場景，途中的四場對決可以親自打
 - 1 對 1、三人混戰或 2 對 2：單人打電腦，或開房跟朋友連線（空位可以放電腦，房間裡可以換隊）
 - 組牌組、抽卡包、用粉塵合成、圖鑑與英雄故事
 - 卡牌內容見 [卡牌設計總表](docs/cards.md)，規則與每張卡的判定見 [規則](docs/rules.md)，畫風與素材製作見 [美術設定](docs/art_direction.md)
@@ -15,6 +16,10 @@
 | 隕落戰士 | 詐術術師對夢境行者 | 連線房間 |
 | --- | --- | --- |
 | ![隕落戰士](docs/images/fallen.jpg) | ![詐術術師對夢境行者](docs/images/trickster_dream.jpg) | ![連線房間](docs/images/lobby.jpg) |
+
+| 故事模式 | 章節 | 劇情對戰 |
+| --- | --- | --- |
+| ![故事模式](docs/images/story.jpg) | ![章節](docs/images/story_chapters.jpg) | ![劇情對戰](docs/images/story_battle.jpg) |
 
 ## 執行
 
@@ -66,6 +71,8 @@ godot --path game
 | --- | --- |
 | `game/data/cards.json` | 卡牌資料，遊戲與總表共用 |
 | `game/data/game_config.json` | 稀有度、張數例外、入門牌組、抽卡價格與機率 |
+| `game/data/story.json` | 故事模式的章節文字、劇情對戰的開場與目標 |
+| `game/scripts/story/` | 故事模式的分鏡、3D 場景與文字框 |
 | `game/scripts/core/` | 規則引擎、卡牌效果、電腦對手 |
 | `game/scripts/net/` | 房間與連線 |
 | `game/scripts/battle/` | 3D 戰場、怪物模型、法術特效、對戰介面 |
@@ -135,6 +142,13 @@ godot --headless --path game -s tests/room_test.gd
 
 ```bash
 godot --headless --path game --fixed-fps 12 tests/click_test.tscn -- --hero=sadin --opponents=1 --speed=6
+```
+
+檢查故事資料與每一場劇情對戰，或讓程式用滑鼠把一章從頭點到尾（`--chapter` 從 0 起算）：
+
+```bash
+godot --headless --path game -s tests/story_test.gd
+godot --headless --path game --fixed-fps 15 tests/story_ui_test.tscn -- --chapter=0 --speed=8 --wait=0.1
 ```
 
 在同一台電腦測試連線，先開主機：

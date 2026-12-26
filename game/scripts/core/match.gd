@@ -19,11 +19,13 @@ var aborted := false
 
 
 ## seat_list: [{"kind": "local"/"ai"/"remote", "name", "hero", "deck": [卡牌 id], "peer": int, "ai_level": int}]
-func start(seat_list: Array, seed_value := -1) -> void:
+func start(seat_list: Array, seed_value := -1, scenario := {}) -> void:
 	seats = seat_list
 	var cfg := {"seed": seed_value if seed_value >= 0 else randi(), "players": []}
 	for s in seat_list:
 		cfg["players"].append({"name": str(s["name"]), "hero": str(s["hero"]), "deck": (s["deck"] as Array).duplicate()})
+	if not scenario.is_empty():
+		cfg["scenario"] = scenario
 	E = EngineScript.new()
 	E.setup(CardDB, cfg)
 	for i in seat_list.size():
@@ -49,7 +51,7 @@ func info() -> Dictionary:
 	for i in seats.size():
 		var s: Dictionary = seats[i]
 		var hid := str(s["hero"])
-		plist.append({"seat": i, "team": EngineScript.team_of(i, seats.size()), "name": str(s["name"]), "hero": hid, "faction": str(CardDB.heroes[hid].get("faction", "")), "kind": str(s.get("kind", "ai"))})
+		plist.append({"seat": i, "team": EngineScript.team_of(i, seats.size()), "name": str(s["name"]), "hero": hid, "faction": str(CardDB.card(hid).get("faction", "")), "kind": str(s.get("kind", "ai"))})
 	return {"you": local_seat, "players": plist}
 
 

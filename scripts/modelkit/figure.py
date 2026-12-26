@@ -516,7 +516,10 @@ class Figure:
 
         def bone(P, U, V):
             t, q = smooth(0.12, 0.35, V), smooth(0.45, 0.8, V)
-            return {bones[0]: 1 - t, bones[1]: t * (1 - q), bones[2]: t * q}
+            out = {}
+            for b, w in zip(bones, (1 - t, t * (1 - q), t * q)):      # 同一根骨頭可能出現兩次（短披肩），權重要相加
+                out[b] = out.get(b, 0) + w
+            return out
         cloth(self.m, fn, col, lining, nu, nv, bone=bone, trim=trim, side=side, th=th)
 
     def collar(self, col, h=0.13, r=(0.085, 0.125), a=(30, 330), lining=None, trim=None, lean=0.0, pts=0.0, y0=None, nu=26, nv=6):

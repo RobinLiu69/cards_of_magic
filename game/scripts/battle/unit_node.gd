@@ -96,7 +96,7 @@ func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> 
 
 static func palette_for(id: String, unit_kind := "summon") -> String:
 	if unit_kind == "hero":
-		var f = CardDB.heroes.get(id, {}).get("faction")
+		var f = CardDB.card(id).get("faction")
 		return Ink.palette_of(str(f) if f != null else "")
 	var c: Dictionary = CardDB.card(id)
 	return Ink.palette_of(str(c.get("faction", "")), str(c.get("element", "")))
@@ -607,6 +607,17 @@ func fall(speed := 1.0) -> void:
 	tw.tween_method(func(v: float): ModelLib.set_param(mats, "desat", v), 0.0, 1.0, 1.1 / speed)
 	tw.tween_method(func(v: float): ModelLib.set_param(mats, "tint", Color.WHITE.lerp(Color(1.5, 1.42, 1.25), v)), 0.0, 1.0, 1.1 / speed)
 	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("team", team_color.lerp(Color(0.45, 0.42, 0.42), v)), 0.0, 1.0, 0.8 / speed)
+
+
+## 往旁邊跳開，再跳回原位
+func dodge(speed := 1.0) -> void:
+	var base := holder.position
+	var side := base + Vector3(-1.5, 0, 0.25)
+	var tw := create_tween()
+	tw.tween_interval(0.12 / speed)
+	for leg in [[base, side, 0.34, 0.0], [side, base, 0.40, 0.75]]:
+		tw.tween_interval(float(leg[3]) / speed)
+		tw.tween_method(func(k: float): holder.position = (leg[0] as Vector3).lerp(leg[1], smoothstep(0.0, 1.0, k)) + Vector3(0, sin(k * PI) * 0.8, 0), 0.0, 1.0, float(leg[2]) / speed)
 
 
 func move_to(pos: Vector3, speed := 1.0) -> void:

@@ -4,6 +4,7 @@ extends Node
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const Backdrop := preload("res://scripts/ui/menu_backdrop.gd")
 const BattleView := preload("res://scripts/battle/battle_view.gd")
+const Story := preload("res://scripts/story/story.gd")
 const MatchScript := preload("res://scripts/core/match.gd")
 const SCREENS := {
 	"menu": preload("res://scripts/ui/screens/menu_screen.gd"),
@@ -15,7 +16,10 @@ const SCREENS := {
 	"shop": preload("res://scripts/ui/screens/shop_screen.gd"),
 	"settings": preload("res://scripts/ui/screens/settings_screen.gd"),
 	"help": preload("res://scripts/ui/screens/help_screen.gd"),
+	"story": preload("res://scripts/ui/screens/story_screen.gd"),
+	"story_read": preload("res://scripts/ui/screens/story_read_screen.gd"),
 }
+const OWN_WORLD := ["story_read"]          # 自己有 3D 場景、不用穿堂當背景的畫面
 
 var backdrop: Node3D = null
 var layer: CanvasLayer
@@ -70,7 +74,9 @@ func show_screen(id: String, args := {}) -> void:
 	if screen != null:
 		screen.queue_free()
 		screen = null
-	if backdrop == null:
+	if id in OWN_WORLD:
+		_drop_backdrop()
+	elif backdrop == null:
 		backdrop = Backdrop.new()
 		add_child(backdrop)
 	Sfx.play_music("menu")
@@ -82,6 +88,12 @@ func show_screen(id: String, args := {}) -> void:
 	root.add_child(screen)
 	screen.open(args)
 	_fade_in(0.25)
+
+
+func _drop_backdrop() -> void:
+	if backdrop != null:
+		backdrop.queue_free()
+		backdrop = null
 
 
 func _fade_in(dur: float) -> void:
@@ -173,9 +185,7 @@ func _enter_battle() -> void:
 		screen.queue_free()
 		screen = null
 	screen_name = "battle"
-	if backdrop != null:
-		backdrop.queue_free()
-		backdrop = null
+	_drop_backdrop()
 	view = BattleView.new()
 	add_child(view)
 
@@ -195,6 +205,34 @@ func start_local(seats: Array) -> void:
 		"leave": func(): show_screen("menu"),
 		"rematch": func(): start_local(last_local_seats),
 		"record": Profile.record_game,
+	})
+	_fade_in(0.6)
+
+
+## 故事裡的對戰：開場與規則由 data/story.json 決定，不給金幣也不計戰績
+func start_story(id: String) -> void:
+	_enter_battle()
+	match_node = MatchScript.new()
+	add_child(match_node)
+	match_node.events.connect(view.push_events)
+	match_node.request.connect(view.push_request)
+	match_node.start(Story.seats(CardDB, id, int(Profile.setting("ai_level", 1))), -1, Story.scenario(CardDB, id))
+	var m = match_node
+	var b := Story.battle(CardDB, id)
+	var w := Story.where(CardDB, id)
+	view.setup(match_node.info(), match_node.answer, {
+		"concede": func(): m.concede(m.local_seat),
+		"leave": func(): show_screen("story"),
+		"leave_text": "返回章節",
+		"story": {
+			"chapter": "%s　%s" % [Story.chapters(CardDB)[w[0]]["no"], b["title"]],
+			"goal": str(b["goal_text"]),
+			"beats": Story.beat_count(CardDB, id),
+			"page": func(i: int): return Story.beat_page(CardDB, id, i),
+			"won": func(): Profile.story_win(id),
+			"retry": func(): start_story(id),
+			"next": func(): show_screen("story_read", {"chapter": w[0], "page": w[1] + 1 + Story.beat_count(CardDB, id)}),
+		},
 	})
 	_fade_in(0.6)
 

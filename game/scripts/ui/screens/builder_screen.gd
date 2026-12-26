@@ -164,6 +164,10 @@ func _limit(cid: String) -> int:
 
 func _add(cid: String) -> void:
 	var have := int(deck["cards"].get(cid, 0))
+	if have == 0 and _limit(cid) > 0 and str(CardDB.card(cid).get("type", "")) == "quest":
+		for q in DeckRules.quests_in(CardDB, deck):          # 任務只能選一個：點另一個就是換成它
+			deck["cards"].erase(q)
+			main.toast("任務只能選一個，「%s」換成「%s」" % [CardDB.card_name(q), CardDB.card_name(cid)])
 	if DeckRules.count(deck) >= DeckRules.DECK_SIZE:
 		main.toast("牌組已經有 20 張了")
 		Sfx.play("error", -6.0)
@@ -240,6 +244,8 @@ func _auto_fill() -> void:
 			if DeckRules.count(deck) >= DeckRules.DECK_SIZE:
 				break
 			var have := int(deck["cards"].get(cid, 0))
+			if have == 0 and str(CardDB.card(cid).get("type", "")) == "quest" and not DeckRules.quests_in(CardDB, deck).is_empty():
+				continue
 			if have < mini(_limit(cid), 4 if guard < 8 else 99) and have < guard:
 				deck["cards"][cid] = have + 1
 	dirty = true

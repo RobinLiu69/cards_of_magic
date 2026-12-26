@@ -54,7 +54,7 @@ func _build() -> void:
 	var db = CardDB
 	var d: Dictionary = db.card(card_id)
 	var rarity: String = db.rarity(card_id) if db.cards.has(card_id) else "common"
-	var hero: bool = db.heroes.has(card_id)
+	var hero: bool = db.is_hero(card_id)
 	_root = Control.new()
 	_root.scale = Vector2(card_scale, card_scale)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE

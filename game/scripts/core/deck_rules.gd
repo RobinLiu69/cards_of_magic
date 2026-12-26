@@ -1,5 +1,5 @@
 extends RefCounted
-## 牌組規則：20 張、單一派系、每張最多 2 張（兔子 4 張、奧術能量與亡魂碎片不限、任務 1 張）。
+## 牌組規則：20 張、單一派系、每張最多 2 張（兔子 4 張、奧術能量與亡魂碎片不限）；任務整副牌只能選一個。
 ## 牌組格式：{"name": String, "hero": hero_id, "cards": {card_id: count}}
 
 const DECK_SIZE := 20
@@ -10,6 +10,12 @@ static func count(deck: Dictionary) -> int:
 	for k in deck.get("cards", {}):
 		n += int(deck["cards"][k])
 	return n
+
+
+## 牌組裡的任務（合法的牌組最多一個）
+static func quests_in(db, deck: Dictionary) -> Array:
+	var cards: Dictionary = deck.get("cards", {})
+	return cards.keys().filter(func(cid): return int(cards[cid]) > 0 and str(db.card(cid).get("type", "")) == "quest")
 
 
 static func faction_of(db, deck: Dictionary) -> String:
@@ -44,6 +50,9 @@ static func validate(db, deck: Dictionary, collection = null) -> Array:
 			errors.append("「%s」最多 %d 張" % [db.card_name(cid), db.max_copies(cid)])
 		if collection != null and n > int(collection.get(cid, 0)):
 			errors.append("「%s」收藏不足（擁有 %d 張）" % [db.card_name(cid), int(collection.get(cid, 0))])
+	var quests := quests_in(db, deck)
+	if quests.size() > 1:
+		errors.append("任務只能選一個（目前有%s）" % "、".join(quests.map(func(q): return "「%s」" % db.card_name(q))))
 	return errors
 
 
@@ -80,6 +89,8 @@ static func random_deck(db, faction: String, rng: RandomNumberGenerator, hero :=
 		var cid: String = pool[rng.randi_range(0, pool.size() - 1)]
 		var limit: int = mini(db.max_copies(cid), 6)
 		if int(cards.get(cid, 0)) >= limit:
+			continue
+		if str(db.card(cid).get("type", "")) == "quest" and not quests_in(db, {"cards": cards}).is_empty():
 			continue
 		cards[cid] = int(cards.get(cid, 0)) + 1
 		total += 1

@@ -10,6 +10,7 @@ extends RefCounted
 signal flushed(batch: Array)
 
 const EffectsScript := preload("res://scripts/core/effects.gd")
+const ScenarioScript := preload("res://scripts/core/scenario.gd")
 
 const MAX_HP := 20
 const MAX_BOARD := 5
@@ -160,11 +161,12 @@ var pending: Array = []
 var controllers := {}
 var req_counter := 0
 var conceded: Array = []
+var scenario = null             # 劇情對戰的規則（scenario.gd）；一般對戰是 null
 
 
 # ---------------------------------------------------------------- 建立
 
-## config = {"seed": int, "players": [{"name", "hero", "deck": [card ids]}]}
+## config = {"seed": int, "players": [{"name", "hero", "deck": [card ids]}], "scenario": 劇情對戰資料（可省略）}
 func setup(card_db, config: Dictionary) -> void:
 	db = card_db
 	rng.seed = int(config.get("seed", randi()))
@@ -177,7 +179,7 @@ func setup(card_db, config: Dictionary) -> void:
 		p.team = team_of(i, plist.size())
 		p.name = str(pc.get("name", "玩家%d" % (i + 1)))
 		p.hero_id = str(pc["hero"])
-		p.faction = str(db.heroes[p.hero_id].get("faction", ""))
+		p.faction = str(db.card(p.hero_id).get("faction", ""))
 		var h := new_card(p.hero_id, i)
 		h.is_hero = true
 		h.zone = "hero"
@@ -189,6 +191,8 @@ func setup(card_db, config: Dictionary) -> void:
 			c.zone = "deck"
 			p.deck.append(c)
 		players.append(p)
+	if config.has("scenario"):
+		scenario = ScenarioScript.new(self, config["scenario"])
 
 
 ## 四人時座位 0、2 一隊，1、3 一隊，兩隊輪流行動；其他人數各自為戰
@@ -397,6 +401,8 @@ func is_legal(legal: Dictionary, a: Dictionary) -> bool:
 ## 回傳 Card 或 null
 func choose_unit(seat: int, cands: Array, prompt: String, cancellable: bool, intent: String, amount := 0, extra := {}):
 	cands = cands.filter(func(c): return not charm_blocks(seat, null, c))
+	if scenario != null:
+		cands = scenario.targets(seat, cands)
 	if cands.is_empty():
 		return null
 	var ids := []
@@ -455,6 +461,8 @@ func choose_cards(seat: int, cards: Array, mn: int, mx: int, prompt: String, can
 ## 分配 total 次（可重複目標）；回傳 Card 陣列；可取消時取消回傳 null
 func distribute(seat: int, cands: Array, total: int, prompt: String, intent: String, cancellable := false):
 	cands = cands.filter(func(c): return not charm_blocks(seat, null, c))
+	if scenario != null:
+		cands = scenario.targets(seat, cands)
 	if cands.is_empty() or total <= 0:
 		return []
 	var ids := []
@@ -848,6 +856,10 @@ func pregame() -> void:
 	for p in players:
 		plist.append({"seat": p.seat, "team": p.team, "name": p.name, "hero": p.hero_id, "faction": p.faction})
 	emit_ev({"t": "start", "players": plist})
+	if scenario != null:
+		scenario.begin()
+		sync()
+		return
 	for p in players:
 		if hand_locked(p):
 			refill_hand(p)
@@ -855,8 +867,8 @@ func pregame() -> void:
 			draw(p, OPENING_HAND)
 	for p in players:
 		var qs: Array = p.deck.filter(func(c): return ctype(c) == "quest")
-		for q in qs:
-			await place_quest(p, q)
+		if not qs.is_empty():                # 任務只能選一個（牌組規則已經擋掉兩個的情況）
+			await place_quest(p, qs[0])
 	current = rng.randi_range(0, players.size() - 1)
 	first_seat = current
 	note("由 %s 先攻" % players[current].name)
@@ -883,6 +895,8 @@ func take_turn(seat: int) -> void:
 	note("—— %s 的回合（第 %d 輪）——" % [p.name, round_number])
 	sync()
 	await start_phase(p)
+	if scenario != null:
+		scenario.on_turn(p)
 	await check_deaths()
 	sync()
 	var n := 0
@@ -898,6 +912,8 @@ func take_turn(seat: int) -> void:
 			break
 		await perform(p, act)
 		await check_deaths()
+		if scenario != null:
+			scenario.check()
 		sync()
 	if game_over or not p.alive or p.down or turn_jump >= 0:
 		return
@@ -1047,7 +1063,7 @@ func _finish(team: int, reason: String) -> void:
 			winners.append(p.seat)
 			if winner < 0 and p.alive:
 				winner = p.seat
-	if winner >= 0:
+	if winner >= 0 and reason != "story":
 		note("%s 獲勝！" % "、".join(winners.map(func(s): return players[s].name)))
 	emit_ev({"t": "game_over", "winner": winner, "winners": winners.duplicate(), "reason": reason})
 
@@ -1077,6 +1093,8 @@ func legal_actions(p: Player) -> Dictionary:
 		for c in p.sacrificed:
 			if c.id == "wraith":
 				res["revive"].append(c.uid)
+	if scenario != null:
+		scenario.limit(p, res)
 	return res
 
 
@@ -1100,6 +1118,8 @@ func can_play_card(p: Player, c: Card) -> bool:
 			return p.board.size() < MAX_BOARD and energy_available(p) >= int(ENERGY_COST.get(c.id, 0))
 		"spell":
 			return fx.can_play(p, c)
+		"quest":
+			return p.quests.is_empty()
 	return true
 
 
@@ -1146,6 +1166,8 @@ func perform(p: Player, act: Dictionary) -> void:
 			var c = units.get(int(act["uid"]))
 			if c != null and c.zone in ["hand", "stolen"] and c.owner == p.seat:
 				await play_card(p, c)
+				if scenario != null and not (c in p.hand):
+					scenario.on_played(p.seat, c.id)
 		"attack":
 			await do_attack(units[int(act["attacker"])], units[int(act["target"])])
 		"device":
@@ -1679,8 +1701,10 @@ func counter_window(caster: int, spell: Card, ctx: Dictionary) -> bool:
 		if d == null:
 			continue
 		var targets: Array = ctx.get("targets", [])
-		var yes := await ask_yesno(s, "%s 施放了「%s」，要使用亂魔抵銷嗎？" % [players[caster].name, cname(spell.id)],
-			"counter", {"spell": spell.id, "caster": caster, "targets": targets})
+		var yes: bool = scenario != null and scenario.counters(s)
+		if not yes:
+			yes = await ask_yesno(s, "%s 施放了「%s」，要使用亂魔抵銷嗎？" % [players[caster].name, cname(spell.id)],
+				"counter", {"spell": spell.id, "caster": caster, "targets": targets})
 		if not yes:
 			continue
 		remove_from_zone(d)
@@ -1900,6 +1924,8 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		blocked = "無敵"
 	elif owner.covert:
 		blocked = "秘密行動"
+	elif scenario != null and scenario.dodges(target, kind):
+		blocked = "閃避"
 	elif has_temp(target, "ward"):
 		blocked = "不可見之牆"
 	elif target.is_hero and quest_stage(owner, "evangelism") >= 2 and not owner.board.is_empty():
@@ -2114,6 +2140,8 @@ func refill_hand(p: Player) -> Array:
 ## 牌庫空了就把棄牌區洗回去
 func _ensure_deck(p: Player) -> void:
 	if not p.deck.is_empty() or p.discard.is_empty():
+		return
+	if scenario != null and not scenario.recycles(p.seat):
 		return
 	for c in p.discard:
 		c.zone = "deck"

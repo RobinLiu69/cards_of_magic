@@ -8,6 +8,7 @@ const ModelLib := preload("res://scripts/battle/model_lib.gd")
 const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
 
+const FADE := Vector2(16, 36)
 const BEAST := Vector3(0.1, 0, -0.6)
 const RHINE := Vector3(2.25, 0, 3.1)
 const GAITON := Vector3(2.0, 0, -4.2)
@@ -23,7 +24,6 @@ var _murmur := 2.0
 
 
 func _ready() -> void:
-	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(16, 36))
 	var we := WorldEnvironment.new()
 	we.environment = Arena.make_environment()
 	add_child(we)
@@ -36,7 +36,7 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 34.0
 	sun.rotation_degrees = Vector3(-50, -52, 0)
 	add_child(sun)
-	_build_hall()
+	crowd = Hall.nave(self, BEAST)
 	vfx = VFX.new(self)
 	rhine = _actor("rhine_maxwell", "arcane", RHINE, BEAST, 1.0)
 	gaiton = _actor("gaiton", "arcane", GAITON, BEAST, 1.0)
@@ -52,43 +52,6 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(13, 22))
-
-
-func _build_hall() -> void:
-	var mi := MeshInstance3D.new()
-	var m := PlaneMesh.new()
-	m.size = Vector2(90, 90)
-	mi.mesh = m
-	var fm := ShaderMaterial.new()
-	fm.shader = preload("res://shaders/floor.gdshader")
-	fm.set_shader_parameter("floor_tex", preload("res://assets/textures/floor.png"))
-	fm.set_shader_parameter("noise_tex", preload("res://assets/textures/noise.png"))
-	fm.set_shader_parameter("ring_r", 30.0)
-	mi.material_override = fm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	var z := 12.0
-	var i := 0
-	while z > -31.0:
-		for sx in [-1.0, 1.0]:
-			var yaw: float = -sx * PI / 2
-			var w := Hall.prop(self, "wall_window" if i % 2 == 0 else "wall_plain", Vector3(sx * 6.2, 0, z), yaw)
-			for g in w.find_children("*", "GeometryInstance3D", true, false):       # 牆不擋光，地上只留下柱子之間的光帶
-				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			Hall.prop(self, "pillar", Vector3(sx * 5.75, 0, z - 2.0), yaw)
-			if i % 2 == 1:
-				Hall.banner(self, Vector3(sx * 5.62, 6.4, z), yaw, Vector2(1.7, 4.5))
-		Hall.prop(self, "nave_arch", Vector3(0, 0, z - 2.0))
-		z -= 4.0
-		i += 1
-	Hall.wall(self, Vector3(0, 0, -33.0), PI, "WWW")
-	for p in [[-4.6, -6.6], [4.7, -10.4], [-4.7, -14.4], [4.7, -18.4]]:
-		Hall.prop(self, "lamp", Vector3(p[0], 0, p[1]), 0.0, Vector3.ONE * 1.15)
-	Hall.prop(self, "wand_rack", Vector3(5.2, 0, -7.6), -PI / 2)
-	# 下課的學生：三三兩兩靠在柱邊看熱鬧
-	var spots := [[4.2, -1.4, 2], [4.75, -2.3, 0], [3.9, -7.6, 4], [-3.6, -5.4, 1], [-4.4, -4.6, 3], [-3.9, -9.8, 5], [-3.0, -10.4, 0], [1.4, -12.5, 2], [2.2, -13.1, 1], [-0.8, -17.5, 4], [0.1, -18.0, 3]]
-	for s in spots:
-		crowd.append(Hall.student(self, s[2], Vector3(s[0], 0, s[1]), BEAST, 0.96))
 
 
 func _actor(id: String, pal: String, pos: Vector3, look: Vector3, scl: float) -> Dictionary:
@@ -109,6 +72,7 @@ func _actor(id: String, pal: String, pos: Vector3, look: Vector3, scl: float) ->
 
 func _process(delta: float) -> void:
 	t += delta
+	RenderingServer.global_shader_parameter_set("paper_fade", FADE)       # 前一個場景離開時會改回預設值，所以每格都設
 	# 緩慢地左右搖移，像翻開書頁時的視差；主體落在畫面右半，左側留給目錄
 	cam.position = Vector3(0.9 + sin(t * 0.11) * 0.55, 2.35 + sin(t * 0.17) * 0.12, 9.6)
 	cam.look_at(Vector3(-0.1, 2.05, -3.0), Vector3.UP)

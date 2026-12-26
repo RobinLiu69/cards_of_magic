@@ -176,8 +176,8 @@ func setup(size: Vector2i) -> void:
 
 
 static func palette_of(id: String) -> String:
-	if CardDB.heroes.has(id):
-		var f = CardDB.heroes[id].get("faction")
+	if CardDB.is_hero(id):
+		var f = CardDB.card(id).get("faction")
 		return Ink.palette_of(str(f) if f != null else "")
 	var c: Dictionary = CardDB.card(id)
 	return Ink.palette_of(str(c.get("faction", "")), str(c.get("element", "")))
@@ -213,7 +213,7 @@ func compose(id: String) -> void:
 	world.add_child(set_root)
 	var pal := palette_of(id)
 	var c: Dictionary = CardDB.card(id)
-	var hero: bool = CardDB.heroes.has(id)
+	var hero: bool = CardDB.is_hero(id)
 	Ink.tones(bg_mat, pal)
 	var kind := str(c.get("element", c.get("faction", "")))
 	bg_mat.set_shader_parameter("kind", int(KINDS.get(kind, 10)))

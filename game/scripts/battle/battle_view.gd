@@ -10,6 +10,7 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const Hud := preload("res://scripts/battle/battle_hud.gd")
 const Picker := preload("res://scripts/battle/picker.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
+const StoryPanel := preload("res://scripts/story/story_panel.gd")
 
 const FRIENDLY_INTENTS := ["heal", "buff", "shield", "sanctuary", "grow", "revive", "cleanse", "moss", "taunt", "spirit_cost", "own", "wisp", "hope", "draw_other", "abyss", "bear_ask", "soul_offer", "order"]
 
@@ -31,6 +32,7 @@ var attack_src := -1
 var dist_picks: Array = []
 var mouse_pos := Vector2(-1, -1)
 var _hover_wait := 0.0
+var _reading := false          # 正在看對戰中的過場
 var _order_wait := 0.0
 var sender: Callable
 var callbacks := {}
@@ -86,6 +88,8 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.setup(self, players, local_seat)
+	if callbacks.has("story"):
+		hud.show_goal(str(callbacks["story"]["goal"]))
 	arrow = Line2D.new()
 	arrow.width = 6.0
 	arrow.default_color = Color(1.0, 0.35, 0.25, 0.85)
@@ -182,6 +186,7 @@ func _play_event(ev: Dictionary) -> void:
 		"play":
 			await _ev_play(ev)
 		"fx":
+			_dodge_ahead()
 			await SpellFx.play(self, ev)
 		"summon":
 			await _ev_summon(ev)
@@ -244,6 +249,8 @@ func _play_event(ev: Dictionary) -> void:
 			await _ev_eliminated(ev)
 		"game_over":
 			await _ev_game_over(ev)
+		"story":
+			await _ev_story(int(ev["beat"]))
 		"rps":
 			_ev_rps(ev)
 		"direction":
@@ -745,8 +752,61 @@ func _ev_blocked(ev: Dictionary) -> void:
 	if n == null:
 		return
 	vfx.floating_text(n.top_position(), str(ev.get("reason", "免疫")), Color(1.0, 0.95, 0.7), 50)
+	if ev.get("reason", "") == DODGED:
+		return
 	vfx.bubble(n.center_position(), "holy", maxf(0.9, n.height * 0.72), 0.6)
 	Sfx.play("shield", -8.0, 1.3)
+
+
+## 接下來的法術會被閃開：法術飛出去的同時就跳開，不等打到才動
+func _dodge_ahead() -> void:
+	for item in queue.slice(0, 4):
+		var ev: Dictionary = item.get("ev", {})
+		if ev.get("t", "") == "blocked" and ev.get("reason", "") == DODGED and units.has(int(ev["dst"])):
+			units[int(ev["dst"])].dodge(vfx.speed)
+			return
+
+
+# ---------------------------------------------------------------- 故事
+
+const DODGED := "閃避"
+
+## 對戰中的過場：播一段故事，看完再繼續
+func _ev_story(beat: int) -> void:
+	if not callbacks.has("story"):
+		return
+	var st: Dictionary = callbacks["story"]
+	await vfx.wait(0.5)
+	if not is_inside_tree():
+		return
+	var p: Dictionary = st["page"].call(beat)
+	var panel = StoryPanel.new()
+	hud.util_layer.add_child(panel)
+	panel.setup(str(st["chapter"]), true)
+	panel.show_text(str(p["text"]))
+	if autoplay:
+		get_tree().create_timer(0.3).timeout.connect(func(): panel.advance.emit())
+	_reading = true
+	await panel.advance
+	_reading = false
+	panel.queue_free()
+
+
+## 故事的對戰結束：照劇本收場的直接接著讀，其他的停下來讓玩家選
+func _story_over(won: bool, scripted: bool) -> void:
+	var st: Dictionary = callbacks["story"]
+	if won or scripted:
+		st["won"].call()
+	if scripted and int(st["beats"]) > 0:
+		st["next"].call()
+		return
+	Sfx.play_music("")
+	Sfx.play("victory" if won else "defeat")
+	var buttons := [["繼續故事", st["next"]]]
+	if not won:
+		buttons.push_front(["再試一次", st["retry"]])
+	buttons.append([str(callbacks["leave_text"]), func(): ui_leave()])
+	hud.show_game_over("勝利！" if won else "敗北", str(st["goal"]) if won else "", UiTheme.HEAD if won else UiTheme.DANGER, buttons)
 
 
 func _ev_death(ev: Dictionary) -> void:
@@ -975,6 +1035,9 @@ func _ev_game_over(ev: Dictionary) -> void:
 	await vfx.wait(0.6)
 	var winners: Array = ev.get("winners", [winner] if winner >= 0 else []).map(func(x): return int(x))
 	var won := local_seat in winners
+	if callbacks.has("story"):
+		_story_over(won, str(ev.get("reason", "")) == "story")
+		return
 	var reward := 0
 	if local_seat >= 0 and callbacks.has("record") and (callbacks["record"] as Callable).is_valid():
 		reward = int(callbacks["record"].call(won))
@@ -1300,7 +1363,7 @@ func _update_hover(delta: float) -> void:
 	if _hover_wait > 0.0:                 # 滑鼠沒動也要偶爾重看，單位自己會移動
 		return
 	_hover_wait = 0.12
-	var node = pick_unit(mouse_pos) if get_viewport().gui_get_hovered_control() == null else null
+	var node = pick_unit(mouse_pos) if not _reading and get_viewport().gui_get_hovered_control() == null else null
 	var uid: int = node.uid if node != null else -1
 	if uid != hovered_uid:
 		var old = units.get(hovered_uid, devices.get(hovered_uid))

@@ -93,6 +93,7 @@ func _init() -> void:
 	await device_tests()
 	await twin_tests()
 	await drain_tests()
+	await quest_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -869,3 +870,29 @@ func team_tests() -> void:
 	E.eliminate(E.players[1])
 	E.eliminate(E.players[2])
 	ok(E.game_over and E.winners == [0], "三人：最後一人獲勝")
+
+
+## 任務整副牌只能選一個
+func quest_tests() -> void:
+	var deck: Dictionary = DeckRules.starter(db, "holy")
+	ok(DeckRules.validate(db, deck).is_empty() and DeckRules.quests_in(db, deck).size() == 1, "聖光入門牌組合法，只有一個任務 %s" % str(DeckRules.validate(db, deck)))
+	var other := "evangelism" if deck["cards"].has("cure_plague") else "cure_plague"
+	var two: Dictionary = deck.duplicate(true)
+	two["cards"][other] = 1
+	two["cards"]["judgment"] = int(two["cards"]["judgment"]) - 1
+	var errs: Array = DeckRules.validate(db, two)
+	ok(DeckRules.count(two) == 20 and errs.size() == 1 and str(errs[0]).begins_with("任務只能選一個"), "放兩個任務不合法 %s" % str(errs))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var most := 0
+	for i in 300:
+		most = maxi(most, DeckRules.quests_in(db, DeckRules.random_deck(db, "holy", rng)).size())
+	ok(most == 1, "隨機牌組最多一個任務（%d）" % most)
+	# 就算牌組硬塞兩個，開局也只會布置一個，另一個也打不出來
+	E = EngineScript.new()
+	E.setup(db, {"seed": 3, "players": [{"name": "a", "hero": "mule", "deck": DeckRules.expand(two)}, {"name": "b", "hero": "patty", "deck": []}]})
+	await E.pregame()
+	var a = E.players[0]
+	ok(a.quests.size() == 1, "開局只布置一個任務（%d）" % a.quests.size())
+	var q = give(0, "evangelism" if a.quests[0].id == "cure_plague" else "cure_plague")
+	ok(not E.can_play_card(a, q), "場上已有任務時不能再打出另一個")

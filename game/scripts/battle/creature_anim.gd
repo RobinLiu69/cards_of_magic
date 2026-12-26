@@ -22,6 +22,10 @@ var frozen := false        # 肖像用：固定姿勢
 var kneel := 0.0           # 目標值：1＝單膝跪地
 var _kn := 0.0
 var _walk := 0.0           # 剩下多少秒在走動
+var sit := 0.0             # 目標值：1＝坐在椅凳上、2＝跌坐在地上
+var _st := 0.0
+var bow := 0.0             # 目標值：1＝深深鞠躬
+var _bw := 0.0
 var legs := {}             # 人形腿的長度與膝蓋方向（兩節反向運動學）
 
 
@@ -78,6 +82,14 @@ func play(name: String, length := 0.6) -> void:
 	act_len = maxf(length, 0.05)
 
 
+## 立刻變成目標的姿勢，不演過程
+func settle() -> void:
+	_kn = kneel
+	_st = sit
+	_bw = bow
+	_process(0.0)
+
+
 func walk(sec: float) -> void:
 	_walk = maxf(_walk, sec)
 
@@ -95,6 +107,8 @@ func _process(delta: float) -> void:
 	t += delta * rate
 	hurt = move_toward(hurt, 0.0, delta * 3.2)
 	_kn = move_toward(_kn, kneel, delta * 1.8)
+	_st = move_toward(_st, sit, delta * 2.6)
+	_bw = move_toward(_bw, bow, delta * 1.5)
 	_walk = maxf(_walk - delta, 0.0)
 	var k := -1.0
 	if action != "":
@@ -229,29 +243,32 @@ func _mage(k: float) -> void:
 	var kn := _kn * _kn * (3.0 - 2.0 * _kn)
 	gait = lerpf(gait, 1.0 if _walk > 0.0 else 0.0, 0.3)
 	var hip_h: float = rest["hips"].y if rest.has("hips") else 0.9
-	var hips := Vector3(sin(t * 0.6) * 0.016, b * 0.007 - 0.012 + hop + up * 0.015 - thrust * 0.055 - hurt * 0.05 - kn * hip_h * 0.44,
+	var chair := clampf(_st, 0.0, 1.0)
+	var ground := clampf(_st - 1.0, 0.0, 1.0)
+	var bw := _bw * _bw * (3.0 - 2.0 * _bw)
+	var hips := Vector3(sin(t * 0.6) * 0.016, b * 0.007 - 0.012 + hop + up * 0.015 - thrust * 0.055 - hurt * 0.05 - (kn + chair) * hip_h * 0.44 - ground * hip_h * 0.38,
 		up * 0.05 - thrust * 0.13 + hurt * 0.07 + kn * 0.03)
-	var hr := Vector3(hurt * 0.10 + up * 0.05 - thrust * 0.10 - kn * 0.18, sin(t * 0.5) * 0.03 - thrust * 0.22, 0)
+	var hr := Vector3(hurt * 0.10 + up * 0.05 - thrust * 0.10 - kn * 0.18 - bw * 0.42 + ground * 0.16, sin(t * 0.5) * 0.03 - thrust * 0.22, 0)
 	_p("hips", hips)
 	_r("hips", hr.x, hr.y, hr.z)
 	_p("skirt", Vector3(sin(t * 0.6) * 0.006, 0, -thrust * 0.02))
-	_r("skirt", sin(t * 1.2) * 0.02 + thrust * 0.16 + kn * 0.25 - hr.x * 0.7, 0, sin(t * 0.9) * 0.025)
-	_r("chest", b * 0.012 + up * 0.16 - thrust * 0.16 + hurt * 0.25 - kn * 0.42, -thrust * 0.16, sin(t * 0.6) * 0.015)
+	_r("skirt", sin(t * 1.2) * 0.02 + thrust * 0.16 + kn * 0.25 + chair * 1.05 + ground * 0.2 - hr.x * 0.7, 0, sin(t * 0.9) * 0.025)
+	_r("chest", b * 0.012 + up * 0.16 - thrust * 0.16 + hurt * 0.25 - kn * 0.42 - bw * 0.52, -thrust * 0.16, sin(t * 0.6) * 0.015)
 	_s("chest", Vector3(1, 1.0 + b * 0.006, 1.0 + b * 0.012))
-	_r("head", -b * 0.015 + up * 0.12 + thrust * 0.14 - hurt * 0.25 - kn * 0.42, look * 0.8 * (1.0 - kn) + thrust * 0.34, look * 0.1)
+	_r("head", -b * 0.015 + up * 0.12 + thrust * 0.14 - hurt * 0.25 - kn * 0.42 - bw * 0.35 - ground * 0.2, look * 0.8 * (1.0 - kn) + thrust * 0.34, look * 0.1)
 	_r("arm_r", up * 1.3 + thrust * 1.05 + b * 0.02 + cheer * 0.5 + kn * 0.35, 0, up * 0.3 + cheer * 0.2)
 	_r("fore_r", up * 0.5 - thrust * 0.15 + b * 0.02, 0, 0)
 	_r("hand_r", -up * 0.5 - thrust * 0.65 + kn * 0.2, 0, 0)
 	_r("arm_l", up * 0.5 + thrust * 0.55 - b * 0.03 + cheer * 1.0 + kn * 0.5, 0, -up * 0.35 - cheer * 0.2)
 	_r("fore_l", up * 0.4 + sin(t * 1.7 + 1.0) * 0.05, 0, 0)
-	_r("cape", -0.05 - sin(t * 1.3) * 0.05 - thrust * 0.4 - hop + kn * 0.4, 0, sin(t * 0.8) * 0.03)
+	_r("cape", -0.05 - sin(t * 1.3) * 0.05 - thrust * 0.4 - hop + kn * 0.4 + bw * 0.85, 0, sin(t * 0.8) * 0.03)
 	_r("cape2", -sin(t * 1.3 - 0.8) * 0.07 - thrust * 0.25, 0, sin(t * 0.8 - 0.6) * 0.04)
 	# 腳踩在原地；出手時左腳往前踏一步，跪下時右膝著地
 	var hx := Transform3D(Basis.from_euler(hr), rest.get("hips", Vector3.ZERO) + hips)
 	var step := _bump(k, 0.12, 0.44, 1.0) if thrust > 0.0 or up > 0.0 else 0.0
 	var g := t * 13.0
-	_leg("_l", hx, Vector3(0, sin(clampf(step, 0.0, 1.0) * PI) * 0.05 + hop + maxf(sin(g), 0.0) * 0.10 * gait, -step * 0.17 - kn * 0.20 + cos(g) * 0.12 * gait), 0.0)
-	_leg("_r", hx, Vector3(0, hop + maxf(-sin(g), 0.0) * 0.10 * gait + kn * 0.05, kn * 0.34 - cos(g) * 0.12 * gait + step * 0.02), kn * 0.9 + step * 0.12)
+	_leg("_l", hx, Vector3(0, sin(clampf(step, 0.0, 1.0) * PI) * 0.05 + hop + maxf(sin(g), 0.0) * 0.10 * gait, -step * 0.17 - kn * 0.20 - (chair * 0.40 + ground * 0.32) + cos(g) * 0.12 * gait), 0.0)
+	_leg("_r", hx, Vector3(0, hop + maxf(-sin(g), 0.0) * 0.10 * gait + kn * 0.05, kn * 0.34 - (chair * 0.36 + ground * 0.22) - cos(g) * 0.12 * gait + step * 0.02), kn * 0.9 + step * 0.12)
 
 
 ## 兩節反向運動學：讓腳踝停在（原位＋off），膝蓋朝靜止時的方向彎；toe 是踮腳的角度
