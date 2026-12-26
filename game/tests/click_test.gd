@@ -166,15 +166,10 @@ func _explain(v, uid: int) -> void:
 		print("   uid %d 不在場上" % uid)
 		return
 	var pos: Vector2 = v.camera.unproject_position(n.center_position())
-	var from: Vector3 = v.camera.project_ray_origin(pos)
-	var q := PhysicsRayQueryParameters3D.create(from, from + v.camera.project_ray_normal(pos) * 80.0)
-	var hit: Dictionary = v.get_world_3d().direct_space_state.intersect_ray(q)
-	var who := "無"
-	if not hit.is_empty():
-		var o = (hit["collider"] as Node).get_parent()
-		who = str(o.get("card_id"))
+	var o = v.pick_unit(pos)
+	var who := "無" if o == null else str(o.card_id)
 	await _click(pos)
-	print("   %s 位置=%s 射線=%s 介面=%s mode=%s" % [n.card_id, str(pos), who, str(get_viewport().gui_get_hovered_control()), v.mode])
+	print("   %s 位置=%s 指到=%s 介面=%s mode=%s" % [n.card_id, str(pos), who, str(get_viewport().gui_get_hovered_control()), v.mode])
 
 
 func _find_card(n: Node, uid: int, card_id := ""):

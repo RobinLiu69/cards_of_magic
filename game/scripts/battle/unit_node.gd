@@ -2,9 +2,6 @@ extends Node3D
 ## 場上單位（英雄、召喚物、裝置）的 3D 外觀、狀態標示與動畫。
 ## 召喚物由魔力凝聚成形，倒下時散回墨點；英雄被淘汰則褪成未上色的插圖。
 
-signal clicked(node)
-signal hovered(node, on)
-
 const Ink := preload("res://scripts/battle/ink.gd")
 const ModelLib := preload("res://scripts/battle/model_lib.gd")
 const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
@@ -23,7 +20,6 @@ const INK := Color(0.094, 0.082, 0.137)
 var uid := -1
 var card_id := ""
 var owner_seat := -1
-var click_pos := Vector2.ZERO      # 最近一次點擊的畫面座標
 var kind := "summon"      # summon / hero / device
 var info := {}
 var team_color := Color.WHITE
@@ -36,7 +32,13 @@ var mats: Array = []
 var anim: Node
 var mark: MeshInstance3D
 var mark_mat: ShaderMaterial
-var body: StaticBody3D
+var mesh_node: MeshInstance3D
+var pickable := true               # 倒下或散去時不能點
+var _half_width := 0.5
+var _mark_r := 0.92
+var _plate_scale := 1.0
+var _plate_tw: Tween
+static var _tris := {}             # card_id -> TriangleMesh，同一種模型共用
 var plate: Node3D
 var atk_label: Label3D
 var hp_label: Label3D
@@ -75,6 +77,9 @@ func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> 
 	model = d["root"]
 	mats = d["mats"]
 	holder.add_child(model)
+	mesh_node = d["mesh"]
+	var box: AABB = mesh_node.mesh.get_aabb()
+	_half_width = clampf(maxf(box.size.x, box.size.z) * 0.5, 0.35, 0.95)
 	ModelLib.set_param(mats, "form_color", Ink.PALETTES[palette][2])
 	height = float(d["height"])
 	floating = bool(d["floating"])
@@ -85,7 +90,6 @@ func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> 
 	_build_mark()
 	_build_plate()
 	_build_status()
-	_build_body()
 	update_info(data)
 
 
@@ -107,6 +111,7 @@ func _face(face: Vector3) -> void:
 
 func _build_mark() -> void:
 	var r := 1.05 if kind == "hero" else (0.62 if kind == "device" else 0.92)
+	_mark_r = r
 	mark = MeshInstance3D.new()
 	var q := PlaneMesh.new()
 	q.size = Vector2(r * 2.0, r * 2.0)
@@ -177,7 +182,8 @@ func _build_plate() -> void:
 		hg.position = Vector3.ZERO
 		hp_label.position = Vector3.ZERO
 		plate.position = Vector3(0, 0.12, 0.50)
-		plate.scale = Vector3.ONE * 0.85
+		_plate_scale = 0.85
+		plate.scale = Vector3.ONE * _plate_scale
 		shield_gem.visible = false
 		shield_label.visible = false
 
@@ -209,32 +215,76 @@ func _build_status() -> void:
 	add_child(bubble)
 
 
-func _build_body() -> void:
-	body = StaticBody3D.new()
-	body.input_ray_pickable = true
-	var cs := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = 0.75 if kind == "hero" else (0.45 if kind == "device" else 0.65)
-	shape.height = height + 0.2
-	cs.shape = shape
-	cs.position = Vector3(0, (height + 0.2) * 0.5, 0)
-	body.add_child(cs)
-	add_child(body)
-	body.input_event.connect(_on_input_event)
-	body.mouse_entered.connect(func():
-		hover_on = true
-		hovered.emit(self, true)
-		_refresh_ring())
-	body.mouse_exited.connect(func():
-		hover_on = false
-		hovered.emit(self, false)
-		_refresh_ring())
+# ---------------------------------------------------------------- 滑鼠判定（見 picker.gd）
+
+func set_hover(on: bool) -> void:
+	if hover_on == on:
+		return
+	hover_on = on
+	_refresh_ring()
+	if _plate_tw != null and _plate_tw.is_valid():
+		_plate_tw.kill()
+	_plate_tw = create_tween()          # 數字跟著放大，看得出現在指到誰
+	_plate_tw.tween_property(plate, "scale", Vector3.ONE * _plate_scale * (1.18 if on else 1.0), 0.10)
 
 
-func _on_input_event(_cam, event: InputEvent, _pos, _normal, _idx) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		click_pos = (event as InputEventMouseButton).position
-		clicked.emit(self)
+## 畫面上某個位置，一公尺等於幾個像素
+func _px(camera: Camera3D, pos: Vector3) -> float:
+	return camera.unproject_position(pos + camera.global_basis.x).distance_to(camera.unproject_position(pos)) * scale.x
+
+
+## 離最近的數字多遠：0 是正中央，1 是邊緣
+func seal_distance(camera: Camera3D, mouse: Vector2) -> float:
+	if not plate.visible:
+		return INF
+	var best := INF
+	for s in plate.get_children():
+		if s is Sprite3D and s.visible:
+			var pos: Vector3 = s.global_position
+			var r: float = (s as Sprite3D).pixel_size * 64.0 * plate.scale.x * _px(camera, pos)
+			best = minf(best, camera.unproject_position(pos).distance_to(mouse) / maxf(r, 1.0))
+	return best
+
+
+## 射線打到模型的距離；沒打到是 INF
+func ray_distance(from: Vector3, dir: Vector3) -> float:
+	if mesh_node == null or not mesh_node.is_inside_tree():
+		return INF
+	var inv := mesh_node.global_transform.affine_inverse()
+	var a := inv * from
+	var d := (inv.basis * dir).normalized()
+	if mesh_node.mesh.get_aabb().grow(0.05).intersects_ray(a, d) == null:
+		return INF
+	var tri: TriangleMesh = _tris.get(card_id)
+	if tri == null:
+		tri = mesh_node.mesh.generate_triangle_mesh()
+		_tris[card_id] = tri
+	var hit := tri.intersect_ray(a, d)
+	return INF if hit.is_empty() else from.distance_to(mesh_node.global_transform * (hit["position"] as Vector3))
+
+
+## 沒有準確指到時離多近：身體或腳下的圓環範圍內是 0～1，外面每超出 margin 加 1
+func near_distance(camera: Camera3D, mouse: Vector2, margin: float) -> float:
+	var px := _px(camera, global_position)
+	var foot := camera.unproject_position(global_position)
+	var head := camera.unproject_position(top_position())
+	var near := Geometry2D.get_closest_point_to_segment(mouse, foot, head)
+	var best := _outside(mouse.distance_to(near), maxf(_half_width * px, 8.0), margin)
+	var right := camera.unproject_position(global_position + camera.global_basis.x * _mark_r * scale.x) - foot
+	var front := camera.unproject_position(global_position + Vector3(0, 0, _mark_r * scale.x)) - foot
+	var rx := maxf(right.length(), 1.0)
+	var ry := maxf(absf(front.y), 1.0)
+	var v := (mouse - foot) / Vector2(rx, ry)
+	best = minf(best, _outside(v.length() * ry, ry, margin) if v.length() > 1.0 else v.length())
+	var sd := seal_distance(camera, mouse)
+	if sd < INF:
+		var r := 0.28 * px
+		best = minf(best, _outside(sd * r, r, margin))
+	return best
+
+
+static func _outside(d: float, r: float, margin: float) -> float:
+	return d / r if d <= r else 1.0 + (d - r) / margin
 
 
 # ---------------------------------------------------------------- 狀態
@@ -354,7 +404,7 @@ func set_down(on: bool, speed := 1.0) -> void:
 	asleep = on
 	plate.visible = not on
 	bubble.visible = false
-	body.input_ray_pickable = not on
+	pickable = not on
 	anim.kneel = 1.0 if on else 0.0
 	var a := 0.0 if on else 1.0
 	var tw := create_tween().set_parallel(true)
@@ -491,7 +541,7 @@ func _hide_marks() -> void:
 	status_label.visible = false
 	zzz.visible = false
 	bubble.visible = false
-	body.input_ray_pickable = false
+	pickable = false
 
 
 ## 散去：身體由上往下化成墨點

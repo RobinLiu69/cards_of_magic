@@ -471,9 +471,10 @@ func _make_hand_card(c: Dictionary, scale_value: float) -> Control:
 	var ss := screen_size()
 	cv.position = Vector2(ss.x - 140, -260)
 	cv.pivot_offset = cv.custom_minimum_size * Vector2(0.5, 1.0)
-	cv.pressed.connect(func(v): view.ui_hand_clicked(v.uid))
-	cv.right_pressed.connect(func(v): show_preview(v.card_id, {}))
-	cv.hovered.connect(_on_hand_hover)
+	cv.pressed.connect(func(v):
+		update_hand_hover(view.mouse_pos)
+		view.ui_hand_clicked((hand_hover if hand_hover != null else v).uid))
+	cv.right_pressed.connect(func(v): show_preview((hand_hover if hand_hover != null else v).card_id, {}))
 	if tucked:
 		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return cv
@@ -554,15 +555,44 @@ func _layout_hand(animate: bool) -> void:
 		_glide(cv, target, rot, 1.65 if cv == hand_hover else 1.0, animate)
 
 
-func _on_hand_hover(cv, on: bool) -> void:
+## 滑鼠在哪張手牌上。用橫向位置決定，左右移動時換牌的距離才會一樣；
+## 不能靠控制項自己判斷，因為放大的那張會蓋住左邊的牌
+func update_hand_hover(mouse: Vector2) -> void:
 	if tucked:
 		return
-	if on:
-		hand_hover = cv
-	elif hand_hover == cv:
-		hand_hover = null
+	var want = null
+	var over := get_viewport().gui_get_hovered_control()
+	for views in [hand_views, stolen_views]:
+		if not (over in views):
+			continue
+		var k := HAND_SCALE if views == hand_views else STOLEN_SCALE
+		var rest_top: float = hand_root.global_position.y - CardView.BASE.y * k * (0.72 if views == hand_views else 0.86)
+		if hand_hover in views and mouse.y < rest_top:           # 在放大的牌上半部：維持這張
+			want = hand_hover
+		else:
+			want = views[_hand_slot(views, mouse.x)]
+	if want == hand_hover:
+		return
+	hand_hover = want
 	_layout_hand(true)
 	_layout_stolen(true)
+
+
+## 靜止排列時，這個橫向位置露出來的是第幾張（後面的牌疊在前面的上面）
+func _hand_slot(views: Array, x: float) -> int:
+	var n := views.size()
+	var ss := screen_size()
+	var x0 := 0.0
+	var step := 0.0
+	if views == hand_views:
+		var w: float = CardView.BASE.x * HAND_SCALE
+		step = minf(w + 8.0, 760.0 / maxf(n, 1))
+		x0 = ss.x * 0.5 - (step * (n - 1) + w) * 0.5
+	else:
+		var w2: float = CardView.BASE.x * STOLEN_SCALE
+		step = minf(w2 + 6.0, (318.0 - w2) / maxf(n - 1, 1))
+		x0 = ss.x - 34.0 - w2 - step * (n - 1)
+	return clampi(floori((x - hand_root.global_position.x - x0) / step), 0, n - 1)
 
 
 func set_playable(uids: Array) -> void:

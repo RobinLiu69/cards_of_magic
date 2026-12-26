@@ -8,6 +8,7 @@ const VFX := preload("res://scripts/battle/vfx.gd")
 const SpellFx := preload("res://scripts/battle/spell_fx.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
 const Hud := preload("res://scripts/battle/battle_hud.gd")
+const Picker := preload("res://scripts/battle/picker.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 
 const FRIENDLY_INTENTS := ["heal", "buff", "shield", "sanctuary", "grow", "revive", "cleanse", "moss", "taunt", "spirit_cost", "own", "wisp", "hope", "draw_other", "abyss", "bear_ask", "soul_offer", "order"]
@@ -28,6 +29,8 @@ var pending_req := {}
 var mode := ""
 var attack_src := -1
 var dist_picks: Array = []
+var mouse_pos := Vector2(-1, -1)
+var _hover_wait := 0.0
 var sender: Callable
 var callbacks := {}
 var base_speed := 1.0
@@ -89,7 +92,6 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	arrow.end_cap_mode = Line2D.LINE_CAP_ROUND
 	arrow.visible = false
 	hud.root.add_child(arrow)
-	get_viewport().physics_object_picking = true
 	Sfx.play_music("battle")
 
 
@@ -405,8 +407,6 @@ func _spawn_hero(p: Dictionary):
 		"hero", seat_color(seat), z.get("forward", Vector3.FORWARD))
 	node.global_position = z.get("hero_pos", Vector3.ZERO)
 	node.scale = Vector3.ONE * unit_scale
-	node.clicked.connect(_on_unit_clicked)
-	node.hovered.connect(_on_unit_hovered)
 	if seat == local_seat:     # 自己的英雄靠左下角：數值移到身側，不被資訊框蓋住
 		node.plate.position = Vector3(0.95, 0.30, 0.10)
 	units[int(p["hero_uid"])] = node
@@ -420,8 +420,6 @@ func _spawn_unit(u: Dictionary, animate: bool):
 	add_child(node)
 	node.setup(u, "summon", seat_color(seat), z.get("forward", Vector3.FORWARD))
 	node.scale = Vector3.ONE * unit_scale
-	node.clicked.connect(_on_unit_clicked)
-	node.hovered.connect(_on_unit_hovered)
 	units[int(u["uid"])] = node
 	if animate:
 		node.appear(vfx.speed)
@@ -441,8 +439,6 @@ func _spawn_device(d: Dictionary, animate: bool):
 			idx = (p["devices"] as Array).size()
 	if not z.is_empty():
 		node.global_position = _device_slot(z, idx)
-	node.clicked.connect(_on_unit_clicked)
-	node.hovered.connect(_on_unit_hovered)
 	devices[int(d["uid"])] = node
 	if animate:
 		node.appear(vfx.speed)
@@ -1281,41 +1277,36 @@ func _clickable(node) -> bool:
 	return false
 
 
-## 高大的前排會擋住後排：沿著滑鼠射線收集所有「點了有作用」的單位，取畫面上離滑鼠最近的那個。
-## 選攻擊目標時，已選中的攻擊者排在最後（點到它只是取消）。
-func _resolve_click(node):
-	var mouse: Vector2 = node.click_pos
-	var from := camera.project_ray_origin(mouse)
-	var q := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(mouse) * 80.0)
-	var skip: Array[RID] = []
-	var space := get_world_3d().direct_space_state
-	var best = node if _clickable(node) else null
-	var best_d := _click_distance(node, mouse) if best != null else INF
-	for i in 8:
-		q.exclude = skip
-		var hit := space.intersect_ray(q)
-		if hit.is_empty():
-			break
-		var other = (hit["collider"] as Node).get_parent()
-		if other != null and other != node and other.has_method("set_highlight") and _clickable(other):
-			var d := _click_distance(other, mouse)
-			if d < best_d:
-				best = other
-				best_d = d
-		skip.append(hit["rid"])
-	return best if best != null else node
+## 滑鼠位置指到哪個單位。滑過時亮起來的，就是點下去會選到的
+func pick_unit(mouse: Vector2):
+	return Picker.pick(camera, units.values() + devices.values(), mouse, func(n): return not pending_req.is_empty() and _clickable(n))
 
 
-func _click_distance(node, mouse: Vector2) -> float:
-	var d := camera.unproject_position(node.center_position()).distance_to(mouse)
-	return d + (10000.0 if mode == "attack_select" and node.uid == attack_src else 0.0)
+func _update_hover(delta: float) -> void:
+	_hover_wait -= delta
+	if _hover_wait > 0.0:                 # 滑鼠沒動也要偶爾重看，單位自己會移動
+		return
+	_hover_wait = 0.12
+	var node = pick_unit(mouse_pos) if get_viewport().gui_get_hovered_control() == null else null
+	var uid: int = node.uid if node != null else -1
+	if uid != hovered_uid:
+		var old = units.get(hovered_uid, devices.get(hovered_uid))
+		if old != null:
+			old.set_hover(false)
+		hovered_uid = uid
+		if node != null:
+			node.set_hover(true)
+			hud.show_preview(node.card_id, node.info)
+		else:
+			hud.hide_preview()
+	var hand := node != null and not pending_req.is_empty() and _clickable(node)
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if hand else Input.CURSOR_ARROW)
 
 
 func _on_unit_clicked(node) -> void:
 	if pending_req.is_empty():
 		hud.show_preview(node.card_id, node.info)
 		return
-	node = _resolve_click(node)
 	var uid: int = node.uid
 	match mode:
 		"action", "attack_select":
@@ -1358,15 +1349,6 @@ func _on_unit_clicked(node) -> void:
 				else:
 					hud.show_prompt("%s　已分配 %d/%d" % [str(pending_req.get("prompt", "")), dist_picks.size(), total], true)
 					hud.prompt_cancel.text = "取消" if pending_req.get("cancellable", false) else "重選"
-
-
-func _on_unit_hovered(node, on: bool) -> void:
-	if on:
-		hovered_uid = node.uid
-		hud.show_preview(node.card_id, node.info)
-	elif hovered_uid == node.uid:
-		hovered_uid = -1
-		hud.hide_preview()
 
 
 # ---------------------------------------------------------------- HUD 回呼
@@ -1461,8 +1443,22 @@ func ui_leave() -> void:
 		callbacks["leave"].call()
 
 
+func _exit_tree() -> void:
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		mouse_pos = event.position
+		_hover_wait = 0.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var node = pick_unit(event.position)
+		if node != null:
+			_on_unit_clicked(node)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		ui_cancel()
 		hud.hide_preview()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -1492,6 +1488,8 @@ func _process(delta: float) -> void:
 		if not camera.is_position_behind(hp):
 			frames_pos[seat] = camera.unproject_position(hp)
 	hud.position_frames(frames_pos)
+	hud.update_hand_hover(mouse_pos)
+	_update_hover(delta)
 	if mode == "attack_select" and units.has(attack_src):
 		var a: Vector3 = units[attack_src].center_position()
 		var from := camera.unproject_position(a)
