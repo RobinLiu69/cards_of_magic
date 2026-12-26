@@ -37,6 +37,7 @@ var pickable := true               # 倒下或散去時不能點
 var _half_width := 0.5
 var _mark_r := 0.92
 var _plate_scale := 1.0
+var _plate_order := -1
 var _plate_tw: Tween
 static var _tris := {}             # card_id -> TriangleMesh，同一種模型共用
 var plate: Node3D
@@ -173,7 +174,8 @@ func _build_plate() -> void:
 	hp_label.position = hg.position
 	plate.add_child(hp_label)
 	shield_gem = _seal("shield", gs * 0.86)
-	shield_gem.position = Vector3(hx + (0.58 if hero else 0.40), 0.16, 0)
+	# 召喚物站得密，護盾放在血量上方，才不會蓋住旁邊那隻的攻擊力
+	shield_gem.position = Vector3(hx + 0.58, 0.16, 0) if hero else Vector3(hx + 0.06, 0.50, 0)
 	plate.add_child(shield_gem)
 	shield_label = _label(int(fs * 0.82), Color.WHITE)
 	shield_label.position = shield_gem.position
@@ -186,6 +188,35 @@ func _build_plate() -> void:
 		plate.scale = Vector3.ONE * _plate_scale
 		shield_gem.visible = false
 		shield_label.visible = false
+
+
+## 自己的英雄：數值在身側，護盾疊在上方，不擋旁邊召喚物的攻擊力
+func plate_to_corner() -> void:
+	plate.position = Vector3(0.80, 0.30, 0.10)
+	shield_gem.position = Vector3(0.10, 0.66, 0)
+	shield_label.position = shield_gem.position
+
+
+## 數值移到畫面左側肩膀高度，護盾排在外側
+func plate_to_side() -> void:
+	plate.position = Vector3(-0.92, height * 0.62, 0.0)
+	shield_gem.position.x = -0.58
+	shield_label.position = shield_gem.position
+
+
+## 這個單位的數字排在第幾層（越大越前面）。每個單位佔三層：底章、字的描邊、字
+func set_plate_order(i: int) -> void:
+	var p := mini(8 + i * 3, 116)
+	if p == _plate_order:
+		return
+	_plate_order = p
+	for c in plate.get_children() + [status_label, zzz]:
+		if c is Sprite3D:
+			c.render_priority = p
+		elif c is Label3D:
+			c.outline_render_priority = p + 1
+			c.render_priority = p + 2
+	shield_gem.sorting_offset = 0.3          # 盾牌疊在血量章上面
 
 
 func _build_status() -> void:

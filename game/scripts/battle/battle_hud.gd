@@ -6,6 +6,8 @@ const CardView := preload("res://scripts/ui/card_view.gd")
 
 const PortraitView := preload("res://scripts/ui/portrait_view.gd")
 const HAND_SCALE := 0.62
+const REVEAL_SCALE := 0.95      # 左上角展示的牌
+const REVEAL_TOP := 92.0
 const STOLEN_SCALE := 0.50
 const BAR_W := 196.0
 const RPS_LABELS := ["石頭", "布", "剪刀"]
@@ -65,6 +67,7 @@ func setup(battle_view, player_list: Array, me: int) -> void:
 	_build_side_buttons()
 	_build_prompt()
 	_build_log()
+	root.move_child(menu_panel, -1)            # 選單要在玩家資訊框和手牌上面
 	banner = UiTheme.title("", 64)
 	banner.set_anchors_preset(Control.PRESET_CENTER)
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -291,6 +294,7 @@ func position_frames(screen_pos: Dictionary) -> void:
 			pos += Vector2(80, -40)            # 正對面的玩家：放在英雄右側
 		elif p.x < ss.x * 0.5:
 			pos += Vector2(-panel.size.x - 50, -30)
+			pos.y = maxf(pos.y, REVEAL_TOP + CardView.BASE.y * REVEAL_SCALE + 16.0)      # 上面留給展示的牌
 		else:
 			pos += Vector2(50, -30)
 		pos.x = clampf(pos.x, 10, ss.x - panel.size.x - 10)
@@ -428,6 +432,7 @@ func _build_hand() -> void:
 func set_hand(cards: Array) -> void:
 	hand_views = _sync_views(hand_views, cards, HAND_SCALE)
 	_layout_hand(true)
+	_order_hand()
 	_apply_playable()
 
 
@@ -439,6 +444,7 @@ func set_stolen(cards: Array) -> void:
 	stolen_tag.visible = not cards.is_empty()
 	stolen_label.text = "盜竊區（%d）　用過會歸還" % cards.size()
 	_layout_stolen(true)
+	_order_hand()
 	_apply_playable()
 
 
@@ -513,7 +519,6 @@ func _layout_stolen(animate: bool) -> void:
 			k = 1.95
 			target.y = -h
 			target.x = minf(target.x, ss.x - w * 0.5 * (k + 1.0) - 8.0)
-		cv.z_index = 60 if cv == hand_hover else 20 + i
 		_glide(cv, Vector2(target.x, target.y), target.z, k, animate)
 	stolen_tag.reset_size()
 	stolen_tag.position = Vector2(ss.x - 26.0 - stolen_tag.size.x, -h * 0.86 - stolen_tag.size.y - 4.0)
@@ -551,7 +556,6 @@ func _layout_hand(animate: bool) -> void:
 		elif cv == hand_hover:
 			target.y = -h
 			rot = 0.0
-		cv.z_index = 50 if cv == hand_hover else i
 		_glide(cv, target, rot, 1.65 if cv == hand_hover else 1.0, animate)
 
 
@@ -576,6 +580,16 @@ func update_hand_hover(mouse: Vector2) -> void:
 	hand_hover = want
 	_layout_hand(true)
 	_layout_stolen(true)
+	_order_hand()
+
+
+## 手牌的前後順序用節點順序排，不用 z_index：z_index 會讓手牌浮到對話框和選單上面
+func _order_hand() -> void:
+	for cv in hand_views + stolen_views:
+		if cv != hand_hover:
+			hand_root.move_child(cv, -1)
+	if hand_hover != null:
+		hand_root.move_child(hand_hover, -1)
 
 
 ## 靜止排列時，這個橫向位置露出來的是第幾張（後面的牌疊在前面的上面）
@@ -910,16 +924,16 @@ var _bluff_card: Control = null
 func show_bluff(claim: String, who: String) -> void:
 	end_bluff()
 	var cv = CardView.new()
-	cv.setup(claim, 1.1)
+	cv.setup(claim, REVEAL_SCALE)
 	cv.set_face_down(true)
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ss := screen_size()
-	cv.position = Vector2(ss.x * 0.5 - 540, ss.y * 0.5 - 200)
-	cv.pivot_offset = CardView.BASE * 1.1 * 0.5
+	_clear_reveals()
+	cv.position = _reveal_slot()
+	cv.pivot_offset = CardView.BASE * REVEAL_SCALE * 0.5
 	cv.modulate.a = 0.0
 	reveal_holder.add_child(cv)
 	var cap := UiTheme.halo(UiTheme.label("%s宣稱是「%s」" % [who, CardDB.card_name(claim)], 19, UiTheme.HEAD, 700), 8)
-	cap.position = Vector2(-20, -34)
+	cap.position = Vector2(0, -32)
 	cv.add_child(cap)
 	cv.create_tween().tween_property(cv, "modulate:a", 1.0, 0.2)
 	_bluff_card = cv
@@ -936,14 +950,26 @@ func flip_bluff(real: String, text: String, color: Color, dur: float) -> void:
 	tw.tween_callback(func():
 		for c in cv.get_children():
 			c.queue_free()
-		cv.setup(real, 1.1)
+		cv.setup(real, REVEAL_SCALE)
 		var cap := UiTheme.halo(UiTheme.label(text, 24, UiTheme.inked(color), 800), 10)
-		cap.position = Vector2(-20, -42)
+		cap.position = Vector2(0, -38)
 		cv.add_child(cap))
 	tw.tween_property(cv, "scale:x", 1.0, 0.16)
 	tw.tween_interval(dur)
 	tw.tween_property(cv, "modulate:a", 0.0, 0.25)
 	tw.tween_callback(cv.queue_free)
+
+
+## 展示牌的位置：左上角；紀錄打開時排在紀錄右邊
+func _reveal_slot() -> Vector2:
+	return Vector2(24.0 if not log_panel.visible else log_panel.position.x + log_panel.size.x + 18.0, REVEAL_TOP)
+
+
+## 新的牌要展示時，先收掉還沒消失的舊牌，不然會疊在一起
+func _clear_reveals() -> void:
+	for c in reveal_holder.get_children():
+		if c != _bluff_card and c.get("card_id") != null:
+			c.free()
 
 
 func end_bluff() -> void:
@@ -1092,19 +1118,19 @@ func show_preview(card_id: String, info: Dictionary) -> void:
 	if card_id == "":
 		return
 	var cv = CardView.new()
-	cv.setup(card_id, 1.25, info)
+	cv.setup(card_id, 1.15, info)
 	if not (info.get("mods", []) as Array).is_empty():
 		var tag := UiTheme.panel("ui_slip")
 		var lines := []
 		for k in info["mods"]:
 			lines.append("・" + str(CardDB.MOD_TEXT.get(k, k)))
 		tag.add_child(UiTheme.label("\n".join(lines), 15, UiTheme.TEXT, 600))
-		tag.position = Vector2(0, CardView.BASE.y * 1.25 + 8)
+		tag.position = Vector2(0, CardView.BASE.y * 1.15 + 8)
 		cv.add_child(tag)
 	if info.has("atk") or info.has("hp"):
 		cv.set_stats(int(info.get("atk", 0)), int(info.get("hp", 0)))
 	var ss := screen_size()
-	cv.position = Vector2(ss.x - 200 * 1.25 - (12 if dialog_layer.get_child_count() > 0 else 210), 70)      # 開著對話框時靠到最右邊，不遮住選項
+	cv.position = Vector2(ss.x - 200 * 1.15 - (12 if dialog_layer.get_child_count() > 0 else 194), 70)      # 開著對話框時靠到最右邊，不遮住選項
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cv)
 	preview = cv
@@ -1157,20 +1183,21 @@ func popup_at(pos: Vector2, text: String, color: Color, size := 24) -> void:
 
 
 ## 出牌展示：卡牌在畫面左側放大停留
-func reveal_card(card_id: String, who: String, dur: float, mine: bool) -> void:
-	var sc := 0.95 if mine else 1.15
+func reveal_card(card_id: String, who: String, dur: float) -> void:
+	_clear_reveals()
 	var cv = CardView.new()
-	cv.setup(card_id, sc)
+	cv.setup(card_id, REVEAL_SCALE)
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ss := screen_size()
-	var w: float = CardView.BASE.x * sc
-	var target := Vector2(ss.x * 0.5 - w * 0.5 - 430, ss.y * 0.5 - CardView.BASE.y * sc * 0.62)
+	var target := _reveal_slot()
+	var beside := _bluff_card != null and is_instance_valid(_bluff_card)
+	if beside:                                       # 還蓋著的牌留在原位，放它旁邊
+		target.x += CardView.BASE.x * REVEAL_SCALE + 18.0
 	cv.position = target + Vector2(0, 60)
 	cv.modulate.a = 0.0
-	cv.pivot_offset = CardView.BASE * sc * 0.5
+	cv.pivot_offset = CardView.BASE * REVEAL_SCALE * 0.5
 	reveal_holder.add_child(cv)
 	var cap := UiTheme.halo(UiTheme.label(who, 18, UiTheme.HEAD, 700), 8)
-	cap.position = Vector2(0, -30)
+	cap.position = Vector2(0, CardView.BASE.y * REVEAL_SCALE + 4.0 if beside else -30.0)      # 上面那行留給宣稱的文字
 	cv.add_child(cap)
 	var tw: Tween = cv.create_tween()
 	tw.set_parallel(true)
@@ -1186,6 +1213,7 @@ func show_game_over(title_text: String, subtitle: String, color: Color, buttons:
 	close_dialog()
 	clear_prompt()
 	end_bluff()
+	hide_preview()
 	set_action_buttons({})
 	if overlay != null and is_instance_valid(overlay):
 		overlay.queue_free()

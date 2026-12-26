@@ -682,8 +682,8 @@ func floating_text(pos: Vector3, text: String, color: Color, size := 72, rise :=
 	l.no_depth_test = true
 	l.fixed_size = false
 	l.pixel_size = 0.0075
-	l.render_priority = 10
-	l.outline_render_priority = 9
+	l.render_priority = 125              # 跳出來的傷害數字蓋過所有單位的數字
+	l.outline_render_priority = 124
 	root.add_child(l)
 	pos = _keep_on_screen(pos, l.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * l.pixel_size * 0.5 + 0.1)
 	l.global_position = pos

@@ -31,6 +31,7 @@ var attack_src := -1
 var dist_picks: Array = []
 var mouse_pos := Vector2(-1, -1)
 var _hover_wait := 0.0
+var _order_wait := 0.0
 var sender: Callable
 var callbacks := {}
 var base_speed := 1.0
@@ -92,6 +93,7 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	arrow.end_cap_mode = Line2D.LINE_CAP_ROUND
 	arrow.visible = false
 	hud.root.add_child(arrow)
+	hud.root.move_child(arrow, hud.hand_root.get_index())      # 在手牌和視窗下面
 	Sfx.play_music("battle")
 
 
@@ -408,7 +410,9 @@ func _spawn_hero(p: Dictionary):
 	node.global_position = z.get("hero_pos", Vector3.ZERO)
 	node.scale = Vector3.ONE * unit_scale
 	if seat == local_seat:     # 自己的英雄靠左下角：數值移到身側，不被資訊框蓋住
-		node.plate.position = Vector3(0.95, 0.30, 0.10)
+		node.plate_to_corner()
+	elif node.facing.z > 0.7:      # 正對面的英雄被自己的前排擋住：數值移到肩膀旁，免得像是前排的數字
+		node.plate_to_side()
 	units[int(p["hero_uid"])] = node
 	return node
 
@@ -604,7 +608,7 @@ func _ev_play(ev: Dictionary) -> void:
 	Sfx.play("card_play")
 	var who := "%s%s" % [player_name(seat), "（古書）" if ev.get("recast", false) else ""]
 	var dur := 0.75 if ctype == "spell" else 0.45
-	hud.reveal_card(cid, who, dur / vfx.speed, seat == local_seat)
+	hud.reveal_card(cid, who, dur / vfx.speed)
 	hud.add_log("%s 打出「%s」" % [player_name(seat), CardDB.card_name(cid)], seat_color(seat))
 	await vfx.wait(maxf(dur * 0.8 - 0.28, 0.05))
 	var h = units.get(hero_uid(seat))
@@ -1023,7 +1027,7 @@ func _ev_steal(ev: Dictionary) -> void:
 	var text := "偷到「%s」" % CardDB.card_name(str(ev["card"]["id"])) if known else "偷走一張牌"
 	_popup_seat(seat, text, STEAL_COLOR)
 	if known and (seat == local_seat or from == local_seat):
-		hud.reveal_card(str(ev["card"]["id"]), "%s 偷走" % player_name(seat), 0.5 / vfx.speed, true)
+		hud.reveal_card(str(ev["card"]["id"]), "%s 偷走" % player_name(seat), 0.5 / vfx.speed)
 	await vfx.wait(0.25)
 
 
@@ -1282,6 +1286,15 @@ func pick_unit(mouse: Vector2):
 	return Picker.pick(camera, units.values() + devices.values(), mouse, func(n): return not pending_req.is_empty() and _clickable(n))
 
 
+## 數字永遠看得到，但彼此要分前後：由遠到近排好，近的整組蓋住遠的，不會互相穿插
+func _order_plates() -> void:
+	var nodes := units.values() + devices.values()
+	var eye := camera.global_position
+	nodes.sort_custom(func(a, b): return a.global_position.distance_squared_to(eye) > b.global_position.distance_squared_to(eye))
+	for i in nodes.size():
+		nodes[i].set_plate_order(i)
+
+
 func _update_hover(delta: float) -> void:
 	_hover_wait -= delta
 	if _hover_wait > 0.0:                 # 滑鼠沒動也要偶爾重看，單位自己會移動
@@ -1490,6 +1503,10 @@ func _process(delta: float) -> void:
 	hud.position_frames(frames_pos)
 	hud.update_hand_hover(mouse_pos)
 	_update_hover(delta)
+	_order_wait -= delta
+	if _order_wait <= 0.0:
+		_order_wait = 0.25
+		_order_plates()
 	if mode == "attack_select" and units.has(attack_src):
 		var a: Vector3 = units[attack_src].center_position()
 		var from := camera.unproject_position(a)
