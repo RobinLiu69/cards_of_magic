@@ -8,7 +8,9 @@ signal hovered(view, on)
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const BASE := Vector2(200, 290)
 const FRAME := "res://assets/textures/card_%s.webp"
-const SEAL := {"atk": preload("res://assets/textures/seal_atk.png"), "hp": preload("res://assets/textures/seal_hp.png")}
+const EngineScript := preload("res://scripts/core/engine.gd")
+const SEAL := {"atk": preload("res://assets/textures/seal_atk.png"), "hp": preload("res://assets/textures/seal_hp.png"),
+	"soul": preload("res://assets/textures/seal_soul.png")}
 const NUMERALS := "〇一二三四五六七八九"
 
 static var _fit_cache := {}
@@ -88,7 +90,7 @@ func _build() -> void:
 	if hero:
 		type_text = "英雄・%s" % (db.faction_name(str(d.get("faction"))) if d.get("faction") != null else "無派系")
 	else:
-		type_text = str(db.type_names.get(d.get("type", ""), ""))
+		type_text = str(db.RANK_NAMES.get(int(d.get("rank", 0)), db.type_names.get(d.get("type", ""), "")))
 		if d.has("element"):
 			type_text += "・" + str(db.element_names.get(d["element"], ""))
 		type_text += "・" + db.faction_name(str(d.get("faction", "")))
@@ -119,6 +121,10 @@ func _build() -> void:
 	if d.get("type", "") == "summon":
 		_atk = _badge("atk", int(data.get("atk", d.get("attack", 0))), Vector2(6, 244), "攻擊力")
 		_hp = _badge("hp", int(data.get("hp", d.get("health", 0))), Vector2(150, 244), "血量")
+
+	var need := int(EngineScript.SOUL_COST.get(card_id, 0))
+	if need > 0:
+		_badge("soul", need, Vector2(4, 34), "消耗靈能").scale = Vector2(0.86, 0.86)
 
 	_count_lbl = _line("", 17, UiTheme.HEAD, Rect2(50, 254, 100, 24), 800)
 	_count_lbl.add_theme_color_override("font_outline_color", Color("f6ecd2"))

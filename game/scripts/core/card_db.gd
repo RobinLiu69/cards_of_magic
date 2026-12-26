@@ -18,6 +18,9 @@ const MOD_TEXT := {
 const MOD_SHORT := {"power": "強擊", "shield": "護盾", "again": "連用", "burst": "爆裂", "guard": "減傷"}
 const NOT_DECKABLE := ["holy_sword", "blessed_disciple", "silent_disciple", "scorned_one", "mystic_flower", "morph_device"]
 
+const UNLIMITED := ["arcane_energy", "soul_shard"]       # 張數不限
+const RANK_NAMES := {1: "一般亡魂", 2: "高級亡魂", 3: "終極亡魂"}
+
 const FACTION_COLORS := {
 	"elemental": Color("a5521c"),
 	"warlock": Color("5b2f8a"),
@@ -26,6 +29,7 @@ const FACTION_COLORS := {
 	"plague": Color("547324"),
 	"trickster": Color("8f2436"),
 	"dream": Color("3c4a86"),
+	"fallen": Color("2f6b66"),
 }
 const ELEMENT_COLORS := {
 	"fire": Color("b8431a"),
@@ -123,7 +127,7 @@ func is_deckable(id: String) -> bool:
 
 
 func max_copies(id: String) -> int:
-	if id == "arcane_energy":
+	if id in UNLIMITED:
 		return 99
 	if id == "rabbit":
 		return 4

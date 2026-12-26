@@ -123,7 +123,27 @@
     "interlude": "common",
     "scorned_one": "common",
     "mystic_flower": "common",
-    "morph_device": "legendary"
+    "morph_device": "legendary",
+    "soul_shard": "common",
+    "soul_footman": "common",
+    "soul_archer": "common",
+    "soul_shieldman": "common",
+    "soul_warhorse": "common",
+    "dusk": "common",
+    "onslaught": "rare",
+    "armor_plating": "rare",
+    "shadow_raid": "rare",
+    "soul_harvest": "rare",
+    "lost_crystal": "rare",
+    "centurion": "rare",
+    "united_will": "epic",
+    "silver_spear": "epic",
+    "rally_horn": "epic",
+    "dread_knight": "epic",
+    "watch_ballista": "epic",
+    "devourer": "epic",
+    "star_ruin": "legendary",
+    "soul_songstress": "legendary"
   },
   "starter_decks": {
     "elemental": {
@@ -258,6 +278,26 @@
         "sd_tech": 2,
         "sd_sorrow": 1,
         "interlude": 1
+      }
+    },
+    "fallen": {
+      "name": "亡魂入門",
+      "hero": "fallen_warrior",
+      "cards": {
+        "soul_shard": 4,
+        "soul_footman": 2,
+        "soul_archer": 2,
+        "soul_shieldman": 2,
+        "soul_warhorse": 1,
+        "centurion": 1,
+        "dread_knight": 1,
+        "devourer": 1,
+        "star_ruin": 1,
+        "onslaught": 1,
+        "shadow_raid": 1,
+        "dusk": 1,
+        "silver_spear": 1,
+        "lost_crystal": 1
       }
     }
   },

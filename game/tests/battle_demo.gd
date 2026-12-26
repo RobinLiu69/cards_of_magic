@@ -1,10 +1,11 @@
 extends Node
 ## 對戰畫面測試：本機 AI 對戰＋自動出牌，可定時截圖。
-## 用法：godot --path game tests/battle_demo.tscn -- --shots=資料夾 --every=3 --max=60 --players=2 --seed=5 --speed=1 --factions=elemental,warlock
+## 用法：godot --path game tests/battle_demo.tscn -- --shots=資料夾 --every=3 --max=60 --players=2 --seed=5 --speed=1 --factions=elemental,warlock [--smart=1 自己這邊也由電腦對手下牌]
 
 const MatchScript := preload("res://scripts/core/match.gd")
 const BattleView := preload("res://scripts/battle/battle_view.gd")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
+const AIScript := preload("res://scripts/core/ai.gd")
 
 var opts := {}
 var match_node
@@ -39,6 +40,8 @@ func _ready() -> void:
 	match_node.request.connect(view.push_request)
 	match_node.ended.connect(func(w): print("ENDED winner=%d turns=%d" % [w, match_node.E.turn_number]))
 	match_node.start(seats, seed_value)
+	if opts.get("smart", "0") == "1":
+		match_node.E.set_controller(0, AIScript.new(seed_value))
 	var info: Dictionary = match_node.info()
 	info["autoplay"] = opts.get("manual", "0") != "1"
 	info["speed"] = float(opts.get("speed", "1"))

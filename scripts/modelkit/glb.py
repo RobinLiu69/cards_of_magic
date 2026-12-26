@@ -17,6 +17,11 @@ def _u8weights(w):
 
 def write(model, path):
     surfs = model.bake()
+    k = getattr(model, "scale", 1.0)              # 用同一套人體尺寸雕好，再整個縮放
+    if k != 1.0:
+        surfs = {n: (q[0] * k,) + tuple(q[1:]) for n, q in surfs.items()}
+        model.bones = [(n, par, pos * k) for n, par, pos in model.bones]
+        model.height *= k
     for k, q in surfs.items():
         if not all(np.isfinite(x).all() for x in q):
             raise ValueError("%s 的 %s 表面含有 NaN" % (model.name, k))

@@ -27,10 +27,13 @@ func open(args := {}) -> void:
 				t.set_selected(t.index == index)
 			_fill_detail())
 	left.add_child(UiTheme.label("建立新牌組", 18, UiTheme.TEXT_DIM, 600))
-	var row := UiTheme.hbox(8)
+	var row := GridContainer.new()          # 兩排，派系再多也不會把右欄擠出去
+	row.columns = 4
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 6)
 	left.add_child(row)
 	for f in CardDB.faction_ids:
-		var b := UiTheme.button(CardDB.faction_name(f), 17, 0, 46)
+		var b := UiTheme.button(CardDB.faction_name(f), 17, 0, 40)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for k in ["normal", "hover", "pressed"]:
 			b.add_theme_stylebox_override(k, UiTheme.skin("ui_slip" if k == "normal" else "ui_slip_on"))

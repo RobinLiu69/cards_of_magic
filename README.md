@@ -1,6 +1,6 @@
 # 魔法卡牌對戰（Cards of Magic）
 
-用 Godot 4.8 製作的 3D 奇幻卡牌對戰遊戲，舞台是克魯德帝國的魔法學院。七個派系、14 位可出戰的英雄、125 張卡；召喚出來的怪物會真的站在決鬥場上打架，場地也會跟著元素、瘟疫和派系改變。整個遊戲長得像學院課本裡活過來的銅版插圖。
+用 Godot 4.8 製作的 3D 奇幻卡牌對戰遊戲，舞台是克魯德帝國的魔法學院。八個派系、15 位可出戰的英雄、145 張卡；召喚出來的怪物會真的站在決鬥場上打架，場地也會跟著元素、瘟疫和派系改變。整個遊戲長得像學院課本裡活過來的銅版插圖。
 
 ![兩人對戰](docs/images/duel.jpg)
 
@@ -12,9 +12,9 @@
 | --- | --- | --- |
 | ![四人對戰](docs/images/battle.jpg) | ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
 
-| 詐術術師對夢境行者 | 連線房間 |
-| --- | --- |
-| ![詐術術師對夢境行者](docs/images/trickster_dream.jpg) | ![連線房間](docs/images/lobby.jpg) |
+| 隕落戰士 | 詐術術師對夢境行者 | 連線房間 |
+| --- | --- | --- |
+| ![隕落戰士](docs/images/fallen.jpg) | ![詐術術師對夢境行者](docs/images/trickster_dream.jpg) | ![連線房間](docs/images/lobby.jpg) |
 
 ## 執行
 

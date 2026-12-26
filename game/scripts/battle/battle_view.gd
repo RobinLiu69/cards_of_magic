@@ -10,7 +10,7 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const Hud := preload("res://scripts/battle/battle_hud.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 
-const FRIENDLY_INTENTS := ["heal", "buff", "shield", "sanctuary", "grow", "revive", "cleanse", "moss", "taunt", "spirit_cost", "own", "wisp", "hope", "draw_other", "abyss", "bear_ask"]
+const FRIENDLY_INTENTS := ["heal", "buff", "shield", "sanctuary", "grow", "revive", "cleanse", "moss", "taunt", "spirit_cost", "own", "wisp", "hope", "draw_other", "abyss", "bear_ask", "soul_offer", "order"]
 
 var arena
 var camera: Camera3D
@@ -182,6 +182,9 @@ func _play_event(ev: Dictionary) -> void:
 		"death":
 			await _ev_death(ev)
 		"remove":
+			if str(ev.get("why", "")) == "offer" and units.has(int(ev["uid"])):      # 犧牲亡魂：魂火流回主人身邊
+				vfx.soul_stream(units[int(ev["uid"])].center_position(), cast_point(int(ev["seat"]), -1), "fallen", 7, 0.7)
+				Sfx.play("soul", -3.0, 0.8)
 			await _ev_vanish(int(ev["uid"]))
 		"sacrifice":
 			await _ev_sacrifice(ev)
@@ -242,7 +245,7 @@ func _play_event(ev: Dictionary) -> void:
 			var rn = units.get(int(ev["uid"]))
 			if rn != null:
 				rn.update_info({"charge": true, "sick": false})
-				rn.glow_pulse(Ink.PALETTES["trickster"][2], vfx.speed)
+				rn.glow_pulse(Ink.PALETTES[rn.palette][2], vfx.speed)
 				vfx.floating_text(rn.top_position(), str(ev.get("why", "快攻")), STEAL_COLOR, 50)
 		"device_layers":
 			var ld = devices.get(int(ev["uid"]))
@@ -255,6 +258,10 @@ func _play_event(ev: Dictionary) -> void:
 			await _ev_bluff_called(ev)
 		"bluff_reveal":
 			await _ev_bluff_reveal(ev)
+		"soul":
+			_ev_soul(ev)
+		"expose":
+			_ev_expose(ev)
 		"dream_down":
 			await _ev_dream_down(ev)
 		"dream_return":
@@ -280,7 +287,8 @@ func _apply_state(s: Dictionary) -> void:
 		var hnode = units[huid]
 		hnode.update_info({"hp": p["hp"], "max_hp": p["max_hp"], "shield": p["shield"], "taunt": p["taunt"],
 			"invincible": p["invincible"], "reversal": p["reversal"], "chained": p.get("chained", false),
-			"ward": p.get("ward", false), "covert": p.get("covert", false), "silenced": p.get("silenced", false)})
+			"ward": p.get("ward", false), "covert": p.get("covert", false), "silenced": p.get("silenced", false),
+			"soul": p.get("soul", 0), "exposed": p.get("exposed", false), "plated": p.get("plated", false), "charmed": p.get("charmed", false)})
 		if not hnode.dying:
 			hnode.set_down(bool(p.get("down", false)) and bool(p["alive"]), vfx.speed)
 		if not p["alive"] and not hnode.dying:
@@ -331,7 +339,7 @@ func _device_slot(z: Dictionary, i: int) -> Vector3:
 
 func _terrain_weights(p: Dictionary, s: Dictionary) -> Dictionary:
 	var w := {"fire": 0.0, "water": 0.0, "wood": 0.0, "wind": 0.0, "earth": 0.0, "plague": 0.0,
-		"holy": 0.0, "dark": 0.0, "arcane": 0.0, "trick": 0.0, "dream": 0.0, "active": 0.0, "dead": 0.0}
+		"holy": 0.0, "dark": 0.0, "arcane": 0.0, "trick": 0.0, "dream": 0.0, "fallen": 0.0, "active": 0.0, "dead": 0.0}
 	var arcane_units := 0
 	for u in p["board"]:
 		var cid := str(u["id"])
@@ -362,6 +370,8 @@ func _terrain_weights(p: Dictionary, s: Dictionary) -> Dictionary:
 			w["trick"] += 0.42 + 0.06 * int(p.get("stolen_count", 0)) + 0.06 * (p["board"] as Array).size()
 		"dream":
 			w["dream"] += 0.40 + 0.07 * (p["board"] as Array).size() + 0.02 * int(p["shield"])
+		"fallen":
+			w["fallen"] += 0.40 + 0.06 * (p["board"] as Array).size() + 0.015 * int(p.get("soul", 0))
 	w["plague"] += 0.17 * int(p["plague"])
 	w["active"] = 1.0 if int(s.get("current", -1)) == int(p["seat"]) else 0.0
 	w["dead"] = 0.0 if p["alive"] else 1.0
@@ -898,7 +908,7 @@ func _ev_hero_power(ev: Dictionary) -> void:
 		var hp := UnitNode.palette_for(hid, "hero")
 		h.glow_pulse(Ink.PALETTES[hp][2], vfx.speed)
 		vfx.magic_circle(h.global_position, hp, 1.5, 0.9)
-	_popup_seat(seat, "英雄能力：%s" % CardDB.hero_name(hid), Color(1.0, 0.85, 0.45))
+	_popup_seat(seat, "靈能轉換" if hid == "fallen_warrior" else "英雄能力：%s" % CardDB.hero_name(hid), Color(1.0, 0.85, 0.45))
 
 
 func _ev_countered(ev: Dictionary) -> void:
@@ -977,6 +987,7 @@ func _ev_game_over(ev: Dictionary) -> void:
 # ---------------------------------------------------------------- 詐術與夢境
 
 const STEAL_COLOR := Color(1.0, 0.62, 0.55)
+const SOUL_COLOR := Color(0.62, 1.0, 0.88)
 
 
 ## 一張牌從對方身邊飛到自己手裡；看得到內容的人會知道偷了什麼
@@ -1026,6 +1037,34 @@ func _ev_bluff_reveal(ev: Dictionary) -> void:
 	Sfx.play("bluff", 0.0, 1.2)
 	hud.flip_bluff(str(ev["real"]), "騙到了！其實是「%s」" % CardDB.card_name(str(ev["real"])), UiTheme.HEAD, 1.0 / vfx.speed)
 	await vfx.wait(1.1)
+
+
+## 靈能增減：魂火飄進或離開英雄的身體
+func _ev_soul(ev: Dictionary) -> void:
+	var seat := int(ev["seat"])
+	var h = units.get(hero_uid(seat))
+	if h == null:
+		return
+	var n := int(ev["delta"])
+	h.update_info({"soul": int(ev["total"])})
+	_popup_seat(seat, "靈能 %+d" % n, SOUL_COLOR if n > 0 else SOUL_COLOR.darkened(0.25))
+	if n > 0:
+		vfx.spiral(h.global_position, "fallen", 1.8, 0.7, 0.6)
+		h.glow_pulse(Ink.PALETTES["fallen"][2], vfx.speed)
+		Sfx.play("soul", -5.0, 1.0 + minf(n, 8) * 0.02)
+	else:
+		vfx.burst(h.center_position(), "fallen", 12 + mini(-n, 8) * 2, 2.4, 0.2, 0.7, Vector3(0, 1.6, 0))
+
+
+## 破綻：護甲裂開一道口子
+func _ev_expose(ev: Dictionary) -> void:
+	var n = units.get(int(ev["uid"]))
+	if n == null:
+		return
+	n.update_info({"exposed": true})
+	vfx.floating_text(n.top_position(), "破綻", SOUL_COLOR, 60)
+	vfx.burst(n.center_position(), "fallen", 14, 3.4, 0.16, 0.5, Vector3(0, -4, 0), 180.0, Vector3.UP, 0.2, VFX.STREAK)
+	Sfx.play("crack", -4.0, 1.3)
 
 
 func _ev_dream_down(ev: Dictionary) -> void:
@@ -1221,25 +1260,34 @@ func _clickable(node) -> bool:
 	return false
 
 
-## 前排單位擋住後排時，沿著滑鼠射線找第一個「點了有作用」的單位
+## 高大的前排會擋住後排：沿著滑鼠射線收集所有「點了有作用」的單位，取畫面上離滑鼠最近的那個。
+## 選攻擊目標時，已選中的攻擊者排在最後（點到它只是取消）。
 func _resolve_click(node):
-	if _clickable(node):
-		return node
 	var mouse: Vector2 = node.click_pos
 	var from := camera.project_ray_origin(mouse)
 	var q := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(mouse) * 80.0)
 	var skip: Array[RID] = []
 	var space := get_world_3d().direct_space_state
+	var best = node if _clickable(node) else null
+	var best_d := _click_distance(node, mouse) if best != null else INF
 	for i in 8:
 		q.exclude = skip
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			break
 		var other = (hit["collider"] as Node).get_parent()
-		if other != null and other.has_method("set_highlight") and _clickable(other):
-			return other
+		if other != null and other != node and other.has_method("set_highlight") and _clickable(other):
+			var d := _click_distance(other, mouse)
+			if d < best_d:
+				best = other
+				best_d = d
 		skip.append(hit["rid"])
-	return node
+	return best if best != null else node
+
+
+func _click_distance(node, mouse: Vector2) -> float:
+	var d := camera.unproject_position(node.center_position()).distance_to(mouse)
+	return d + (10000.0 if mode == "attack_select" and node.uid == attack_src else 0.0)
 
 
 func _on_unit_clicked(node) -> void:
@@ -1317,6 +1365,12 @@ func ui_end_turn() -> void:
 func ui_hero_power() -> void:
 	if mode in ["action", "attack_select"] and pending_req["legal"].get("hero_power", false):
 		_answer({"type": "hero_power"})
+
+
+## 百夫長的指揮：牠自己還能攻擊時，點牠是攻擊，指揮用側邊的按鈕
+func ui_ability(uid: int) -> void:
+	if mode in ["action", "attack_select"] and uid in pending_req["legal"].get("ability", []):
+		_answer({"type": "ability", "uid": uid})
 
 
 func ui_revive(uid: int) -> void:
@@ -1446,6 +1500,11 @@ func _auto_answer(req: Dictionary):
 				var a = atk.keys()[0]
 				var ts: Array = atk[a]
 				return {"type": "attack", "attacker": int(a), "target": int(ts[_rng.randi_range(0, ts.size() - 1)])}
+			var abl: Array = legal.get("ability", [])
+			if not abl.is_empty() and _rng.randf() < 0.6:
+				return {"type": "ability", "uid": abl[0]}
+			if legal.get("hero_power", false) and _rng.randf() < 0.5:
+				return {"type": "hero_power"}
 			var dev: Array = legal.get("device", [])
 			if not dev.is_empty() and _rng.randf() < 0.5:
 				return {"type": "device", "uid": dev[0]}

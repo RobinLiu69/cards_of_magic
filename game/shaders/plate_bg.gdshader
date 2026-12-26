@@ -1,7 +1,7 @@
 shader_type spatial;
 // 課本插圖的底：羊皮紙、一抹水彩、與派系或元素有關的刻線
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
-uniform int kind = 7;                                  // 0火 1水 2木 3風 4土 5術士 6聖職 7秘法 8瘟疫 9元素 10無 11詐術 12夢境
+uniform int kind = 7;                                  // 0火 1水 2木 3風 4土 5術士 6聖職 7秘法 8瘟疫 9元素 10無 11詐術 12夢境 13隕落
 uniform vec3 deep : source_color = vec3(0.1, 0.1, 0.3);
 uniform vec3 mid : source_color = vec3(0.3, 0.4, 0.8);
 uniform vec3 bright : source_color = vec3(0.8, 0.9, 1.0);
@@ -107,6 +107,35 @@ void fragment() {
 			vec2 d = abs(q - c);
 			v = max(v, step(d.x * d.y * 900.0 + (d.x + d.y) * 6.0, 0.35));
 		}
+	} else if (kind == 13) {                           // 隕落：地平線上一整排沒有人拿的矛與破旗，上面飄著魂煙
+		vec2 w = vec2(fb(q * vec2(1.1, 2.2) + seed * 8.0), fb(q * vec2(1.1, 2.2) + 4.1));
+		v = iso(q.y * 0.62 + fb(vec2(q.x * 0.9 + seed * 3.0, q.y * 1.8) + w * 1.3) * 0.75, 7.0, 0.060) * smoothstep(0.25, -0.35, q.y) * 0.75;
+		float front = 0.0;
+		for (int i = 0; i < 22; i++) {
+			float fi = float(i);
+			float k = h2(vec2(fi, seed + 4.0));
+			float x = -1.62 + fi * 0.155 + (h2(vec2(seed, fi)) - 0.5) * 0.11;
+			float top = 0.02 - 0.62 * k * k - 0.10 * sin(fi * 1.3);
+			vec2 a0 = vec2(x, 0.72); vec2 b0 = vec2(x + (h2(vec2(fi, 9.0)) - 0.5) * 0.20, top);
+			vec2 dr = normalize(b0 - a0); vec2 e = q - b0;
+			float al = dot(e, dr); float ac = abs(dot(e, vec2(-dr.y, dr.x)));
+			front = max(front, ln(seg(q, a0, b0), 0.0065));
+			float hd = max(ac - 0.030 * (1.0 - al / 0.11), -al);                     // 矛頭
+			if (al < 0.0) { hd = max(ac - 0.030 * (1.0 + al / 0.035), -al - 0.035); }
+			front = max(front, smoothstep(0.004, -0.004, hd));
+			if (i % 4 == 1) {                              // 破旗：三道往風裡撕開的布
+				vec2 g = q - (b0 - dr * 0.05); float sd = 0.44 + 0.2 * k;
+				float t = clamp(g.x / sd, 0.0, 1.0);
+				float wav = 0.035 * sin(t * 7.0 + fi) * t;
+				float hh = 0.24 * (1.0 - t * 0.35);
+				float yy = (g.y - wav - 0.02) / hh;
+				float tear = 1.0 - 0.45 * abs(fract(yy * 3.0) - 0.5) * 2.0;
+				float inside = step(0.0, g.x) * step(t, 0.96 * tear) * step(0.0, yy) * step(yy, 1.0) * step(g.x, sd);
+				front = max(front, inside * smoothstep(0.30, 0.16, abs(fract((g.x - g.y * 0.5) * 26.0) - 0.5)));
+			}
+		}
+		v = max(v, front);
+		v = max(v, iso(q.y + fb(q * vec2(1.6, 0.8) + seed * 5.0) * 0.28, 12.0, 0.10) * smoothstep(0.52, 0.66, q.y));
 	} else {
 		v = iso(q.y + fb(q * 0.8 + seed * 3.0) * 0.4, 7.0, 0.05) * 0.5;
 	}

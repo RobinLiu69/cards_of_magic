@@ -51,6 +51,7 @@ var floating := false
 var dying := false
 var asleep := false
 var chains: Node3D = null
+var flaw: Node3D = null
 var highlight := ""
 var hover_on := false
 var time := 0.0
@@ -260,7 +261,7 @@ func update_info(data: Dictionary) -> void:
 	var good := Color(0.72, 1.0, 0.62)
 	var bad := Color(1.0, 0.72, 0.62)
 	if kind == "hero":
-		hp_label.modulate = Color.WHITE if hp >= max_hp else (Color(1, 0.88, 0.80) if hp > 6 else bad)
+		hp_label.modulate = Color.WHITE if hp >= mini(max_hp, 20) else (Color(1, 0.88, 0.80) if hp > 6 else bad)
 	else:
 		hp_label.modulate = bad if hp < max_hp else (good if max_hp > base_hp else Color.WHITE)
 	if atk_label != null:
@@ -291,7 +292,18 @@ func update_info(data: Dictionary) -> void:
 		statuses.append("秘密行動")
 	if info.get("silenced", false):
 		statuses.append("不能施法")
+	if info.get("onslaught", false):
+		statuses.append("猛攻")
+	if info.get("plated", false):
+		statuses.append("裝甲")
+	if info.get("exposed", false):
+		statuses.append("破綻")
+	if info.get("charmed", false):
+		statuses.append("被魅惑")
+	if kind == "hero" and int(info.get("soul", 0)) > 0:
+		statuses.push_front("靈能 %d" % int(info["soul"]))
 	_set_chained(bool(info.get("chained", false)))
+	_set_flaw(bool(info.get("exposed", false)) and not dying)
 	status_label.text = "・".join(statuses)
 	mark_mat.set_shader_parameter("taunt", 1.0 if bool(info.get("taunt", false)) else 0.0)
 	zzz.visible = bool(info.get("sick", false)) and not dying
@@ -317,6 +329,22 @@ func _set_chained(on: bool) -> void:
 	chains.scale = Vector3(k * 0.95, k, k * 0.95)
 	chains.position = Vector3(0, height * 0.12, 0)
 	holder.add_child(chains)
+
+
+## 破綻：胸前浮著一個裂開的記號，提醒大家打這裡
+func _set_flaw(on: bool) -> void:
+	if on == (flaw != null):
+		return
+	if not on:
+		flaw.queue_free()
+		flaw = null
+		return
+	var d := ModelLib.make("pl_flaw", "fallen")
+	flaw = d["root"]
+	flaw.scale = Vector3.ONE * clampf(height * 0.42, 0.45, 0.8)
+	flaw.position = Vector3(0.06, height * 0.52, -0.62)
+	flaw.rotation_degrees = Vector3(0, 0, 9)
+	holder.add_child(flaw)
 
 
 ## 見證死亡：倒下（還會回來）與醒來

@@ -1,5 +1,5 @@
 extends RefCounted
-## 牌組規則：20 張、單一派系、每張最多 2 張（兔子 4 張、奧術能量不限、任務 1 張）。
+## 牌組規則：20 張、單一派系、每張最多 2 張（兔子 4 張、奧術能量與亡魂碎片不限、任務 1 張）。
 ## 牌組格式：{"name": String, "hero": hero_id, "cards": {card_id: count}}
 
 const DECK_SIZE := 20

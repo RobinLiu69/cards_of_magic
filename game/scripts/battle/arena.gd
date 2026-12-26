@@ -8,7 +8,7 @@ const Hall := preload("res://scripts/battle/hall.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
 
 const SEAT_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("3f8a3c"), Color("c98a1f")]
-const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "trick", "dream", "active", "dead"]
+const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "trick", "dream", "fallen", "active", "dead"]
 const PAPER := Color(0.898, 0.843, 0.714)
 const PAPER_SICK := Color(0.80, 0.82, 0.60)
 
@@ -271,6 +271,7 @@ func _build_zone_emitters(z: Dictionary) -> void:
 		"arcane": ["arcane", 26, Vector3(0, 0.6, 0), 0.15, Vector3.ZERO, VFX.STAR],
 		"trick": ["trickster", 14, Vector3(0.4, 0.5, 0), 0.13, Vector3(0, -0.12, 0), VFX.LEAF],
 		"dream": ["dream", 26, Vector3(0.1, 0.35, 0), 0.17, Vector3(0, 0.04, 0), VFX.STAR],
+		"fallen": ["fallen", 24, Vector3(0.15, 0.7, 0), 0.17, Vector3(0, 0.25, 0), VFX.BLOB],
 	}
 	for key in spec:
 		var s: Array = spec[key]
@@ -353,7 +354,7 @@ func _push_floor_uniforms() -> void:
 			za.append(Vector4(c["fire"], c["water"], c["wood"], c["wind"]))
 			zb.append(Vector4(c["earth"], c["plague"], c["holy"], c["dark"]))
 			zc.append(Vector4(c["arcane"], c["active"], c["dead"], 0.0))
-			zd.append(Vector4(c["trick"], c["dream"], 0.0, 0.0))
+			zd.append(Vector4(c["trick"], c["dream"], c["fallen"], 0.0))
 			var col: Color = zones[i]["color"]
 			zcol.append(Vector4(col.r, col.g, col.b, 1.0))
 			zang.append(float(zones[i]["angle"]))

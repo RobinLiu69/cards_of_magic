@@ -264,13 +264,13 @@ def icon(size=256):
 
 
 def seal(kind, size=128):
-    """單位腳邊的數值蠟封：攻擊（銅盾上的劍）、生命（紅蠟滴）、護盾、裝置次數"""
+    """單位腳邊的數值蠟封：攻擊（銅盾上的劍）、生命（紅蠟滴）、護盾、裝置次數、靈能（魂火）"""
     S = size * 4
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     c = S / 2
     main, dark, light = {"atk": ("#c98a2a", "#7d4f14", "#f0c566"), "hp": ("#b02a2a", "#6a1218", "#e2655a"),
-                         "shield": ("#2f6fb8", "#173c70", "#86c2f2"), "uses": ("#6a4a9a", "#3a2560", "#b192dc")}[kind]
+                         "shield": ("#2f6fb8", "#173c70", "#86c2f2"), "uses": ("#6a4a9a", "#3a2560", "#b192dc"), "soul": ("#2a8a7c", "#0f3f39", "#8af0d2")}[kind]
     rnd = random.Random(len(kind) * 7)
 
     def shape(k, dx=0.0, dy=0.0):
@@ -285,6 +285,9 @@ def seal(kind, size=128):
                 r = 0.43 / max(abs(x) ** 3 + abs(y) ** 3, 1e-6) ** (1 / 3) * (1.0 if y < 0 else 1.0 - 0.18 * abs(x) * y - 0.0)
                 if y > 0:
                     r = 0.46 / (abs(x) * 1.05 + abs(y) * 0.98) ** 0.75
+            elif kind == "soul":                    # 一朵往上竄的火
+                up = max(0.0, -math.sin(a))
+                r = 0.385 + 0.105 * up ** 9 + 0.030 * math.sin(a * 5 + 0.6) * (0.4 + up)
             elif kind == "uses":                    # 六角晶
                 b = (a + math.pi / 2) % (math.pi / 3) - math.pi / 6
                 r = 0.41 / math.cos(b)
@@ -337,7 +340,7 @@ def banner(w=384, h=1024):
 
 
 def seals():
-    for k in ("atk", "hp", "shield", "uses"):
+    for k in ("atk", "hp", "shield", "uses", "soul"):
         seal(k).save(os.path.join(OUT, f"seal_{k}.png"), optimize=True)
 
 

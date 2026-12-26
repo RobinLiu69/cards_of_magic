@@ -196,7 +196,7 @@ func open_pack() -> Array:
 		var pool: Array = by_rarity.get(rar, by_rarity["common"])
 		var cid: String = pool[rng.randi_range(0, pool.size() - 1)]
 		var have := owned(cid)
-		var cap: int = mini(db.max_copies(cid), 4)
+		var cap := own_cap(cid)
 		var entry := {"id": cid, "rarity": rar, "new": have == 0, "dust": 0}
 		if have >= cap:
 			var dust := int(econ.get("dust_refund", {}).get(rar, 5))
@@ -210,12 +210,17 @@ func open_pack() -> Array:
 	return out
 
 
+## 最多收藏幾張：張數不限的卡可以收藏一整副牌的量
+func own_cap(cid: String) -> int:
+	return 20 if cid in CardDB.UNLIMITED else mini(CardDB.max_copies(cid), 4)
+
+
 func craft_cost(cid: String) -> int:
 	return int(CardDB.config.get("economy", {}).get("craft_cost", {}).get(CardDB.rarity(cid), 30))
 
 
 func can_craft(cid: String) -> bool:
-	return CardDB.is_deckable(cid) and owned(cid) < mini(CardDB.max_copies(cid), 4) and int(data["dust"]) >= craft_cost(cid)
+	return CardDB.is_deckable(cid) and owned(cid) < own_cap(cid) and int(data["dust"]) >= craft_cost(cid)
 
 
 func craft(cid: String) -> bool:

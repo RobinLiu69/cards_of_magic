@@ -118,6 +118,14 @@ func _do(v, req: Dictionary, ans) -> void:
 					await _click_unit(v, int(ans["target"]))
 				"device":
 					await _click_unit(v, int(ans["uid"]))
+				"ability":
+					var boss = v.units.get(int(ans["uid"]))
+					if boss != null and boss.card_id == "centurion":
+						await _press("百夫長：指揮")
+					else:
+						await _click_unit(v, int(ans["uid"]))
+				"hero_power":
+					await _press(v.hud.power_btn.text)
 				"end_turn":
 					await _press("結束回合")
 		"unit":

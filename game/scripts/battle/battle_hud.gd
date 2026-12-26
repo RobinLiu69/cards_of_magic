@@ -26,6 +26,8 @@ var playable: Array = []
 var tucked := false
 var end_btn: Button
 var power_btn: Button
+var order_btn: Button
+var _order_uid := -1
 var revive_btn: Button
 var piles_btn: Button
 var log_btn: Button
@@ -301,14 +303,17 @@ func update_state(s: Dictionary) -> void:
 			continue
 		var f: Dictionary = frames[seat]
 		var hp := int(p["hp"])
-		var mx := maxi(int(p["max_hp"]), 1)
+		var top := maxi(int(p["max_hp"]), 1)
+		var mx := mini(top, maxi(20, hp))      # 上限 100 的英雄從 20 點開始：以 20 點為滿格，超過就一直是滿的
 		var sh := int(p["shield"])
 		(f["fill"] as Panel).size = Vector2(BAR_W * clampf(float(hp) / mx, 0.0, 1.0), 19)
 		(f["shield"] as Panel).size = Vector2(BAR_W * clampf(float(sh) / mx, 0.0, 1.0), 7)
 		(f["shield"] as Panel).visible = sh > 0
 		(f["fill"] as Panel).visible = hp > 0
-		(f["hp"] as Label).text = "%d / %d%s" % [hp, mx, ("　護盾 %d" % sh) if sh > 0 else ""]
+		(f["hp"] as Label).text = "%d / %d%s" % [hp, top, ("　護盾 %d" % sh) if sh > 0 else ""]
 		var parts := ["手牌 %d" % int(p["hand_count"]), "牌庫 %d" % int(p["deck_count"])]
+		if str(p.get("faction", "")) == "fallen" or int(p.get("soul", 0)) > 0:
+			parts.push_front("靈能 %d" % int(p.get("soul", 0)))
 		if int(p["plague"]) > 0:
 			parts.append("瘟疫 %d" % int(p["plague"]))
 		if not (p["sacrificed"] as Array).is_empty():
@@ -362,6 +367,12 @@ static func status_tokens(p: Dictionary) -> Array:
 		out.append("秘密行動")
 	if p.get("ward", false):
 		out.append("不可見之牆")
+	if p.get("plated", false):
+		out.append("裝甲鍍層")
+	if p.get("exposed", false):
+		out.append("破綻")
+	if p.get("charmed", false):
+		out.append("被魅惑")
 	if int(p.get("witness", 0)) > 0 and not p.get("down", false):
 		out.append("見證死亡 %d" % int(p["witness"]))
 	if int(p.get("robbery", 0)) > 0:
@@ -571,6 +582,13 @@ func _build_side_buttons() -> void:
 		if not _revive_ids.is_empty():
 			view.ui_revive(_revive_ids[0]))
 	box.add_child(revive_btn)
+	order_btn = UiTheme.button("百夫長：指揮", 18, 172, 46)
+	order_btn.tooltip_text = "每回合一次：使一名友方攻擊（不視為普通攻擊）"
+	order_btn.visible = false
+	order_btn.pressed.connect(func():
+		if _order_uid >= 0:
+			view.ui_ability(_order_uid))
+	box.add_child(order_btn)
 	power_btn = UiTheme.button("英雄能力", 18, 172, 46)
 	power_btn.visible = false
 	power_btn.pressed.connect(func(): view.ui_hero_power())
@@ -586,6 +604,12 @@ func set_action_buttons(legal: Dictionary) -> void:
 	end_btn.disabled = not active
 	end_btn.text = "結束回合" if active else "等待中…"
 	power_btn.visible = active and bool(legal.get("hero_power", false))
+	power_btn.text = "靈能轉換" if str(_me(state).get("hero", "")) == "fallen_warrior" else "英雄能力"
+	_order_uid = -1
+	for uid in (legal.get("ability", []) if active else []):
+		if view.units.has(int(uid)) and view.units[int(uid)].card_id == "centurion":
+			_order_uid = int(uid)
+	order_btn.visible = _order_uid >= 0
 	_revive_ids = legal.get("revive", []) if active else []
 	revive_btn.visible = not _revive_ids.is_empty()
 	var glow := active and (legal.get("play", []) as Array).is_empty() and (legal.get("attack", {}) as Dictionary).is_empty() \

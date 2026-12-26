@@ -8,7 +8,7 @@ uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform vec4 zone_a[4];      // 火 水 木 風
 uniform vec4 zone_b[4];      // 土 瘟疫 聖 暗
 uniform vec4 zone_c[4];      // 奧術 行動中 淘汰
-uniform vec4 zone_d[4];      // 詐術 夢境
+uniform vec4 zone_d[4];      // 詐術 夢境 隕落
 uniform vec4 zone_color[4];
 uniform float zone_angle[4];
 uniform int zone_count = 0;
@@ -176,6 +176,29 @@ void fragment() {
 	line_dark *= 1.0 - ym * 0.9;
 	col = mix(col, vec3(0.97, 0.88, 0.94), edge(yn, yth + 0.012, 3.2) * step(0.02, D.y) * 0.9);
 	col = mix(col, inkc, edge(yn, yth, 1.6) * step(0.02, D.y));
+	// 隕落：石磚被戰火燻黑、踏裂，裂口裡是魂火
+	float fl = D.z;
+	float fn = N1.g * 0.45 + N2.b * 0.35 + ln * 0.20;
+	float fth2 = 0.92 - fl * 0.62;
+	float fa = smoothstep(fth2, fth2 + 0.05, fn) * step(0.02, fl);
+	vec3 ash = mix(vec3(0.115, 0.120, 0.118), vec3(0.235, 0.225, 0.205), smoothstep(0.35, 0.75, N2.r));
+	col = mix(col, ash, fa * 0.82);
+	vec2 cp = p * 1.15 + (N1.rg - 0.5) * 1.3;
+	vec2 ci = floor(cp); vec2 cf = fract(cp);
+	float d1 = 9.0; float d2 = 9.0;
+	for (int cy = -1; cy <= 1; cy++) for (int cx = -1; cx <= 1; cx++) {
+		vec2 g = vec2(float(cx), float(cy));
+		vec2 o = texture(noise_tex, (ci + g + 0.5) * 0.0713).rb;
+		float dd = length(g + 0.2 + o * 0.6 - cf);
+		if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) { d2 = dd; }
+	}
+	float gap = d2 - d1;
+	float crk = smoothstep(0.060, 0.030, gap) * smoothstep(fth2 + 0.02, fth2 + 0.16, fn) * step(0.02, fl);
+	float hot = smoothstep(0.034, 0.010, gap) * crk;
+	float breath = 0.55 + 0.45 * sin(TIME * 1.1 + N1.b * 16.0 + r);
+	col = mix(col, inkc, crk);
+	emit += mix(vec3(0.03, 0.42, 0.34), vec3(0.55, 1.10, 0.88), hot * breath) * hot * fl * (0.35 + 0.9 * breath);
+	line_dark *= 1.0 - fa * 0.35;
 
 	col = mix(col, inkc, line_dark);
 

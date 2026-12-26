@@ -52,8 +52,12 @@ func summon_value(E, u) -> float:
 	match u.id:
 		"water_spirit", "wood_spirit", "gate_of_light", "arcane_stag", "fire_spirit", "earth_spirit":
 			v += 3.0
-		"clay_spirit_king", "imp", "underworld_king", "stray_cat", "angel_statue", "blackrock_tower", "pirate_pet":
+		"clay_spirit_king", "imp", "underworld_king", "stray_cat", "angel_statue", "blackrock_tower", "pirate_pet", "dread_knight":
 			v += 2.0
+		"centurion", "watch_ballista", "soul_songstress":
+			v += 4.0
+		"star_ruin":
+			v += 6.0
 	if E.has_temp(u, "chained"):
 		v *= 0.6
 	return v
@@ -178,11 +182,14 @@ func choose_action(E, seat: int, req: Dictionary) -> Dictionary:
 			best_s = s2
 			best = {"type": "device", "uid": uid}
 	for uid in legal["ability"]:
-		if 40.0 > best_s:
-			best_s = 40.0
+		if _tried.get("ability:%d" % uid, 0) >= 1:
+			continue
+		var sa := 40.0 if E.units[uid].id == "gate_of_light" else 25.0      # 百夫長：先把人叫齊再指揮
+		if sa > best_s:
+			best_s = sa
 			best = {"type": "ability", "uid": uid}
 	if legal["hero_power"]:
-		var s3 := score_hero_power(E, p) if _tried.get("power", 0) < 1 else -1.0
+		var s3 := score_hero_power(E, p) if _tried.get("power", 0) < (3 if p.faction == "fallen" else 1) else -1.0
 		if s3 > best_s:
 			best_s = s3
 			best = {"type": "hero_power"}
@@ -199,7 +206,7 @@ func choose_action(E, seat: int, req: Dictionary) -> Dictionary:
 		var tbest := -999.0
 		var tuid := -1
 		for t in legal["attack"][att]:
-			var ts := damage_score(E, seat, E.units[t], amount, "attack")
+			var ts := damage_score(E, seat, E.units[t], amount + (1 if E.has_temp(E.units[t], "exposed") else 0), "attack")
 			if ts > tbest:
 				tbest = ts
 				tuid = t
@@ -212,8 +219,8 @@ func choose_action(E, seat: int, req: Dictionary) -> Dictionary:
 				best = {"type": "attack", "attacker": att, "target": tuid}
 	var bt: String = best["type"]
 	if bt == "hero_power":
-		_tried["power"] = 1
-	if bt == "play" or bt == "device" or bt == "revive":
+		_tried["power"] = _tried.get("power", 0) + 1
+	if bt == "play" or bt == "device" or bt == "revive" or bt == "ability":
 		var k := "%s:%d" % [bt, best["uid"]]
 		_tried[k] = _tried.get(k, 0) + 1
 	return best
@@ -225,7 +232,44 @@ func noise() -> float:
 	return rng.randf_range(-1.5, 1.5)
 
 
+## 靈能計畫：這回合值得從血量換多少靈能。回傳 [點數, 分數]
+func soul_plan(E, p) -> Array:
+	var cap: int = E.soul_from_hp(p)
+	if cap <= 0:
+		return [0, -1.0]
+	var danger := incoming(E, p.seat)
+	var best := [0, -1.0]
+	for c in p.hand:
+		var cost := int(E.SOUL_COST.get(c.id, 0))
+		var lack: int = cost - p.soul
+		if cost <= 0 or lack <= 0 or lack > cap or (p.board.size() >= E.MAX_BOARD and E.ctype(c) == "summon"):
+			continue
+		var gain := score_card(E, p, c)
+		if gain < 20.0:
+			continue
+		var left: int = p.hero.hp - lack
+		var pain := lack * 1.6 + maxf(danger + 5.0 - left - p.hero.shield, 0.0) * 4.0 + maxf(9.0 - left, 0.0) * 3.0
+		var v := gain - pain
+		if v > best[1]:
+			best = [lack, v]
+	if best[0] > 0 and p.hero.hp >= 16 and danger < 6.0:      # 還很健康：一次換滿，多叫幾個
+		best[0] = cap
+	return best
+
+
 func score_hero_power(E, p) -> float:
+	if E.hero_is(p, "fallen_warrior"):
+		var plan := soul_plan(E, p)
+		if plan[0] > 0 and plan[1] > 8.0:
+			_tried["soul"] = plan[0]
+			return 36.0 + plan[1] * 0.2
+		_tried["soul"] = 0
+		var back: int = E.soul_to_hp(p)
+		if back > 0 and p.hero.hp + p.hero.shield <= incoming(E, p.seat) + 4.0:
+			return 3.0                            # 該做的都做完了，把剩下的靈能換成命
+		if p.soul >= 12 and p.hero.hp < 20:
+			return 2.0
+		return -1.0
 	if E.hero_is(p, "laike"):                 # 手上沒什麼能打的才換牌
 		for c in p.hand:
 			if E.can_play_card(p, c) and score_play(E, p, c) > 6.0:
@@ -288,7 +332,21 @@ func score_card(E, p, c) -> float:
 					s += 12.0 if not E.hand_steal_seats(seat).is_empty() else 0.0
 				"blackrock_tower", "pirate_pet":
 					s += 10.0
+				"centurion", "watch_ballista":
+					s += 8.0 + p.board.size() * 2.0
+				"soul_songstress":
+					s += 10.0
+				"star_ruin":
+					s += 15.0
+				"devourer":
+					var prey := -1.0
+					for u in E.all_summons():
+						if u.owner != seat:
+							prey = maxf(prey, damage_score(E, seat, u, 6, "effect"))
+					s += prey * 0.8 if prey > 0 else -14.0
 			s -= int(E.ENERGY_COST.get(c.id, 0)) * 3.0
+			if E.SOUL_COST.has(c.id):
+				s -= soul_price(E, p, c)
 			return s
 		"device":
 			match c.id:
@@ -302,6 +360,31 @@ func score_card(E, p, c) -> float:
 		"quest":
 			return 100.0
 	return score_spell(E, p, c)
+
+
+## 召喚亡魂要付出的代價：靈能或犧牲，取划算的那個
+func soul_price(E, p, c) -> float:
+	var by_soul: float = int(E.SOUL_COST[c.id]) * 1.5
+	var rank: int = E.soul_rank(c)
+	if not E.can_offer(p, rank):
+		return by_soul
+	var lose := 0.0
+	var used := []
+	for r in E.OFFERING[rank]:
+		var pool: Array = E.souls_on_board(p, r).filter(func(u): return not (u in used))
+		pool.sort_custom(func(x, y): return offer_loss(E, x) < offer_loss(E, y))
+		used.append(pool[0])
+		lose += offer_loss(E, pool[0])
+	return minf(by_soul, lose * 2.0) if E.can_pay_soul(p, c) else lose * 2.0
+
+
+func offer_loss(E, u) -> float:
+	return summon_value(E, u) - (6.0 if u.id == "soul_warhorse" else 0.0) - (1.5 if u.attacks_made > 0 else 0.0)
+
+
+## 這回合打得出攻擊的手下（加上猛攻以後）
+func strikers(E, p) -> int:
+	return p.board.filter(func(u): return E.active(u) and u.attacks_made == 0 and (u.summoned_turn != E.turn_number or E.has_charge(u))).size()
 
 
 func score_spell(E, p, c) -> float:
@@ -513,6 +596,31 @@ func score_spell(E, p, c) -> float:
 			return 6.0
 		"interlude":
 			return 5.0
+		# 隕落戰士
+		"onslaught":
+			var k := strikers(E, p)
+			return 18.0 + k * 5.0 if k >= 2 else -1.0
+		"armor_plating":
+			var hit := incoming(E, seat)
+			return 10.0 + hit * 1.8 if hit >= 6.0 and not p.plated else -1.0
+		"soul_harvest":
+			var hb := -1.0
+			for s in E.fx.harvest_seats(seat):
+				var hv := 0.0
+				for u in E.players[s].board.slice(0, 3):
+					hv += maxf(damage_score(E, seat, u, 2), 0.0) * 0.6 + 2.0
+				hb = maxf(hb, hv)
+			return hb
+		"shadow_raid":
+			var rb := -1.0
+			for u in E.all_units():
+				rb = maxf(rb, damage_score(E, seat, u, E.fx.raid_damage(u)))
+			return rb * 0.8
+		"dusk":
+			return 26.0 if p.board.is_empty() else 20.0
+		"united_will":
+			var draws: int = E.fx.will_count(p)
+			return 6.0 + draws * 7.0 if draws >= 2 else -1.0
 	return 10.0
 
 
@@ -529,6 +637,13 @@ func incoming(E, seat: int) -> float:
 		if u.owner != seat and E.active(u):
 			n += E.eff_atk(u)
 	return minf(n, 20.0)
+
+
+func incoming_from(E, seat: int) -> float:
+	var n := 0.0
+	for u in E.players[seat].board:
+		n += E.eff_atk(u)
+	return n
 
 
 func area_player_score(E, seat: int, amount: int, include_hero: bool) -> float:
@@ -605,6 +720,10 @@ func score_device(E, p, d) -> float:
 				if hc.id in ["stealing_hand", "switcheroo", "empty_handed"]:
 					return 52.0
 			return 6.0
+		"silver_spear":
+			return 24.0 + best_damage(E, seat, 3, "effect") * 0.5          # 趁攻擊之前先打出破綻
+		"rally_horn":
+			return 38.0
 		"morph_device":
 			return 12.0 + best_damage(E, seat, E.fx.morph_damage(d), "effect") * 0.8
 	return 5.0
@@ -666,6 +785,16 @@ func unit_score(E, seat: int, u, intent: String, amount: int, req: Dictionary) -
 			return 200.0 if u.is_hero else 10.0 + summon_value(E, u)
 		"spirit_cost", "sacrifice_own":
 			return -summon_value(E, u)
+		"soul_offer":
+			return -offer_loss(E, u)
+		"raid":
+			return damage_score(E, seat, u, amount * 3 if E.has_temp(u, "exposed") else amount)
+		"devour":
+			return damage_score(E, seat, u, amount, "effect")
+		"order":
+			return float(E.eff_atk(u)) + (3.0 if u.id in ["star_ruin", "dread_knight"] else 0.0)
+		"charm":
+			return (50.0 + E.eff_hp(u) * 0.5 + incoming_from(E, u.owner)) if u.is_hero else summon_value(E, u)
 		"device_target":
 			if own:
 				return -30.0
@@ -774,6 +903,12 @@ func choose_option(E, seat: int, req: Dictionary) -> int:
 			if float(b[1]) > own_v + 8.0 and rng.randf() < 0.75:
 				return 1
 			return 1 if rng.randf() < 0.12 else 0
+		"soul_pay":
+			var cc = E.probe_card(str(req["card"]), seat)
+			var by_soul: float = int(E.SOUL_COST[cc.id]) * 1.5
+			return 1 if soul_price(E, p, cc) < by_soul else 0
+		"soul_mode":
+			return maxi((req["modes"] as Array).find("up" if int(_tried.get("soul", 0)) > 0 else "back"), 0)
 		"steal_source":
 			return rng.randi_range(0, n - 1)
 		"morph_mod":
@@ -789,6 +924,10 @@ func choose_number(E, seat: int, req: Dictionary) -> int:
 	var mn: int = int(req.get("min", 0))
 	var mx: int = int(req.get("max", 0))
 	match str(req.get("intent", "")):
+		"soul_up":
+			return clampi(int(_tried.get("soul", 0)), mn, mx)
+		"soul_back":
+			return mn if int(_tried.get("soul", 0)) > 0 else mx
 		"plague_pass":
 			var p = E.players[seat]
 			if E.has_device(p, "crow_doctor_mask"):
@@ -829,6 +968,9 @@ func choose_cards(E, seat: int, req: Dictionary):
 	var keep_high := intent in ["keep", "steal_pick", "eavesdrop"]
 	scored.sort_custom(func(a, b): return a[0] > b[0] if keep_high else a[0] < b[0])
 	var n := mn
+	if intent == "rally" and not infos.is_empty():
+		var order := ["soul_archer", "soul_footman", "soul_shieldman", "soul_warhorse", "soul_shard"]
+		scored.sort_custom(func(a, b): return order.find(E.units[a[1]].id) < order.find(E.units[b[1]].id))
 	if intent in ["revive", "eavesdrop"] and mx > 0:
 		n = maxi(mn, 1)
 	n = clampi(n, mn, mx)
@@ -884,11 +1026,11 @@ func choose_yesno(E, seat: int, req: Dictionary) -> bool:
 				var u = E.units.get(int(uid))
 				if u != null and u.owner == seat:
 					return true
-			return str(req.get("spell", "")) in ["pandemic", "mutation", "judgment", "greater_fireball", "raise_dead"]
+			return str(req.get("spell", "")) in ["pandemic", "mutation", "judgment", "greater_fireball", "raise_dead", "united_will", "onslaught"]
 		"call_bluff":
 			var claim := str(req.get("spell", ""))
 			var odds := 0.28
-			if claim in ["greater_fireball", "judgment", "raise_dead", "tidal_wave", "sudden_death", "soul_drain", "underworld_king", "sd_tech", "sd_flowers"]:
+			if claim in ["greater_fireball", "judgment", "raise_dead", "tidal_wave", "sudden_death", "soul_drain", "underworld_king", "star_ruin", "soul_songstress", "sd_tech", "sd_flowers"]:
 				odds = 0.45
 			if E.players[seat].hero.hp <= 8:
 				odds += 0.12

@@ -21,8 +21,8 @@ const MAX_ACTIONS_PER_TURN := 150
 const PLAGUE_CAP := 999            # 避免僵局時層數無限翻倍
 
 const TAUNT := ["clay_spirit_king", "wraith", "light_aegis", "arcane_dog", "arcane_jackal", "arcane_bear", "filth_pig",
-	"pirate_pet", "scorned_one"]
-const CHARGE := ["underworld_king", "arcane_pig", "arcane_bison", "plague_rat"]
+	"pirate_pet", "scorned_one", "soul_shieldman"]
+const CHARGE := ["underworld_king", "arcane_pig", "arcane_bison", "plague_rat", "soul_archer", "dread_knight", "star_ruin"]
 const SPIRIT_ELEMENT := {
 	"fire_spirit": "fire", "water_spirit": "water", "wood_spirit": "wood",
 	"wind_spirit": "wind", "earth_spirit": "earth",
@@ -32,12 +32,21 @@ const DEVICE_USES := {
 	"flame_totem": 3, "stream_totem": 3, "moss_totem": 3, "hurricane_totem": 3, "rockslide_totem": 3,
 	"doom_necklace": 3, "arcane_battery": 3, "old_tome": 3, "arcane_gun": 3,
 	"quack_luggage": 3, "terminal_care": 3, "gas_device": 3,
-	"demon_gift": 3, "refractor": 3,
+	"demon_gift": 3, "refractor": 3, "rally_horn": 3,
 }
 const DREAM_HAND := 5              # 夢境行者：每回合補到五張
 const DREAM_SHIELD := 3            # 回合結束時，每用一張牌得到的護盾
 const DREAM_COST := {"nm_pursuit": 4, "nm_scorned": 5, "nm_shackle": 4, "nm_wall": 7, "nm_witness": 8, "nm_abyss": 7, "nm_fortune": 4}
 const GUIDE_MAX := 15              # 行業指南層數上限
+const SOUL_MAX_HP := 100           # 隕落戰士：從 20 點開始，最多可以補到 100 點
+const SOUL_COST := {"onslaught": 6, "armor_plating": 6, "soul_harvest": 6, "shadow_raid": 5, "united_will": 4,
+	"soul_footman": 2, "soul_archer": 2, "soul_shieldman": 2, "soul_warhorse": 2,
+	"centurion": 6, "dread_knight": 6, "watch_ballista": 6, "devourer": 6, "star_ruin": 8, "soul_songstress": 8}
+const OFFERING := {2: [1, 1], 3: [2, 1]}         # 高級、終極亡魂：可以改用犧牲召喚，要犧牲哪些級數
+const SOUL_REFUND := ["soul_footman", "soul_archer", "soul_shieldman", "soul_warhorse"]
+const HORN_COST := 2
+const CRYSTAL_GAIN := 2
+const CHARM_WHOLE_SIDE := false    # 魅惑保護的範圍：false 只有歌姬自己；true 歌姬那一方全部
 const REACTIONS := ["disrupt", "plagiarism"]
 const HEAL_SPELLS := ["heal", "hope", "manna", "absorb"]
 const RESCUE_AMOUNT := {"heal": 5, "hope": 2, "manna": 3, "absorb": 3}
@@ -54,6 +63,7 @@ class Card extends RefCounted:
 	var layers := 0                # 行業指南
 	var mods: Array = []           # 千變裝置
 	var turn_uses := 0
+	var charm_uid := -1            # 亡魂歌姬：被她魅惑的對象
 	var zone := ""
 	var max_hp := 0
 	var hp := 0
@@ -103,6 +113,8 @@ class Player extends RefCounted:
 	var cake_shield := 0           # 滿桌蛋糕
 	var end_heals: Array = []      # 情人之吻
 	var witness_hp := 0            # 見證死亡
+	var soul := 0                  # 靈能
+	var plated := false            # 裝甲鍍層：受到的傷害減半
 	var down := false              # 見證死亡：死了，等自己的回合回來
 	var turns_taken := 0
 	var spells_played := 0
@@ -165,7 +177,7 @@ func setup(card_db, config: Dictionary) -> void:
 		var h := new_card(p.hero_id, i)
 		h.is_hero = true
 		h.zone = "hero"
-		h.max_hp = MAX_HP
+		h.max_hp = SOUL_MAX_HP if p.hero_id == "fallen_warrior" else MAX_HP
 		h.hp = MAX_HP
 		p.hero = h
 		for cid in pc["deck"]:
@@ -375,6 +387,7 @@ func is_legal(legal: Dictionary, a: Dictionary) -> bool:
 
 ## 回傳 Card 或 null
 func choose_unit(seat: int, cands: Array, prompt: String, cancellable: bool, intent: String, amount := 0, extra := {}):
+	cands = cands.filter(func(c): return not charm_blocks(seat, null, c))
 	if cands.is_empty():
 		return null
 	var ids := []
@@ -432,6 +445,7 @@ func choose_cards(seat: int, cards: Array, mn: int, mx: int, prompt: String, can
 
 ## 分配 total 次（可重複目標）；回傳 Card 陣列；可取消時取消回傳 null
 func distribute(seat: int, cands: Array, total: int, prompt: String, intent: String, cancellable := false):
+	cands = cands.filter(func(c): return not charm_blocks(seat, null, c))
 	if cands.is_empty() or total <= 0:
 		return []
 	var ids := []
@@ -641,6 +655,9 @@ func eff_atk(u: Card) -> int:
 			a += mini(sac_total(), 8)
 		"stray_cat":
 			a += mini(plague_total(), 10)
+	for t in u.temps:
+		if t["k"] == "onslaught":
+			a += 2
 	return maxi(a, 0)
 
 
@@ -659,6 +676,105 @@ func eff_max_hp(u: Card) -> int:
 func can_heal_unit(u: Card) -> bool:
 	var p: Player = players[u.owner]
 	return p.plague <= 0 or has_device(p, "crow_doctor_mask")
+
+
+# ---------------------------------------------------------------- 靈能、亡魂與魅惑
+
+func gain_soul(p: Player, n: int, why := "") -> void:
+	if n == 0 or not p.alive:
+		return
+	p.soul = maxi(p.soul + n, 0)
+	emit_ev({"t": "soul", "seat": p.seat, "delta": n, "total": p.soul, "why": why})
+
+
+## 這回合還能把多少血量換成靈能
+func soul_from_hp(p: Player) -> int:
+	if not hero_is(p, "fallen_warrior") or p.power_used:
+		return 0
+	return maxi(int(p.hero.hp / 3.0), 0)
+
+
+## 現在能把多少靈能換回血量
+func soul_to_hp(p: Player) -> int:
+	if not hero_is(p, "fallen_warrior") or not can_heal_unit(p.hero):
+		return 0
+	return clampi(p.hero.max_hp - p.hero.hp, 0, p.soul)
+
+
+## 亡魂的級數：1 一般、2 高級、3 終極；不是亡魂則為 0
+func soul_rank(c) -> int:
+	return int(cdef(c.id).get("rank", 0))
+
+
+func souls_on_board(p: Player, rank: int) -> Array:
+	return p.board.filter(func(u): return soul_rank(u) == rank)
+
+
+## 場上湊不湊得出召喚用的犧牲
+func can_offer(p: Player, rank: int) -> bool:
+	if not OFFERING.has(rank):
+		return false
+	for r in [1, 2]:
+		if souls_on_board(p, r).size() < (OFFERING[rank] as Array).count(r):
+			return false
+	return true
+
+
+func can_pay_soul(p: Player, c: Card) -> bool:
+	return p.soul >= int(SOUL_COST.get(c.id, 0)) and p.board.size() < MAX_BOARD
+
+
+## 決定怎麼付亡魂的召喚代價。回傳 {"soul": 點數, "offer": [單位]}；取消時回傳 null
+func choose_soul_payment(p: Player, c: Card, cancellable: bool):
+	var need := int(SOUL_COST.get(c.id, 0))
+	var rank := soul_rank(c)
+	var by_soul := can_pay_soul(p, c)
+	if not can_offer(p, rank):
+		return {"soul": need, "offer": []}
+	if by_soul:
+		var i := await choose_option(p.seat, ["消耗 %d 點靈能" % need, "犧牲兩個一般亡魂" if rank == 2 else "犧牲一個高級亡魂和一個一般亡魂"],
+			"召喚「%s」：選擇代價" % cname(c.id), cancellable, "soul_pay", {"card": c.id})
+		if i < 0:
+			return null
+		if i == 0:
+			return {"soul": need, "offer": []}
+	var picks := []
+	for r in OFFERING[rank]:
+		var pool := souls_on_board(p, r).filter(func(u): return not (u in picks))
+		var u = await choose_unit(p.seat, pool, "召喚「%s」：選擇要犧牲的%s亡魂（%d/2）" % [cname(c.id), "一般" if r == 1 else "高級", picks.size() + 1], cancellable, "soul_offer")
+		if u == null:
+			return null
+		picks.append(u)
+	return {"soul": 0, "offer": picks}
+
+
+## 犧牲：從場上移到棄牌區。不算死亡，也不算獻祭
+func offer(u: Card) -> void:
+	emit_ev({"t": "remove", "uid": u.uid, "id": u.id, "seat": u.owner, "why": "offer"})
+	note("犧牲「%s」" % cname(u.id))
+	to_discard(u)
+
+
+## 被魅惑的一方不能對魅惑者出手：unit 是攻擊的單位（法術、裝置則為 null），seat 是行動的玩家
+func charm_blocks(seat: int, unit, target: Card) -> bool:
+	if target.owner == seat:
+		return false
+	var side: Array = players[target.owner].board if CHARM_WHOLE_SIDE else [target]
+	for s in side:
+		if s.charm_uid >= 0 and s.zone == "board" and active(s) \
+				and (s.charm_uid == players[seat].hero.uid or (unit != null and s.charm_uid == unit.uid)):
+			return true
+	return false
+
+
+## 被場上某位歌姬魅惑
+func charmed(u: Card) -> bool:
+	return all_summons().any(func(s): return s.charm_uid == u.uid and active(s))
+
+
+## 百夫長可以指揮的友方單位
+func order_targets(p: Player, boss: Card) -> Array:
+	return p.board.filter(func(u): return u != boss and active(u) and eff_atk(u) > 0 and not attack_targets(u).is_empty())
 
 
 func energy_in_hand(p: Player) -> int:
@@ -774,6 +890,7 @@ func begin_turn_reset(p: Player) -> void:
 	p.power_used = false
 	p.mirror = false
 	p.covert = false
+	p.plated = false
 	p.dream_last = ""
 	p.witness_hp = 0
 	p.barrier = false
@@ -808,6 +925,11 @@ func start_phase(p: Player) -> void:
 		emit_ev({"t": "fx", "kind": "wood_spirit", "seat": p.seat, "targets": units_of(p).map(func(u): return u.uid)})
 		for u in units_of(p):
 			heal(p.seat, u, 2)
+	for d in p.devices:
+		if d.id == "lost_crystal":
+			emit_ev({"t": "device", "seat": p.seat, "uid": d.uid, "id": d.id})
+			note("遺落水晶：獲得 %d 點靈能" % CRYSTAL_GAIN)
+			gain_soul(p, CRYSTAL_GAIN, "crystal")
 	if hero_is(p, "dora") and p.dora_turns < 3:
 		p.dora_turns += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
@@ -899,7 +1021,7 @@ func legal_actions(p: Player) -> Dictionary:
 			var ts := attack_targets(u)
 			if not ts.is_empty():
 				res["attack"][u.uid] = ts.map(func(t): return t.uid)
-		if u.id == "gate_of_light" and u.ability_turn != turn_number and active(u):
+		if u.ability_turn != turn_number and active(u) and (u.id == "gate_of_light" or (u.id == "centurion" and not order_targets(p, u).is_empty())):
 			res["ability"].append(u.uid)
 	for d in p.devices:
 		if fx.can_use_device(p, d):
@@ -917,6 +1039,8 @@ func hero_power_ready(p: Player) -> bool:
 		return p.spells_played >= 2 and not p.bell_used
 	if hero_is(p, "laike"):
 		return not p.power_used and not p.hand.is_empty()
+	if hero_is(p, "fallen_warrior"):
+		return soul_from_hp(p) > 0 or soul_to_hp(p) > 0
 	return false
 
 
@@ -925,6 +1049,8 @@ func can_play_card(p: Player, c: Card) -> bool:
 		return false
 	match ctype(c):
 		"summon":
+			if SOUL_COST.has(c.id):
+				return can_pay_soul(p, c) or can_offer(p, soul_rank(c))
 			return p.board.size() < MAX_BOARD and energy_available(p) >= int(ENERGY_COST.get(c.id, 0))
 		"spell":
 			return fx.can_play(p, c)
@@ -960,7 +1086,7 @@ func attack_targets(u: Card) -> Array:
 	for q in players:
 		if q.seat == u.owner or not q.alive:
 			continue
-		var pool := units_of(q)
+		var pool := units_of(q).filter(func(t): return not charm_blocks(u.owner, u, t))
 		var taunts := pool.filter(func(t): return has_taunt(t))
 		if not taunts.is_empty():
 			pool = taunts
@@ -986,6 +1112,8 @@ func perform(p: Player, act: Dictionary) -> void:
 				emit_ev({"t": "fx", "kind": "gate_of_light", "seat": p.seat, "src": u.uid, "targets": [p.hero.uid]})
 				note("光之門：抽一張牌")
 				draw(p, 1)
+			elif u.id == "centurion" and u.ability_turn != turn_number:
+				await centurion_order(p, u)
 		"hero_power":
 			if hero_is(p, "laike") and not p.power_used:
 				p.power_used = true
@@ -996,6 +1124,8 @@ func perform(p: Player, act: Dictionary) -> void:
 				for hc in p.hand.duplicate():
 					discard_from_hand(p, hc)
 				_draw_cards(p, n)
+			if hero_is(p, "fallen_warrior"):
+				await soul_exchange(p)
 			if hero_is(p, "bell") and not p.bell_used:
 				p.acted = true
 				p.bell_used = true
@@ -1009,6 +1139,61 @@ func perform(p: Player, act: Dictionary) -> void:
 				note("怨魂從獻祭區歸來，英雄受到 2 點傷害")
 				await summon_card(p, c2)
 				damage(p.hero, p.hero, 2, "effect")
+
+
+## 隕落戰士：血量與靈能互換
+func soul_exchange(p: Player) -> void:
+	var up := soul_from_hp(p)
+	var back := soul_to_hp(p)
+	var opts := []
+	var modes := []
+	if up > 0:
+		opts.append("血量 → 靈能（最多 %d 點，每回合一次）" % up)
+		modes.append("up")
+	if back > 0:
+		opts.append("靈能 → 血量（最多 %d 點）" % back)
+		modes.append("back")
+	if opts.is_empty():
+		return
+	var i := 0
+	if opts.size() > 1:
+		i = await choose_option(p.seat, opts, "隕落戰士：血量 %d、靈能 %d。要怎麼轉換？" % [p.hero.hp, p.soul], true, "soul_mode", {"modes": modes})
+		if i < 0:
+			return
+	var upward: bool = modes[i] == "up"
+	var ans = await ask(p.seat, {"kind": "number", "min": 0, "max": up if upward else back, "intent": "soul_up" if upward else "soul_back",
+		"prompt": "把多少點血量轉換成靈能？（0 = 取消）" if upward else "把多少點靈能轉換成血量？（0 = 取消）"})
+	var n := int(ans)
+	if n <= 0:
+		return
+	p.acted = true
+	emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
+	if upward:
+		p.power_used = true
+		p.hero.hp -= n
+		note("%s 將 %d 點血量轉換成靈能" % [p.name, n])
+		emit_ev({"t": "lose_hp", "dst": p.hero.uid, "amount": n, "reason": "soul", "hp": p.hero.hp})
+		gain_soul(p, n, "hp")
+	else:
+		note("%s 將 %d 點靈能轉換成血量" % [p.name, n])
+		gain_soul(p, -n, "hp")
+		p.hero.hp += n
+		emit_ev({"t": "heal", "dst": p.hero.uid, "amount": n, "hp": p.hero.hp})
+
+
+## 百夫長：指揮一名友方立刻攻擊，不佔用牠自己的攻擊次數，剛召喚的也可以
+func centurion_order(p: Player, boss: Card) -> void:
+	var u = await choose_unit(p.seat, order_targets(p, boss), "百夫長：選擇要指揮攻擊的友方", true, "order")
+	if u == null:
+		return
+	var t = await choose_unit(p.seat, attack_targets(u), "百夫長：讓「%s」攻擊誰？" % cname(u.id), true, "damage", eff_atk(u))
+	if t == null:
+		return
+	p.acted = true
+	boss.ability_turn = turn_number
+	emit_ev({"t": "fx", "kind": "centurion", "seat": p.seat, "src": boss.uid, "targets": [u.uid]})
+	note("百夫長指揮「%s」攻擊" % cname(u.id))
+	await strike(u, t, true)
 
 
 # ---------------------------------------------------------------- 出牌
@@ -1063,12 +1248,21 @@ func play_open(p: Player, c: Card, cancellable: bool) -> void:
 	match ctype(c):
 		"summon":
 			var need := int(ENERGY_COST.get(c.id, 0))
+			var cost = await choose_soul_payment(p, c, cancellable) if SOUL_COST.has(c.id) else {"soul": 0, "offer": []}
+			if cost == null:
+				return
 			_commit(p, c)
 			emit_ev({"t": "play", "seat": p.seat, "card": card_info(c)})
 			note("%s 召喚「%s」" % [p.name, cname(c.id)])
 			pay_energy(p, need)
+			gain_soul(p, -int(cost["soul"]), "pay")
+			var horses := 0
+			for u in cost["offer"]:
+				if u.id == "soul_warhorse":
+					horses += 1
+				offer(u)
 			count_played(p, c)
-			await summon_card(p, c)
+			await summon_card(p, c, horses * 2)
 		"device":
 			_commit(p, c)
 			emit_ev({"t": "play", "seat": p.seat, "card": card_info(c)})
@@ -1314,6 +1508,7 @@ func play_spell(p: Player, c: Card, recast_from = null, cancellable := true) -> 
 	note("%s 施放「%s」%s" % [p.name, cname(c.id), "（古書）" if recast_from != null else ""])
 	await fx.pay(ctx)
 	await pay_dream_cost(p, c.id)
+	gain_soul(p, -int(SOUL_COST.get(c.id, 0)), "pay")
 	p.spells_played += 1
 	p.stats["spells"] += 1
 	if recast_from == null:
@@ -1499,7 +1694,8 @@ func plagiarism_window(caster: Player, ctx: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 召喚
 
-func summon_card(p: Player, c: Card) -> bool:
+## gift：戰馬亡魂犧牲時送給新召喚物的血量與攻擊力
+func summon_card(p: Player, c: Card, gift := 0) -> bool:
 	if p.board.size() >= MAX_BOARD or not p.alive:
 		return false
 	remove_from_zone(c)
@@ -1518,6 +1714,9 @@ func summon_card(p: Player, c: Card) -> bool:
 	p.board.append(c)
 	p.stats["summoned"] += 1
 	emit_ev({"t": "summon", "seat": p.seat, "unit": unit_info(c)})
+	if gift > 0:
+		note("戰馬亡魂：「%s」獲得 +%d/+%d" % [cname(c.id), gift, gift])
+		grow(c, gift, gift)
 	await fx.on_summoned(p, c)
 	return true
 
@@ -1573,10 +1772,22 @@ func do_attack(u: Card, target: Card) -> void:
 	var p: Player = players[u.owner]
 	p.acted = true
 	u.attacks_made += 1
+	await strike(u, target, true)
+
+
+## 一次攻擊。lead：主動的攻擊，會帶動哨塔戰弩跟著射擊（戰弩的追擊不會再帶動其他戰弩）
+func strike(u: Card, target: Card, lead: bool) -> void:
+	var p: Player = players[u.owner]
 	emit_ev({"t": "attack", "src": u.uid, "dst": target.uid})
-	note("「%s」攻擊 %s" % [cname(u.id), unit_label(target)])
+	note("「%s」%s %s" % [cname(u.id), "攻擊" if lead else "跟著攻擊", unit_label(target)])
 	var amount := eff_atk(u)
-	damage(u, target, amount, "attack")
+	var exposed := has_temp(target, "exposed") and target.owner != u.owner
+	if exposed:
+		amount += 1
+	var dealt := damage(u, target, amount, "attack")
+	if exposed:
+		note("破綻：多造成 1 點傷害，%s 獲得 1 點靈能" % p.name)
+		gain_soul(p, 1, "expose")
 	if u.id == "plague_rat" and players[target.owner].alive:
 		add_plague(players[target.owner], 1, p.seat)
 	var was_summon := not target.is_hero
@@ -1586,6 +1797,25 @@ func do_attack(u: Card, target: Card) -> void:
 		if killed:
 			p.bison_charge = true
 			note("奧術野牛斬殺敵方：下一個召喚物獲得快攻")
+	var slain: bool = (was_summon and target.zone != "board") or (target.is_hero and not players[target.owner].alive)
+	if u.id in SOUL_REFUND and dealt > 0 and (slain or target.is_hero):
+		gain_soul(p, 1, "refund")
+	if on_field(u):
+		match u.id:
+			"dread_knight":
+				add_shield(u, 2)
+			"star_ruin":
+				grow(u, 1, 1)
+				if slain:
+					u.attacks_made = 0
+					note("毀滅者星魂斬殺敵人：可以再攻擊一次")
+					emit_ev({"t": "refresh", "uid": u.uid, "why": "再次攻擊"})
+	if not lead or game_over:
+		return
+	for b in p.board.duplicate():
+		if b.id == "watch_ballista" and b != u and b.zone == "board" and active(b) and eff_atk(b) > 0 \
+				and on_field(target) and p.alive and not charm_blocks(p.seat, b, target):
+			await strike(b, target, false)
 
 
 func unit_label(u: Card) -> String:
@@ -1618,6 +1848,8 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		amount -= guard_of(owner)
 		if amount <= 0:
 			blocked = "減傷"
+	if owner.plated:                            # 裝甲鍍層：減半，無條件進位
+		amount = ceili(amount / 2.0)
 	if blocked != "":
 		emit_ev({"t": "blocked", "dst": target.uid, "reason": blocked})
 		return 0
@@ -1893,6 +2125,7 @@ func reset_card(c: Card) -> void:
 	c.temps = []
 	c.charge = false
 	c.reversal = false
+	c.charm_uid = -1
 	c.doomed = false
 	c.attacks_made = 0
 	c.last_src = -1
@@ -2157,6 +2390,7 @@ func eliminate(p: Player) -> void:
 	for c in p.hand.duplicate() + p.stolen.duplicate():
 		to_discard(c)
 	p.plague = 0
+	p.soul = 0
 	p.down = false
 	var heir: int = next_alive(p.seat)
 	for q in players:                                     # 等他回合才到期的效果，改由下一位接手
@@ -2242,6 +2476,8 @@ func unit_info(u: Card) -> Dictionary:
 		"can_attack": can_attack(u), "attacked": u.attacks_made > 0,
 		"invincible": has_temp(u, "invincible"), "undying": has_temp(u, "undying"),
 		"reversal": u.reversal, "chained": has_temp(u, "chained"), "covert": players[u.owner].covert,
+		"exposed": has_temp(u, "exposed"), "onslaught": has_temp(u, "onslaught"), "charmed": charmed(u), "charming": u.charm_uid >= 0,
+		"plated": players[u.owner].plated, "ability_ready": u.id == "centurion" and u.ability_turn != turn_number,
 		"base_hp": int(cdef(u.id).get("health", 0)), "base_atk": int(cdef(u.id).get("attack", 0)),
 	}
 
@@ -2284,6 +2520,7 @@ func snapshot(viewer: int) -> Dictionary:
 			"robbery": p.robbery, "gift": p.gift, "mirror": p.mirror, "ward": has_temp(p.hero, "ward"),
 			"chained": has_temp(p.hero, "chained"), "silenced": has_temp(p.hero, "silenced"),
 			"dream_last": p.dream_last, "double_night": p.double_night, "double_sweet": p.double_sweet,
+			"soul": p.soul, "plated": p.plated, "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
 			"temp_shield": p.temp_shield, "cards_played": p.cards_played,
 			"stats": p.stats.duplicate(),
 		}

@@ -1,8 +1,9 @@
 extends Node
 ## 特效檢視：在真的戰場上播放指定法術，固定時間間隔擷取畫面並拼成一張圖。
-## godot --fixed-fps 20 --path game tests/fx_view.tscn -- --out=/tmp/fx.png --fx=fireball,judgment --step=4 --shots=6 [--hud]
+## godot --fixed-fps 20 --path game tests/fx_view.tscn -- --out=/tmp/fx.png --fx=fireball,judgment --step=4 --shots=6 [--hud] [--cards=自己的召喚物 --foecards=對手的召喚物]
 const MatchScript := preload("res://scripts/core/match.gd")
 const BattleView := preload("res://scripts/battle/battle_view.gd")
+const EngineScript := preload("res://scripts/core/engine.gd")
 const SpellFx := preload("res://scripts/battle/spell_fx.gd")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
 var o := {"out": "/tmp/fx.png", "fx": "fireball", "step": "4", "shots": "6", "scale": "1.0", "cards": "arcane_jackal,stray_cat,guardian", "me": "arcane", "foe": "elemental"}
@@ -41,12 +42,12 @@ func _ready() -> void:
 	var foe: Array = []
 	var uid := 9000
 	for s in [me, 1 - me]:
-		var cs: PackedStringArray = str(o["cards"]).split(",")
+		var cs: PackedStringArray = str(o["cards"] if s == me else o.get("foecards", o["cards"])).split(",")
 		for k in cs.size():
 			uid += 1
 			var c: Dictionary = CardDB.card(cs[k])
-			var n = view._spawn_unit({"uid": uid, "id": cs[k], "owner": s, "atk": int(c.get("atk", 1)), "hp": int(c.get("hp", 1)), "max_hp": int(c.get("hp", 1)),
-				"taunt": k == 2, "shield": 2 if k == 1 else 0}, false)
+			var n = view._spawn_unit({"uid": uid, "id": cs[k], "owner": s, "atk": int(c.get("attack", 1)), "hp": int(c.get("health", 1)), "max_hp": int(c.get("health", 1)),
+				"taunt": cs[k] in EngineScript.TAUNT, "shield": 2 if k == 1 else 0}, false)
 			n.global_position = view.arena.slot_position(s, k, cs.size())
 			if s != me:
 				foe.append(uid)

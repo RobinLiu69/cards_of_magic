@@ -1,5 +1,5 @@
 extends SceneTree
-## 規則單元測試：詐術術師與夢境行者。每項測試擺好場面、用腳本回答詢問，再檢查結果。
+## 規則單元測試：詐術術師、夢境行者與隕落戰士。每項測試擺好場面、用腳本回答詢問，再檢查結果。
 ## 用法：godot --headless --path game -s tests/rules_test.gd
 
 const CardDBScript := preload("res://scripts/core/card_db.gd")
@@ -88,6 +88,7 @@ func _init() -> void:
 	await bluff_tests()
 	await trick_tests()
 	await dream_tests()
+	await fallen_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -403,3 +404,221 @@ func dream_tests() -> void:
 	ok(E.players[1].hand.size() == h1 + 2 and E.players[2].hand.size() == h2 + 4 and a.hand.is_empty(), "盛大宴席：別人抽兩張，再指定一人抽兩張")
 	await E.end_phase(a)
 	ok(a.hero.hp == 15 and E.players[1].hero.hp == 14, "情人之吻：回合結束兩人各恢復 5")
+
+
+func fallen_tests() -> void:
+	# 靈能與血量互換
+	fresh(["fallen_warrior", "patty"])
+	var a = E.players[0]
+	var b = E.players[1]
+	ok(a.hero.hp == 20 and a.hero.max_hp == 100, "隕落戰士從 20 點開始，上限 100")
+	ok(E.soul_from_hp(a) == 6, "最多轉換現有血量的 1/3")
+	ctl[0].answers = {"soul_up": 99}
+	await E.perform(a, {"type": "hero_power"})
+	ok(a.soul == 6 and a.hero.hp == 14, "6 點血量換 6 點靈能（%d／%d）" % [a.soul, a.hero.hp])
+	ok(E.soul_from_hp(a) == 0 and E.hero_power_ready(a), "血量換靈能每回合一次，但還能換回來")
+	ctl[0].answers = {"soul_back": 2}
+	await E.perform(a, {"type": "hero_power"})
+	ok(a.soul == 4 and a.hero.hp == 16, "靈能換回血量")
+	a.soul = 200
+	ctl[0].answers = {"soul_back": 200}
+	await E.perform(a, {"type": "hero_power"})
+	ok(a.hero.hp == 100 and a.soul == 116, "血量不超過 100")
+	a.hero.hp = 10
+	a.plague = 1
+	ok(E.soul_to_hp(a) == 0, "有瘟疫時不能換回血量")
+	a.plague = 0
+	# 召喚與代價
+	fresh(["fallen_warrior", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	var foot = give(0, "soul_footman")
+	ok(not E.can_play_card(a, foot), "沒有靈能就叫不出步兵")
+	ok(E.can_play_card(a, E.probe_card("soul_shard", 0)), "亡魂碎片不用靈能")
+	a.soul = 3
+	var n: int = a.hand.size()
+	await play(0, foot)
+	ok(foot.zone == "board" and a.soul == 1 and a.hand.size() == n, "步兵：花 2 點靈能並抽一張")
+	foot.summoned_turn = 0
+	await E.perform(a, {"type": "attack", "attacker": foot.uid, "target": b.hero.uid})
+	ok(b.hero.hp == 17 and a.soul == 2, "對英雄造成傷害返還 1 點靈能")
+	var dog = give(1, "arcane_dog", "board")
+	foot.attacks_made = 0
+	await E.perform(a, {"type": "attack", "attacker": foot.uid, "target": dog.uid})
+	ok(dog.hp == 2 and a.soul == 2, "沒有擊殺召喚物就不返還")
+	foot.attacks_made = 0
+	await E.perform(a, {"type": "attack", "attacker": foot.uid, "target": dog.uid})
+	ok(dog.zone == "discard" and a.soul == 3, "擊殺召喚物返還 1 點靈能")
+	# 犧牲召喚
+	var horse = give(0, "soul_warhorse", "board")
+	var boss = give(0, "centurion")
+	ok(E.can_play_card(a, boss) and not E.can_pay_soul(a, boss), "靈能不夠，但可以犧牲兩個一般亡魂")
+	var first := func(req): return req["targets"][0]
+	ctl[0].answers = {"soul_offer": first}
+	await play(0, boss)
+	ok(boss.zone == "board" and a.soul == 3 and foot.zone == "discard" and horse.zone == "discard", "犧牲兩個一般亡魂召喚百夫長")
+	ok(boss.hp == 9 and boss.atk == 6, "戰馬犧牲讓新召喚物 +2/+2")
+	var ruin = give(0, "star_ruin")
+	ok(not E.can_play_card(a, ruin), "終極亡魂：少了一般亡魂就不能犧牲召喚")
+	var shard = give(0, "soul_shard", "board")
+	await play(0, ruin)
+	ok(ruin.zone == "board" and boss.zone == "discard" and shard.zone == "discard", "犧牲一高級一一般召喚星魂")
+	# 星魂
+	dog = give(1, "arcane_dog", "board")
+	await E.perform(a, {"type": "attack", "attacker": ruin.uid, "target": dog.uid})
+	ok(dog.zone == "discard" and ruin.atk == 9 and ruin.hp == 9 and E.can_attack(ruin), "星魂：快攻、+1/+1、斬殺後可再攻擊")
+	b.hero.hp = 20
+	await E.perform(a, {"type": "attack", "attacker": ruin.uid, "target": b.hero.uid})
+	ok(b.hero.hp == 11 and not E.can_attack(ruin), "沒有斬殺就不重置")
+	# 場上滿了仍可犧牲召喚
+	fresh(["fallen_warrior", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	for i in 5:
+		give(0, "soul_shard", "board")
+	a.soul = 50
+	ctl[0].answers = {"soul_offer": first}
+	ok(not E.can_play_card(a, E.probe_card("soul_shard", 0)), "場上滿了不能再叫碎片")
+	var knight = give(0, "dread_knight")
+	await play(0, knight)
+	ok(knight.zone == "board" and a.board.size() == 4 and a.soul == 50, "場上滿了，用犧牲騰出位置")
+	await E.perform(a, {"type": "attack", "attacker": knight.uid, "target": b.hero.uid})
+	ok(b.hero.hp == 14 and knight.shield == 2, "無畏鎧騎：快攻，攻擊後 2 點護盾")
+	# 猛攻：碎片也能打
+	ok(not E.can_attack(a.board[0]), "碎片攻擊力 0，不能攻擊")
+	await play(0, give(0, "onslaught"))
+	ok(a.soul == 44 and E.eff_atk(a.board[0]) == 2 and E.can_attack(a.board[0]), "猛攻：手下本回合 +2 攻擊力")
+	E.tick_temps(0, "end")
+	ok(E.eff_atk(a.board[0]) == 0, "猛攻在回合結束時消失")
+	# 百夫長、戰弩
+	fresh(["fallen_warrior", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	boss = give(0, "centurion", "board")
+	ok(not (boss.uid in E.legal_actions(a)["ability"]), "百夫長：沒有人可以指揮就不能用")
+	var archer = give(0, "soul_archer", "board")
+	archer.attacks_made = 1
+	ctl[0].answers = {"order": archer.uid, "damage": b.hero.uid}
+	await E.perform(a, {"type": "ability", "uid": boss.uid})
+	ok(b.hero.hp == 15 and archer.attacks_made == 1 and a.soul == 1, "百夫長：指揮已攻擊過的弓兵再攻擊")
+	ok(not (boss.uid in E.legal_actions(a)["ability"]) and E.can_attack(boss), "指揮每回合一次，百夫長自己還能攻擊")
+	var bal = give(0, "watch_ballista", "board")
+	give(0, "watch_ballista", "board")
+	archer.attacks_made = 0
+	await E.perform(a, {"type": "attack", "attacker": archer.uid, "target": b.hero.uid})
+	ok(b.hero.hp == 15 - 5 - 2 - 2, "兩座戰弩各追擊一次，不會互相連鎖（剩 %d）" % b.hero.hp)
+	b.hero.hp = 20
+	await E.perform(a, {"type": "attack", "attacker": bal.uid, "target": b.hero.uid})
+	ok(b.hero.hp == 16, "戰弩自己攻擊時，另一座會跟著射擊")
+	# 破綻
+	fresh(["fallen_warrior", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	a.soul = 11
+	for i in 4:
+		give(1, "arcane_dog", "board")
+	ctl[0].answers = {"damage_area_summons": 1}
+	await play(0, give(0, "soul_harvest"))
+	ok(b.board[0].hp == 3 and b.board[2].hp == 3 and b.board[3].hp == 5 and a.soul == 5, "亡靈收割：前 3 隻各 2 點傷害")
+	ok(E.has_temp(b.board[2], "exposed") and not E.has_temp(b.board[3], "exposed"), "前 3 隻露出破綻")
+	var third = b.board[2]
+	third.shield = 4
+	ctl[0].answers = {"raid": third.uid}
+	await play(0, give(0, "shadow_raid"))
+	ok(third.zone == "discard" and a.soul == 0, "暗影襲擊打破綻：傷害 ×3（9 點）")
+	foot = give(0, "soul_shieldman", "board")
+	await E.perform(a, {"type": "attack", "attacker": foot.uid, "target": b.board[0].uid})
+	ok(b.board[0].hp == 1 and a.soul == 1, "攻擊破綻：+1 傷害並獲得 1 點靈能")
+	E.tick_temps(0, "end")
+	ok(not E.has_temp(b.board[0], "exposed"), "破綻在回合結束時消失")
+	# 銀槍、水晶、號角
+	var spear = give(0, "silver_spear", "device")
+	ctl[0].answers = {"damage": b.hero.uid}
+	await E.perform(a, {"type": "device", "uid": spear.uid})
+	ok(b.hero.hp == 17 and E.has_temp(b.hero, "exposed") and not E.fx.can_use_device(a, spear), "銀槍：3 點傷害、露出破綻、每回合一次")
+	give(0, "lost_crystal", "device")
+	a.soul = 0
+	await E.start_phase(a)
+	ok(a.soul == 2, "遺落水晶：每回合 2 點靈能")
+	var horn = give(0, "rally_horn", "device")
+	horn.uses_left = 3
+	a.deck.clear()
+	ok(not E.fx.can_use_device(a, horn), "牌堆沒有一般亡魂就不能吹號角")
+	give(0, "star_ruin", "deck")
+	var ar = give(0, "soul_archer", "deck")
+	ctl[0].answers = {"rally": [ar.uid]}
+	await E.perform(a, {"type": "device", "uid": horn.uid})
+	ok(ar.zone == "board" and a.soul == 0 and horn.uses_left == 2, "集結號角：2 點靈能，從牌堆召喚一般亡魂")
+	# 裝甲鍍層
+	a.soul = 6
+	await play(0, give(0, "armor_plating"))
+	a.hero.hp = 20
+	E.damage(b.hero, a.hero, 5, "attack")
+	ok(a.hero.hp == 17, "裝甲鍍層：5 點變 3 點（無條件進位）")
+	E.lose_hp(a.hero, 4)
+	ok(a.hero.hp == 13, "損失血量不減半")
+	E.begin_turn_reset(a)
+	E.damage(b.hero, a.hero, 5, "attack")
+	ok(a.hero.hp == 8, "裝甲鍍層到自己的下個回合結束")
+	# 黃昏、眾志成城
+	a.board.clear()
+	give(0, "dusk", "deck")
+	give(0, "dusk", "deck")
+	n = a.hand.size()
+	await play(0, give(0, "dusk"))
+	ok(a.hand.size() == n + 2, "黃昏：沒有手下就抽兩張")
+	a.soul = 4
+	ok(not E.can_play_card(a, E.probe_card("united_will", 0)), "場上沒有亡魂，眾志成城不能用")
+	give(0, "soul_shard", "board")
+	give(0, "centurion", "board")
+	for i in 5:
+		give(0, "dusk", "deck")
+	n = a.hand.size()
+	await play(0, give(0, "united_will"))
+	ok(a.hand.size() == n + 3 and a.soul == 0, "眾志成城：一般 1 + 高級 2 = 抽 3 張")
+	# 吞噬者
+	fresh(["fallen_warrior", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	a.soul = 12
+	var pig = give(1, "soul_archer", "board")
+	ctl[0].answers = {"devour": pig.uid}
+	var dv = give(0, "devourer")
+	await play(0, dv)
+	ok(dv.hp == 7 and dv.atk == 5 and E.can_attack(dv), "吞噬者：斬殺後繼承血量、攻擊力與快攻")
+	var tank = give(1, "soul_shieldman", "board")
+	ctl[0].answers = {"devour": tank.uid}
+	dv = give(0, "devourer")
+	await play(0, dv)
+	ok(tank.hp == 2 and dv.atk == 0, "沒有斬殺就不繼承")
+	# 歌姬
+	fresh(["fallen_warrior", "patty", "mule"])
+	a = E.players[0]
+	b = E.players[1]
+	a.soul = 8
+	ctl[0].answers = {"charm": b.hero.uid}
+	var song = give(0, "soul_songstress")
+	await play(0, song)
+	ok(song.charm_uid == b.hero.uid and E.charmed(b.hero), "歌姬魅惑對方英雄")
+	var d1 = give(1, "arcane_dog", "board")
+	var d2 = give(2, "arcane_dog", "board")
+	ok(not (song in E.attack_targets(d1)) and a.hero in E.attack_targets(d1), "被魅惑的英雄，手下不能攻擊歌姬")
+	ok(song in E.attack_targets(d2), "沒被魅惑的人照樣可以攻擊她")
+	E.current = 1
+	ctl[1].answers = {"damage": song.uid}
+	await play(1, give(1, "fireball"))
+	ok(song.hp == 11, "被魅惑的人，法術也不能以她為目標")
+	song.charm_uid = d2.uid
+	ok(not (song in E.attack_targets(d2)) and song in E.attack_targets(d1), "也可以只魅惑一隻召喚物")
+	E.current = 0
+	E.to_discard(song)
+	ok(not E.charmed(d2), "歌姬離場，魅惑就解除")
+	# 別的派系偷到也能用
+	fresh(["sata", "fallen_warrior"])
+	a = E.players[0]
+	a.soul = 0
+	var st = give(0, "centurion", "stolen")
+	ok(not E.can_play_card(a, st), "沒有靈能的人用不了偷來的百夫長")
+	give(0, "lost_crystal", "device")
+	await E.start_phase(a)
+	ok(a.soul == 2, "偷來的水晶也能給別人靈能")

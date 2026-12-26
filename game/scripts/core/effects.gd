@@ -58,6 +58,8 @@ func can_play(p, c, recast := false) -> bool:
 	var others: Array = p.hand.filter(func(x): return x != c)
 	if E.DREAM_COST.has(c.id) and p.witness_hp <= 0 and not E.has_temp(p.hero, "invincible") and p.hero.hp <= E.dream_cost(p, c.id):
 		return false                         # 代價會要了自己的命
+	if E.SOUL_COST.has(c.id) and p.soul < int(E.SOUL_COST[c.id]):
+		return false                         # 靈能不夠
 	match c.id:
 		"greater_fireball":
 			return not E.spirits_for(p, "fire").is_empty()
@@ -105,6 +107,12 @@ func can_play(p, c, recast := false) -> bool:
 			return E.energy_available(p) > 0
 		"arcane_missiles":
 			return p.energy_discarded > 0
+		"onslaught":
+			return not p.board.is_empty()
+		"soul_harvest":
+			return not harvest_seats(p.seat).is_empty()
+		"united_will":
+			return will_count(p) > 0
 	return true
 
 
@@ -116,8 +124,10 @@ func can_use_device(p, d) -> bool:
 	if d.used_turn == E.turn_number or d.uses_left == 0:
 		return false
 	match d.id:
-		"elemental_staff", "ritual_scepter", "arcane_staff", "crow_doctor_mask", "trade_guide":
+		"elemental_staff", "ritual_scepter", "arcane_staff", "crow_doctor_mask", "trade_guide", "lost_crystal":
 			return false
+		"rally_horn":
+			return p.soul >= E.HORN_COST and p.board.size() < E.MAX_BOARD and not horn_pool(p).is_empty()
 		"refractor":
 			return E.other_alive_seats(p.seat).any(func(s): return not E.players[s].hand.is_empty())
 		"blessed_disciple":
@@ -300,6 +310,29 @@ func on_summoned(p, c) -> void:
 				if s2 >= 0:
 					E.emit_ev({"t": "fx", "kind": "stealing_hand", "seat": p.seat, "src": c.uid, "targets": [E.players[s2].hero.uid]})
 					await E.steal_from_hand(p, E.players[s2])
+		"soul_footman":
+			E.draw(p, 1)
+		"devourer":
+			var prey = await E.choose_unit(p.seat, E.all_summons().filter(func(u): return u != c), "吞噬者：選擇要吞噬的召喚物（6 點傷害）", true, "devour", 6)
+			if prey != null:
+				var gain := [E.eff_max_hp(prey), E.eff_atk(prey), E.has_taunt(prey), E.has_charge(prey)]
+				E.emit_ev({"t": "fx", "kind": "devourer", "seat": p.seat, "src": c.uid, "targets": [prey.uid]})
+				E.damage(c, prey, 6, "effect")
+				await E.check_deaths()
+				if prey.zone != "board" and E.on_field(c):
+					E.note("吞噬者繼承了「%s」的屬性：+%d/+%d" % [E.cname(prey.id), gain[0], gain[1]])
+					E.grow(c, gain[0], gain[1])
+					if gain[2]:
+						E.add_temp(c, "taunt", -1)          # 永久
+					if gain[3]:
+						c.charge = true
+		"soul_songstress":
+			var foes: Array = E.all_units().filter(func(u): return u.owner != p.seat)
+			var fan = await E.choose_unit(p.seat, foes, "亡魂歌姬：選擇要魅惑的對象（選英雄的話，那位玩家的一切行動都不能以她為目標）", false, "charm")
+			if fan != null:
+				c.charm_uid = fan.uid
+				E.emit_ev({"t": "fx", "kind": "soul_songstress", "seat": p.seat, "src": c.uid, "targets": [fan.uid]})
+				E.note("%s 被亡魂歌姬魅惑，不能攻擊她" % E.unit_label(fan))
 		"twin_demon":
 			var twin = null
 			for d in p.deck:
@@ -1493,3 +1526,121 @@ func d_a_morph_device(ctx: Dictionary) -> void:
 		E.note("千變裝置：斬殺！%s 的所有單位受到 2 點傷害" % side.name)
 		for u in E.units_of(side):
 			E.damage(me(ctx), u, 2, "effect", true)
+
+
+# ================================================================ 隕落戰士
+
+## 露出破綻：這個回合內，攻擊牠多 1 點傷害並獲得 1 點靈能
+func expose(u) -> void:
+	if E.on_field(u) and not E.has_temp(u, "exposed"):
+		E.add_temp(u, "exposed", E.current, "end")
+		E.emit_ev({"t": "expose", "uid": u.uid})
+
+
+func harvest_seats(seat: int) -> Array:
+	return E.other_alive_seats(seat).filter(func(s): return not E.players[s].board.is_empty())
+
+
+## 眾志成城的張數：一般 1、高級 2、終極 3
+func will_count(p) -> int:
+	var n := 0
+	for u in p.board:
+		n += E.soul_rank(u)
+	return n
+
+
+func horn_pool(p) -> Array:
+	return p.deck.filter(func(c): return E.soul_rank(c) == 1)
+
+
+func c_onslaught(ctx: Dictionary) -> bool:
+	for u in P(ctx).board:
+		add_target(ctx, u.uid)
+	return true
+
+
+func a_onslaught(ctx: Dictionary) -> void:
+	for u in P(ctx).board:
+		E.add_temp(u, "onslaught", E.current, "end")
+		E.emit_ev({"t": "buff", "uid": u.uid, "atk": 2, "hp": 0})
+
+
+func c_armor_plating(ctx: Dictionary) -> bool:
+	own_unit_targets(ctx)
+	return true
+
+
+func a_armor_plating(ctx: Dictionary) -> void:
+	P(ctx).plated = true
+	E.note("裝甲鍍層：%s 的單位直到下個回合受到的傷害減半" % P(ctx).name)
+
+
+func c_soul_harvest(ctx: Dictionary) -> bool:
+	if not await pick_player(ctx, "tp", harvest_seats(ctx["seat"]), "亡靈收割：選擇英雄（牠的前 3 隻召喚物各受到 2 點傷害並露出破綻）", "damage_area_summons", preview(ctx, 2, true)):
+		return false
+	ctx["targets"].clear()
+	for u in E.players[ctx["tp"]].board.slice(0, 3):
+		add_target(ctx, u.uid)
+	return true
+
+
+func a_soul_harvest(ctx: Dictionary) -> void:
+	for u in E.players[ctx["tp"]].board.slice(0, 3):
+		sdmg(ctx, u, 2)
+		expose(u)
+
+
+func raid_damage(u) -> int:
+	return 9 if E.has_temp(u, "exposed") else 3
+
+
+func c_shadow_raid(ctx: Dictionary) -> bool:
+	return await pick_unit(ctx, "t", E.all_units(), "暗影襲擊：選擇目標（%d 點傷害，有破綻則 ×3）" % preview(ctx, 3, true), "raid", preview(ctx, 3, true))
+
+
+func a_shadow_raid(ctx: Dictionary) -> void:
+	sdmg(ctx, ctx["t"], raid_damage(ctx["t"]))
+
+
+func a_dusk(ctx: Dictionary) -> void:
+	E.draw(P(ctx), 2 if P(ctx).board.is_empty() else 1)
+
+
+func c_dusk(ctx: Dictionary) -> bool:
+	add_target(ctx, me(ctx).uid)
+	return true
+
+
+func c_united_will(ctx: Dictionary) -> bool:
+	for u in P(ctx).board:
+		if E.soul_rank(u) > 0:
+			add_target(ctx, u.uid)
+	return true
+
+
+func a_united_will(ctx: Dictionary) -> void:
+	E.draw(P(ctx), will_count(P(ctx)))
+
+
+func d_c_silver_spear(ctx: Dictionary) -> bool:
+	return await pick_unit(ctx, "t", E.all_units(), "不屈銀槍：選擇目標（3 點傷害，並露出破綻）", "damage", 3)
+
+
+func d_a_silver_spear(ctx: Dictionary) -> void:
+	E.damage(me(ctx), ctx["t"], 3, "effect")
+	expose(ctx["t"])
+
+
+func d_c_rally_horn(ctx: Dictionary) -> bool:
+	var cs = await E.choose_cards(ctx["seat"], horn_pool(P(ctx)), 1, 1, "集結號角：從牌堆選一個一般亡魂召喚", ctx["cancellable"], "rally")
+	if cs == null or cs.is_empty():
+		return false
+	ctx["pick"] = cs[0]
+	return true
+
+
+func d_a_rally_horn(ctx: Dictionary) -> void:
+	var p = P(ctx)
+	E.gain_soul(p, -E.HORN_COST, "pay")
+	await E.summon_card(p, ctx["pick"])
+	E.shuffle_cards(p.deck)

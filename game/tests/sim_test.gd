@@ -1,6 +1,6 @@
 extends SceneTree
 ## 無頭模擬測試：所有座位都是 AI，跑很多局檢查不會當掉、狀態合法。
-## 用法：godot --headless --path game -s tests/sim_test.gd -- [局數] [起始種子]
+## 用法：godot --headless --path game -s tests/sim_test.gd -- [局數] [起始種子] [第一席固定的派系]
 
 const CardDBScript := preload("res://scripts/core/card_db.gd")
 const EngineScript := preload("res://scripts/core/engine.gd")
@@ -34,6 +34,8 @@ func _init() -> void:
 		var cfg := {"seed": seed0 + g, "players": []}
 		for i in n:
 			var faction: String = db.faction_ids[rng.randi_range(0, db.faction_ids.size() - 1)]
+			if i == 0 and args.size() > 2:
+				faction = args[2]
 			var deck: Dictionary
 			if rng.randf() < 0.5:
 				deck = DeckRules.starter(db, faction)
@@ -121,6 +123,10 @@ func _invariants(E) -> void:
 			"board": p.board, "device": p.devices, "quest": p.quests, "stolen": p.stolen}
 		if p.board.size() > E.MAX_BOARD:
 			problems.append("game %d: board overflow" % current_game)
+		if p.soul < 0:
+			problems.append("game %d: negative soul" % current_game)
+		if p.hero.hp > p.hero.max_hp:
+			problems.append("game %d: hp over max" % current_game)
 		if p.plague < 0:
 			problems.append("game %d: negative plague" % current_game)
 		if p.hero.shield > p.hero.max_hp:

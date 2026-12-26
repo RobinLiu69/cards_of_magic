@@ -628,6 +628,49 @@ def sfx_dream():
     return fade(norm(reverb(x, 0.8, 0.5, 1.2), 0.75))
 
 
+def sfx_soul():
+    """魂火：一口從鐵盔裡吐出來的氣，後面跟著很遠的和聲"""
+    d = 1.25
+    n = int(SR * d)
+    t = t_axis(d)
+    x = bandpass(noise(d), 300, 1700) * env(n, 0.10, 0.30, 0.25, 0.7) * 0.55
+    for j, (m, g) in enumerate(((57, 0.5), (64, 0.4), (69, 0.3), (72, 0.22))):
+        vib = 1 + 0.006 * np.sin(2 * np.pi * (4.2 + 0.5 * j) * t + j)
+        x += sine(note_freq(m) * vib * (1 + 0.05 * np.exp(-t * 7)), d) * env(n, 0.16 + 0.05 * j, 0.3, 0.45, 0.6) * g * 0.6
+    return fade(norm(reverb(x, 0.7, 0.45, 1.0), 0.72))
+
+
+def sfx_crack():
+    """破綻：鐵甲崩開一道口子"""
+    d = 0.55
+    n = int(SR * d)
+    x = np.zeros(n)
+    for st, f, g in ((0.0, 1900, 1.0), (0.035, 2650, 0.6), (0.075, 1450, 0.7)):
+        k = int(SR * 0.28)
+        r = sum(sine(f * m, 0.28) * exp_env(k, 0.05 / m ** 0.5) / m for m in (1.0, 1.47, 2.09, 2.83))
+        add_at(x, r * 0.35 * g, int(SR * st))
+        add_at(x, highpass_fast(noise(0.05), 1800) * exp_env(int(SR * 0.05), 0.010) * g, int(SR * st))
+    return fade(norm(reverb(x, 0.25, 0.2, 0.35), 0.75))
+
+
+def sfx_march():
+    """集結：戰鼓三響，號角在遠處應聲"""
+    d = 1.9
+    n = int(SR * d)
+    x = np.zeros(n)
+    for st, g in ((0.0, 1.0), (0.26, 0.7), (0.52, 1.0)):
+        k = int(SR * 0.4)
+        f = 88 * (1 + 0.5 * np.exp(-np.linspace(0, 0.4, k) * 34))
+        add_at(x, (sine(f, 0.4) * exp_env(k, 0.10) + lowpass_fast(noise(0.4), 700) * exp_env(k, 0.03) * 0.6) * g, int(SR * st))
+    for st, m, l in ((0.50, 52, 0.28), (0.76, 59, 1.05)):
+        k = int(SR * l)
+        e = env(k, 0.05, 0.1, 0.8, 0.22 if l < 0.5 else 0.5)
+        f = note_freq(m)
+        b = sum(sine(f * h * (1 + 0.002 * np.sin(2 * np.pi * 5 * np.linspace(0, l, k))), l) / h ** 1.1 for h in range(1, 8))
+        add_at(x, lowpass_fast(b, 1500) * e * 0.30, int(SR * st))
+    return fade(norm(reverb(x, 0.5, 0.35, 0.9), 0.78))
+
+
 SFX = {
     "ui_click": sfx_ui_click, "ui_hover": sfx_ui_hover, "ui_back": sfx_ui_back, "error": sfx_error,
     "card_draw": sfx_card_draw, "card_play": sfx_card_play, "summon": sfx_summon,
@@ -639,6 +682,7 @@ SFX = {
     "reveal_rare": sfx_reveal_rare, "reveal_legendary": sfx_reveal_legendary, "coin": sfx_coin,
     "sacrifice": sfx_sacrifice, "plague_pass": sfx_plague_pass, "device": sfx_device,
     "quest": sfx_quest, "rps": sfx_rps, "steal": sfx_steal, "bluff": sfx_bluff, "dream": sfx_dream,
+    "soul": sfx_soul, "crack": sfx_crack, "march": sfx_march,
 }
 
 

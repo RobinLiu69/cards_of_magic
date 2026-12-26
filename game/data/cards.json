@@ -79,6 +79,35 @@
           ]
         }
       ]
+    },
+    {
+      "id": "fallen",
+      "name": "隕落戰士",
+      "mechanics": [
+        {
+          "name": "靈能",
+          "rules": [
+            "每回合一次，可以把血量轉換成靈能，最多為現有血量的1/3。",
+            "靈能與血量分開計算，可無限疊加。",
+            "靈能也能轉換為血量，但不可超過血量上限100。"
+          ]
+        },
+        {
+          "name": "亡魂",
+          "rules": [
+            "亡魂分成一般、高級、終極三級。",
+            "高級亡魂：犧牲兩個一般亡魂，或消耗6點靈能來召喚。",
+            "終極亡魂：犧牲一個高級亡魂和一個一般亡魂，或消耗8點靈能來召喚。"
+          ]
+        },
+        {
+          "name": "破綻",
+          "rules": [
+            "攻擊有破綻的敵人，增加1點傷害並獲得1點靈能。",
+            "只在該回合內有效，回合結束便會消失。"
+          ]
+        }
+      ]
     }
   ],
   "heroes": [
@@ -178,6 +207,13 @@
       "name": "夢魘",
       "faction": "dream",
       "ability": "可以讓別人幫你承受代價，但需要該英雄同意。",
+      "lore": ""
+    },
+    {
+      "id": "fallen_warrior",
+      "name": "隕落戰士",
+      "faction": "fallen",
+      "ability": "每回合一次：可將血量轉換成靈能，最多為現有血量的1/3。靈能也能轉換為血量。血量上限100。",
       "lore": ""
     }
   ],
@@ -1190,6 +1226,179 @@
       "type": "device",
       "text": "每回合使用一次，造成2點傷害。五選三：額外2傷害；額外賦予自己2點護盾；額外獲得每回合使用次數；斬殺則使該陣營單位受到2點傷害；持有則減傷1（包含代價）。",
       "token": true
+    },
+    {
+      "id": "soul_shard",
+      "name": "亡魂碎片",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 2,
+      "attack": 0,
+      "text": "可直接叫出，不消耗靈能，數量不限。",
+      "rank": 1
+    },
+    {
+      "id": "soul_footman",
+      "name": "步兵亡魂",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 3,
+      "attack": 3,
+      "text": "消耗2點靈能。放置時抽一張牌。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
+      "rank": 1
+    },
+    {
+      "id": "soul_archer",
+      "name": "弓兵亡魂",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 1,
+      "attack": 5,
+      "text": "快攻。消耗2點靈能。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
+      "rank": 1
+    },
+    {
+      "id": "soul_shieldman",
+      "name": "盾兵亡魂",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 8,
+      "attack": 1,
+      "text": "嘲諷。消耗2點靈能。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
+      "rank": 1
+    },
+    {
+      "id": "soul_warhorse",
+      "name": "戰馬亡魂",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 2,
+      "attack": 2,
+      "text": "消耗2點靈能。若犧牲，使召喚的單位獲得+2/+2。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
+      "rank": 1
+    },
+    {
+      "id": "centurion",
+      "name": "百夫長",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 7,
+      "attack": 4,
+      "text": "犧牲兩個一般亡魂或6點靈能來召喚。每回合可使用一次：使一名友方攻擊（不視為普通攻擊）。",
+      "rank": 2
+    },
+    {
+      "id": "dread_knight",
+      "name": "無畏鎧騎",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 3,
+      "attack": 6,
+      "text": "犧牲兩個一般亡魂或6點靈能來召喚。快攻。攻擊後獲得2點護盾。",
+      "rank": 2
+    },
+    {
+      "id": "watch_ballista",
+      "name": "哨塔戰弩",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 6,
+      "attack": 2,
+      "text": "犧牲兩個一般亡魂或6點靈能來召喚。友方單位攻擊時，對被攻擊者發動攻擊。",
+      "rank": 2
+    },
+    {
+      "id": "devourer",
+      "name": "吞噬者",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 6,
+      "attack": 0,
+      "text": "犧牲兩個一般亡魂或6點靈能來召喚。置於場上時，對指定的一個召喚物造成6點傷害；若斬殺，繼承其屬性。",
+      "rank": 2
+    },
+    {
+      "id": "star_ruin",
+      "name": "毀滅者星魂",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 8,
+      "attack": 8,
+      "text": "犧牲一個高級亡魂和一個一般亡魂或8點靈能來召喚。快攻。攻擊獲得+1/+1；若斬殺，重置攻擊。",
+      "rank": 3
+    },
+    {
+      "id": "soul_songstress",
+      "name": "亡魂歌姬",
+      "faction": "fallen",
+      "type": "summon",
+      "health": 11,
+      "attack": 2,
+      "text": "犧牲一個高級亡魂和一個一般亡魂或8點靈能來召喚。指定一個對象使其陷入魅惑：不可攻擊亡魂歌姬。其回合內所作動作同樣套用魅惑效果。",
+      "rank": 3
+    },
+    {
+      "id": "onslaught",
+      "name": "猛攻",
+      "faction": "fallen",
+      "type": "spell",
+      "text": "消耗6點靈能。所有手下在此回合+2攻擊力。"
+    },
+    {
+      "id": "armor_plating",
+      "name": "裝甲鍍層",
+      "faction": "fallen",
+      "type": "spell",
+      "text": "消耗6點靈能。所有友方單位此回合受到的傷害減半。"
+    },
+    {
+      "id": "soul_harvest",
+      "name": "亡靈收割",
+      "faction": "fallen",
+      "type": "spell",
+      "text": "消耗6點靈能。對一個英雄的前3隻召喚物造成2點傷害，並使其露出破綻。"
+    },
+    {
+      "id": "shadow_raid",
+      "name": "暗影襲擊",
+      "faction": "fallen",
+      "type": "spell",
+      "text": "消耗5點靈能。對一個單位造成3點傷害；若其有破綻，則傷害×3。"
+    },
+    {
+      "id": "dusk",
+      "name": "黃昏",
+      "faction": "fallen",
+      "type": "spell",
+      "text": "抽一張牌。己方場上若沒有手下，則再抽一張牌。"
+    },
+    {
+      "id": "united_will",
+      "name": "眾志成城",
+      "faction": "fallen",
+      "type": "spell",
+      "text": "消耗4點靈能。抽牌，張數由己方場上亡魂的級數決定：一般×1、高級×2、終極×3。"
+    },
+    {
+      "id": "lost_crystal",
+      "name": "遺落水晶",
+      "faction": "fallen",
+      "type": "device",
+      "text": "放置於場上，每回合可獲得2點靈能。"
+    },
+    {
+      "id": "silver_spear",
+      "name": "不屈銀槍",
+      "faction": "fallen",
+      "type": "device",
+      "text": "一回合可使用一次。造成3點傷害，使該單位顯露破綻。"
+    },
+    {
+      "id": "rally_horn",
+      "name": "集結號角",
+      "faction": "fallen",
+      "type": "device",
+      "text": "可使用三次，一回合一次。消耗2點靈能，從牌堆中選擇一個一般亡魂召喚。"
     }
   ]
 }

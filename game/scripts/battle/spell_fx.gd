@@ -388,6 +388,81 @@ static func play(view, ev: Dictionary) -> void:
 			Sfx.play("dream", -3.0)
 			vfx.cloud(me, "dream", 1.2, 1.1)
 			await vfx.wait(0.35)
+		# ---------------- 隕落戰士
+		"onslaught":
+			Sfx.play("march")
+			var zo: Vector3 = view.zone_center(seat)
+			vfx.apparition("pl_banner_war", "fallen", side, 1.05, 1.5, view.hero_yaw(seat), 1.6)
+			vfx.shockwave(zo, "fallen", 3.0, 0.7)
+			for u in view.units_of_seat(seat):
+				vfx.spiral(view.unit_ground_node(u), "fallen", 1.8, 0.8, 0.6)
+			await vfx.wait(0.55)
+		"armor_plating":
+			Sfx.play("shield", 0.0, 0.85)
+			vfx.apparition("pl_cuirass", "fallen", side, 1.3, 1.4, PI, 1.4)
+			for u in view.units_of_seat(seat):
+				vfx.bubble(view.unit_center_node(u), "fallen", 1.05, 1.0)
+			await vfx.wait(0.5)
+		"soul_harvest":
+			Sfx.play("soul", -1.0, 0.75)
+			var zh: Vector3 = view.zone_center(target_seat)
+			vfx.apparition("pl_scythe", "fallen", Vector3(zh.x * 0.4 + 1.5, 0.15, zh.z * 0.4), 1.5, 1.2, PI, 0.0, 0.7)
+			await vfx.wait(0.25)
+			for i in targets.size():
+				vfx.crescent(targets[i] + Vector3(1.6, 0.5, 0), targets[i] - Vector3(1.2, 0.2, 0), "fallen", 1.3, 0.2)
+				await vfx.wait(0.14)
+			await vfx.wait(0.12)
+		"shadow_raid":
+			Sfx.play("dark", -2.0, 1.15)
+			vfx.stain(gnd, "ink", 0.9, 1.8)
+			vfx.apparition("pl_dagger", "fallen", gnd + Vector3(-0.95 if gnd.x > -2.0 else 0.95, 0, 0.1), 1.65, 1.1, PI, 0.0, 0.0)
+			await vfx.wait(0.26)
+			vfx.crescent(tgt + Vector3(-1.2, 0.9, 0), tgt + Vector3(1.0, -0.4, 0), "fallen", 1.2, 0.18)
+			await vfx.crescent(tgt + Vector3(1.2, 0.9, 0), tgt + Vector3(-1.0, -0.4, 0), "ink", 1.2, 0.18)
+			vfx.explosion(tgt, "fallen", 0.95)
+		"dusk":
+			Sfx.play("soul", -4.0, 0.7)
+			vfx.apparition("pl_dusk", "fallen", side, 1.05, 1.6, PI, 0.0, 0.05)
+			await vfx.wait(0.5)
+		"united_will":
+			Sfx.play("march", -3.0)
+			vfx.magic_circle(me, "fallen", 1.9, 1.1)
+			for u in view.units_of_seat(seat, false):
+				vfx.projectile(view.unit_center_node(u), me + Vector3(0, 1.3, 0), "fallen", 0.16, 0.5, 1.0)
+			vfx.apparition("pl_oath", "fallen", side, 0.95, 1.4)
+			await vfx.wait(0.55)
+		"lost_crystal":
+			Sfx.play("soul", -4.0, 1.1)
+			await vfx.soul_stream(src + Vector3(0, 1.0, 0), view.unit_center(view.hero_uid(seat)), "fallen", 4, 0.45)
+		"silver_spear":
+			Sfx.play("attack")
+			await vfx.projectile(hand, tgt, "fallen", 0.30, 0.26, 0.1, "fx_dart")
+			vfx.beam(hand, tgt, "fallen", 0.07, 0.3, 0.0)
+			vfx.explosion(tgt, "fallen", 0.95)
+		"rally_horn":
+			Sfx.play("march")
+			for i in 3:
+				vfx.shockwave(src, "fallen", 1.6 + i * 1.3, 0.7)
+				await vfx.wait(0.13)
+			vfx.magic_circle(view.zone_center(seat), "fallen", 2.4, 1.0)
+			await vfx.wait(0.25)
+		"centurion":
+			Sfx.play("march", -5.0, 1.2)
+			vfx.beam(src + Vector3(0, 1.4, 0), tgt, "fallen", 0.05, 0.5, 0.02)
+			vfx.spiral(gnd, "fallen", 1.8, 0.6, 0.6)
+			await vfx.wait(0.35)
+		"devourer":
+			Sfx.play("sacrifice", 0.0, 0.8)
+			vfx.shadow_hand(gnd, "fallen", 1.15)
+			vfx.cloud(gnd, "fallen", 0.8, 1.0)
+			await vfx.soul_stream(tgt, src + Vector3(0, 0.9, 0), "fallen", 6, 0.5)
+		"soul_songstress":
+			Sfx.play("dream", -2.0, 1.25)
+			for g in grounds:
+				vfx.spiral(g, "fallen", 2.2, 1.2, 0.8)
+			for i in 3:
+				vfx.beam(src + Vector3(0, 1.45 + 0.09 * i, 0), tgt + Vector3(0, 0.09 * i, 0), "fallen", 0.022, 0.9, 0.05)
+			await vfx.soul_stream(src + Vector3(0, 1.5, 0), tgt, "fallen", 5, 0.6)
 		# ---------------- 其他（召喚物效果）
 		"wood_spirit":
 			Sfx.play("nature", -6.0)
@@ -437,4 +512,6 @@ static func _faction_sound(faction: String, element: String) -> String:
 			return "bluff"
 		"dream":
 			return "dream"
+		"fallen":
+			return "soul"
 	return "card_play"

@@ -190,6 +190,7 @@ BANDS = {  # 派系／元素：帶子底色、暗、亮（線）、紙色、題�
     "earth": ("#94683a", "#4c3218", "#f0cc8a", "#e8dbba"),
     "trickster": ("#8f2436", "#2a0d16", "#f0c9a0", "#ecdfc6"),
     "dream": ("#3c4a86", "#171a3c", "#f0c6dc", "#e6e0d6"),
+    "fallen": ("#2f625c", "#0d211f", "#a9e8d2", "#e2ddc8"),
     "none": ("#6f675c", "#38332c", "#d8cfba", "#e8dfc6"),
 }
 
@@ -339,6 +340,20 @@ def band_art(kind, rnd):
                     seg_lines([at(-8, 8.2), at(8, 8.2)], dr, s, 0.8)
                 px, py = at(16, -5 if i % 2 else 5)
                 dr.polygon([(qx * s, qy * s) for qx, qy in star_pts(px, py, 3.4, 0.28)], fill=255)
+        elif kind == "fallen":              # 斷劍與魂火，一支一支排下去
+            for i, (x, y, a) in enumerate(along(34)):
+                c, sn = math.cos(a), math.sin(a)
+                f = 1 if i % 2 else -1
+                at = lambda u, v: ((x + c * u - sn * v) * s, (y + sn * u + c * v) * s)
+                if i % 3 == 2:              # 魂火
+                    pts = [(0, -10.5), (2.2, -5.5), (5.2, -2.0), (5.4, 3.0), (2.8, 6.6), (0, 7.4), (-2.8, 6.6), (-5.4, 3.0), (-4.0, -0.8), (-3.4, -5.0)]
+                    dr.polygon([at(u * f, v) for u, v in pts], outline=255, width=int(1.2 * s))
+                    dr.polygon([at(u * f * 0.46, v * 0.46 + 2.2) for u, v in pts], fill=255)
+                else:                       # 斷劍
+                    dr.polygon([at(-2.2, 2 * f), at(2.2, 2 * f), at(2.2, -8 * f), at(0.5, -5.6 * f), at(-0.8, -9.5 * f), at(-2.2, -6.5 * f)], fill=255)
+                    seg_lines([(x + c * u - sn * 3.2 * f, y + sn * u + c * 3.2 * f) for u in (-6.5, 6.5)], dr, s, 1.8)
+                    seg_lines([(x - sn * v * f, y + c * v * f) for v in (3.2, 9.0)], dr, s, 1.6)
+                dr.ellipse([at(17, 0)[0] - 1.3 * s, at(17, 0)[1] - 1.3 * s, at(17, 0)[0] + 1.3 * s, at(17, 0)[1] + 1.3 * s], fill=255)
     return lines(CW, CH, draw)
 
 
@@ -357,7 +372,7 @@ def card(kind):
     art = band_art(kind, rnd)
     rgb, a = over(rgb, a, arr(light), art * cover(d + 6.5) * 0.80)
     # 內頁
-    rough = {"warlock": 7.0, "plague": 6.0, "wood": 3.0, "earth": 3.0}.get(kind, 1.6)
+    rough = {"warlock": 7.0, "plague": 6.0, "fallen": 4.5, "wood": 3.0, "earth": 3.0}.get(kind, 1.6)
     pg = rrect_sdf(w, h, 27, 27, w - 27, h - 27, 7) + (fbm(w, h, 12, seed + 4, 3) - 0.5) * rough * 2
     rgb, a = over(rgb, a, arr(dark) * 0.55, cover(pg - 3.0, 3.0))
     if kind in ("holy", "arcane", "trickster", "dream"):

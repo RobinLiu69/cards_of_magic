@@ -8,7 +8,7 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const BG := preload("res://shaders/plate_bg.gdshader")
 const FLOOR := preload("res://shaders/plate_floor.gdshader")
 const WARD := preload("res://shaders/ward.gdshader")
-const KINDS := {"fire": 0, "water": 1, "wood": 2, "wind": 3, "earth": 4, "warlock": 5, "holy": 6, "arcane": 7, "plague": 8, "elemental": 9, "trickster": 11, "dream": 12}
+const KINDS := {"fire": 0, "water": 1, "wood": 2, "wind": 3, "earth": 4, "warlock": 5, "holy": 6, "arcane": 7, "plague": 8, "elemental": 9, "trickster": 11, "dream": 12, "fallen": 13}
 const ASPECT := 176.0 / 112.0
 
 ## 沒有自己模型的卡牌：用道具與特效擺出一幅靜物。每件＝[模型, 顏色組（空＝卡牌自己的）, 位置, 旋轉（度）, 大小]
@@ -92,6 +92,26 @@ const SCENES := {
 	"sd_tech": {"p": [["morph_device", "", Vector3(0, 0, 0), Vector3(0, 16, 0), 1.0], ["fx_burst", "", Vector3(0, 0.70, 0.35), Vector3.ZERO, 0.62]], "top": 0.12},
 	"sd_sorrow": {"p": [["pl_mask", "", Vector3(-0.50, 0.10, 0), Vector3(0, 26, 10), 1.0], ["pl_mask_sad", "", Vector3(0.50, 0.02, 0.30), Vector3(0, -18, -12), 1.0]]},
 	"interlude": {"p": [["pl_gramophone", "", Vector3(0, 0, 0), Vector3(0, 6, 0), 1.0], ["pl_page", "", Vector3(-1.0, 0.72, 0.1), Vector3(16, 26, 28), 0.55], ["pl_page", "", Vector3(-1.32, 0.30, -0.1), Vector3(12, 40, -16), 0.42]]},
+	# 隕落戰士
+	"onslaught": {"p": [["pl_banner_war", "", Vector3(0.10, 0, 0.55), Vector3(0, 6, 5), 0.98], ["soul_footman", "", Vector3(-0.62, 0, -0.05), Vector3(0, 40, 0), 0.92], ["soul_shieldman", "", Vector3(0.68, 0, 0.0), Vector3(0, 14, 0), 0.92], ["soul_shard", "", Vector3(-1.35, 0, 0.5), Vector3(0, 40, 0), 0.8]], "top": 0.22},
+	"armor_plating": {"p": [["pl_cuirass", "", Vector3(0, 0, 0), Vector3(0, 16, 0), 1.0]], "top": 0.22},
+	"soul_harvest": {"p": [["pl_scythe", "", Vector3(0.62, 0, 0.0), Vector3(0, 0, -9), 0.95], ["fx_skull", "ink", Vector3(-0.42, 0, -0.10), Vector3(0, 14, 0), 0.62], ["fx_skull", "ink", Vector3(0.10, 0, -0.45), Vector3(0, -8, 0), 0.50], ["fx_skull", "ink", Vector3(-0.95, 0, 0.15), Vector3(0, 30, 0), 0.52]]},
+	"shadow_raid": {"p": [["pl_dagger", "", Vector3(0, 0, 0), Vector3(0, 10, 0), 1.0], ["pl_flaw", "", Vector3(-0.95, 0.95, 0.5), Vector3(0, 0, 24), 0.62]], "top": 0.10},
+	"dusk": {"p": [["pl_dusk", "", Vector3(0, 0, 0), Vector3(0, 0, 0), 1.0]]},
+	"united_will": {"p": [["pl_oath", "", Vector3(0, 0, 0), Vector3(0, 12, 0), 1.0]], "top": 0.10},
+	"watch_ballista": {"p": [["watch_ballista", "", Vector3(0, 0, 0), Vector3(0, 64, 0), 1.0]], "top": 0.30},
+	"rally_horn": {"p": [["rally_horn", "", Vector3(0, 0, 0), Vector3(0, 14, 0), 1.0], ["soul_footman", "", Vector3(-1.05, -0.1, 1.3), Vector3(0, 10, 0), 0.8, 0.55], ["soul_shieldman", "", Vector3(1.15, -0.1, 1.5), Vector3(0, -8, 0), 0.8, 0.55]], "top": 0.12},
+	"soul_footman": {"p": [["soul_footman", "", Vector3.ZERO, Vector3(0, 30, 0), 1.0]], "top": 0.40},
+	"soul_archer": {"p": [["soul_archer", "", Vector3.ZERO, Vector3(0, 34, 0), 1.0]], "top": 0.36},
+	"soul_shieldman": {"p": [["soul_shieldman", "", Vector3.ZERO, Vector3(0, 26, 0), 1.0]], "top": 0.30},
+	"soul_warhorse": {"p": [["soul_warhorse", "", Vector3.ZERO, Vector3(0, 46, 0), 1.0]], "top": 0.26},
+	"centurion": {"p": [["centurion", "", Vector3.ZERO, Vector3(0, 32, 0), 1.0]], "top": 0.42},
+	"dread_knight": {"p": [["dread_knight", "", Vector3.ZERO, Vector3(0, 40, 0), 1.0]], "top": 0.30},
+	"devourer": {"p": [["devourer", "", Vector3.ZERO, Vector3(0, 26, 0), 1.0]], "top": 0.18},
+	"star_ruin": {"p": [["star_ruin", "", Vector3.ZERO, Vector3(0, 28, 0), 1.0]], "top": 0.40},
+	"soul_songstress": {"p": [["soul_songstress", "", Vector3.ZERO, Vector3(0, 24, 0), 1.0]], "top": 0.46},
+	"lost_crystal": {"p": [["lost_crystal", "", Vector3(0, 0, 0), Vector3(0, -14, 0), 1.0]]},
+	"silver_spear": {"p": [["silver_spear", "", Vector3(0, 0, 0), Vector3(0, 12, 0), 1.0]], "top": 0.34},
 	"bio_spread": {"p": [["crow", "", Vector3(-0.35, 0.55, 0.2), Vector3(0, 40, 0), 1.0], ["plague_rat", "", Vector3(0.55, 0, -0.3), Vector3(0, 48, 0), 0.75], ["t_plague_a", "", Vector3(-0.75, 0, 0.2), Vector3.ZERO, 0.7], ["fx_shard", "", Vector3(0.75, 1.05, 0), Vector3(0, 0, -30), 0.2]]},
 }
 
