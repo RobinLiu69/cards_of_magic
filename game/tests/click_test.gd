@@ -148,7 +148,7 @@ func _do(v, req: Dictionary, ans) -> void:
 				await _click(cc.get_global_rect().get_center())
 			await _press("宣稱")
 		"yesno":
-			await _press("是" if ans else "否")
+			await _press(str(v.hud.yesno_labels(req)[0 if ans else 1]))
 		"rps":
 			await _press(str(v.hud.RPS_LABELS[int(ans)]))
 		"cards":

@@ -1377,7 +1377,7 @@ func play_bluff(p: Player, c: Card) -> void:
 		var q: Player = players[posmod(p.seat + i, n)]
 		if not q.alive or q.down or q.team == p.team:            # 隊友不會來拆穿
 			continue
-		if await ask_yesno(q.seat, "%s 蓋著一張偷來的牌，宣稱是「%s」。要抓他吹牛嗎？\n抓到：這張牌失效。抓錯：被他偷走一張牌。" % [p.name, cname(claim)],
+		if await ask_yesno(q.seat, "%s 蓋下一張偷來的牌，\n說它是「%s」。你信嗎？\n抓對：這張牌失效。抓錯：你被偷走一張牌。" % [p.name, cname(claim)],
 				"call_bluff", {"spell": claim, "caster": p.seat}):
 			by = q.seat
 			break
@@ -1751,6 +1751,7 @@ func plagiarism_window(caster: Player, ctx: Dictionary) -> void:
 func summon_card(p: Player, c: Card, gift := 0) -> bool:
 	if p.board.size() >= MAX_BOARD or not p.alive:
 		return false
+	var from := c.zone                                   # 從哪一區來的（召回時雙生惡魔要用）
 	remove_from_zone(c)
 	reset_card(c)
 	c.owner = p.seat
@@ -1770,7 +1771,7 @@ func summon_card(p: Player, c: Card, gift := 0) -> bool:
 	if gift > 0:
 		note("戰馬亡魂：「%s」獲得 +%d/+%d" % [cname(c.id), gift, gift])
 		grow(c, gift, gift)
-	await fx.on_summoned(p, c)
+	await fx.on_summoned(p, c, from)
 	return true
 
 

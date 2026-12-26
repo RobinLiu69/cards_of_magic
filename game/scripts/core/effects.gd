@@ -286,7 +286,8 @@ func own_unit_targets(ctx: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 召喚時
 
-func on_summoned(p, c) -> void:
+## from：上場前在哪一區（手牌、牌庫、棄牌區、獻祭區……）
+func on_summoned(p, c, from := "") -> void:
 	match c.id:
 		"light_wisp":
 			var plagued: Array = E.alive_seats().filter(func(s): return E.players[s].plague > 0)
@@ -334,13 +335,22 @@ func on_summoned(p, c) -> void:
 				E.emit_ev({"t": "fx", "kind": "soul_songstress", "seat": p.seat, "src": c.uid, "targets": [fan.uid]})
 				E.note("%s 被亡魂歌姬魅惑，不能攻擊她" % E.unit_label(fan))
 		"twin_demon":
+			# 只要上場就觸發。被召回時，另一隻多半也在同一區，所以牌庫找不到就從那一區帶回來
+			var pool: Array = p.deck.duplicate()
+			var where := "牌庫"
+			if from == "sacrificed":
+				pool += p.sacrificed
+			elif from == "discard":
+				pool += p.discard
 			var twin = null
-			for d in p.deck:
+			for d in pool:
 				if d.id == "twin_demon":
 					twin = d
 					break
 			if twin != null and p.board.size() < E.MAX_BOARD:
-				E.note("雙生惡魔：牽動牌庫中的另一個雙生惡魔")
+				if twin.zone != "deck":
+					where = "獻祭區" if twin.zone == "sacrificed" else "棄牌區"
+				E.note("雙生惡魔：牽動%s中的另一個雙生惡魔" % where)
 				await E.summon_card(p, twin)
 
 

@@ -922,8 +922,28 @@ func end_bluff() -> void:
 	_bluff_card = null
 
 
+## 按鈕直接寫會做什麼，不寫「是／否」：例如問吹牛時，「是」會被看成「是那張牌」
+const YESNO_LABELS := {
+	"call_bluff": ["不信，抓吹牛", "相信，放行"],
+	"counter": ["使用亂魔", "不使用"],
+	"plagiarize": ["使用抄襲", "不使用"],
+	"bear_cost": ["替對方承受", "拒絕"],
+	"tome_store": ["放到古書後", "不放"],
+	"wisdom_discard": ["棄置並抽牌", "不棄置"],
+}
+
+
+static func yesno_labels(req: Dictionary) -> Array:
+	return YESNO_LABELS.get(str(req.get("intent", "")), ["是", "否"])
+
+
 func show_yesno(prompt: String, extra: Dictionary) -> void:
 	var v := _dialog(prompt, 620)
+	var labels := yesno_labels(extra)
+	if str(extra.get("intent", "")) == "call_bluff":
+		var tip := UiTheme.label("對方宣稱的牌（不一定是真的）", 18, UiTheme.TEXT, 500, true)
+		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(tip)
 	if extra.has("spell") or extra.has("card"):
 		var cid := str(extra.get("spell", extra.get("card", "")))
 		var cc := CenterContainer.new()
@@ -934,12 +954,12 @@ func show_yesno(prompt: String, extra: Dictionary) -> void:
 	var h := UiTheme.hbox(16)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(h)
-	var yes := UiTheme.button("是", 22, 180, 54)
+	var yes := UiTheme.button(str(labels[0]), 22, 200, 54)
 	yes.pressed.connect(func():
 		close_dialog()
 		view.ui_answer(true))
 	h.add_child(yes)
-	var no := UiTheme.button("否", 22, 180, 54)
+	var no := UiTheme.button(str(labels[1]), 22, 200, 54)
 	no.pressed.connect(func():
 		close_dialog()
 		view.ui_answer(false))

@@ -91,6 +91,7 @@ func _init() -> void:
 	await fallen_tests()
 	await team_tests()
 	await device_tests()
+	await twin_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -687,6 +688,45 @@ func device_tests() -> void:
 	ok(E.quest_stage(a, "evangelism") == 1 and a.hand.size() == before + 1, "兩個信徒都在場：抽兩張牌")
 	E.turn_number += 2
 	ok(E.fx.can_use_device(a, d1), "之後的回合可以使用信徒")
+
+
+func twin_tests() -> void:
+	fresh(["lelaiye", "patty"])
+	var a = E.players[0]
+	var twins := func(): return a.board.filter(func(u): return u.id == "twin_demon").size()
+	a.deck.clear()
+	# 從手牌召喚：牽動牌庫
+	give(0, "twin_demon", "deck")
+	await play(0, give(0, "twin_demon"))
+	ok(twins.call() == 2, "雙生惡魔：從手牌召喚，牽動牌庫中的另一隻")
+	# 兩隻都進了獻祭區，召回一隻，另一隻跟著回來
+	for u in a.board.duplicate():
+		u.doomed = true
+	await E.check_deaths()
+	ok(twins.call() == 0 and a.sacrificed.size() == 2, "兩隻都進獻祭區")
+	a.hand = []
+	give(0, "rabbit")
+	give(0, "wraith")
+	var rd = give(0, "raise_dead")
+	ctl[0].answers = {"sacrifice_cost": func(r): return r["cards"].slice(0, 2).map(func(c): return c["uid"]),
+		"revive": func(r): return r["cards"].filter(func(c): return c["id"] == "twin_demon").slice(0, 1).map(func(c): return c["uid"])}
+	await play(0, rd)
+	ok(twins.call() == 2, "死靈重現召回一隻，獻祭區的另一隻一起回來（場上 %d 隻）" % twins.call())
+	# 召回時牌庫裡有，優先從牌庫牽動
+	fresh(["lelaiye", "patty"])
+	a = E.players[0]
+	a.deck.clear()
+	var in_deck = give(0, "twin_demon", "deck")
+	var down = give(0, "twin_demon", "discard")
+	await E.summon_card(a, down)
+	ok(in_deck.zone == "board" and down.zone == "board", "召回時也會牽動牌庫中的另一隻")
+	# 從手牌召喚時，不會動到獻祭區的
+	fresh(["lelaiye", "patty"])
+	a = E.players[0]
+	a.deck.clear()
+	var gone = give(0, "twin_demon", "discard")
+	await play(0, give(0, "twin_demon"))
+	ok(gone.zone == "discard" and a.board.size() == 1, "從手牌召喚只看牌庫")
 
 
 func team_tests() -> void:
