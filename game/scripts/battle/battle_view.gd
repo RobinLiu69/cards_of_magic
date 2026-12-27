@@ -85,6 +85,7 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	vfx = VFX.new(self)
 	vfx.speed = base_speed
 	vfx.bodies = solids
+	vfx.unit_of = func(uid: int): return units.get(uid, devices.get(uid))
 	vfx.arena_r = arena.radius - 0.6
 	vfx.on_impact = func(pos: Vector3, power: float):
 		arena.ripple(pos)
@@ -498,6 +499,11 @@ func unit_ground(uid: int) -> Vector3:
 
 
 ## 從 from 打過來時，打在誰的身體表面哪一點
+func unit_heart(uid: int) -> Vector3:
+	var n = units.get(uid, devices.get(uid))
+	return n.heart_position() if n != null else Vector3.ZERO
+
+
 func unit_surface(uid: int, from: Vector3) -> Vector3:
 	var n = units.get(uid, devices.get(uid))
 	return n.surface_from(from) if n != null else Vector3.ZERO
@@ -715,6 +721,7 @@ func _ev_attack(ev: Dictionary) -> void:
 		from = await vfx.projectile(a.center_position(), d.center_position(), _pal(a.card_id), 0.19, 0.35, 0.3)
 	else:
 		var path: Dictionary = a.plan_strike(d, solids(), arena.radius - 0.8)
+		path["stop_for"] = a.hit_stop(int(a.info.get("atk", 1)))
 		await a.lunge(path, vfx.speed)
 		from = path["to"] + Vector3(0, a.height * 0.5 * a.scale.y, 0)
 	if not is_instance_valid(d):
@@ -733,7 +740,7 @@ func _ev_damage(ev: Dictionary) -> void:
 	var amount := int(ev["amount"])
 	var absorbed := int(ev.get("absorbed", 0))
 	n.update_info({"hp": int(ev.get("hp", n.info.get("hp", 0))), "shield": int(ev.get("shield", 0))})
-	n.hit_react(vfx.speed)
+	n.hit_react(vfx.speed, Color(0.95, 0.16, 0.08), amount)
 	var top: Vector3 = n.top_position()
 	if amount > 0:
 		vfx.floating_text(top, "-%d" % amount, Color(1.0, 0.42, 0.32), 80 if amount >= 5 else 66)

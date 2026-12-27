@@ -7,13 +7,14 @@ uniform vec3 bright : source_color = vec3(0.8, 0.95, 1.0);
 uniform float draw : hint_range(0.0, 1.0) = 1.0;     // 畫了多少
 uniform float erase : hint_range(0.0, 1.0) = 0.0;
 uniform float spin = 0.0;
-uniform int style = 0;                               // 0 六芒 1 衝擊環 2 墨漬
+uniform int style = 0;                               // 0 六芒 1 衝擊環 2 墨漬 3 裂痕
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
 }
 float ln(float d, float w) { float f = max(fwidth(d), 1e-4); return smoothstep(w + f, w - f * 0.3, abs(d)); }
+float crack(float x) { return (n2(vec2(x * 4.0, 2.0)) - 0.5) * 0.34 * smoothstep(0.0, 0.25, abs(x)) + (n2(vec2(x * 15.0, 6.0)) - 0.5) * 0.09; }
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float r = length(p);
@@ -36,6 +37,28 @@ void fragment() {
 		v = smoothstep(f, -f, d) * step(erase, n2(p * 11.0) * 0.9 + 0.1);
 		ALBEDO = mix(deep, mid, smoothstep(-0.12, -0.02, d) * 0.6);
 		ALPHA = v * 0.72;
+	}
+	if (style == 3) {                                    // 劈在地上：主裂縫沿著 x，往兩旁岔開；剛裂開時縫裡發光，冷掉剩墨線
+		float side = p.y - crack(p.x);
+		float d = abs(side) - 0.075 * max(draw - abs(p.x), 0.0) - 0.004;
+		if (abs(p.x) > draw) d = 1.0;
+		for (int k = 0; k < 9; k++) {
+			float fk = float(k);
+			float x0 = (h2(vec2(fk, 1.0)) - 0.5) * 1.5;
+			float ang = (k % 2 == 0 ? 1.0 : -1.0) * (0.5 + 0.8 * h2(vec2(fk, 5.0)));
+			if (x0 < 0.0) ang = PI - ang;
+			vec2 q = p - vec2(x0, crack(x0));
+			float u = dot(q, vec2(cos(ang), sin(ang)));
+			float v2 = dot(q, vec2(-sin(ang), cos(ang))) + (n2(vec2(u * 9.0, fk)) - 0.5) * 0.12;
+			float len = (0.35 + 0.45 * h2(vec2(fk, 9.0))) * max(draw * 1.4 - abs(x0) - 0.2, 0.0);
+			if (u > 0.0 && u < len) d = min(d, abs(v2) - 0.045 * (1.0 - u / len) * draw - 0.002);
+		}
+		float f = max(fwidth(d), 1e-4);
+		v = smoothstep(0.026 + f, 0.026, d);
+		float cold = erase * 1.6;
+		glow = smoothstep(f, -f, d + 0.004 + cold * 0.05);
+		ALBEDO = mix(deep * 0.35, mix(bright, mid, clamp(cold, 0.0, 1.0)), glow * step(cold, 1.0));
+		ALPHA = v * smoothstep(1.0, 0.7, erase + n * 0.1);
 	}
 	if (style == 0) {
 		float b = a + spin;

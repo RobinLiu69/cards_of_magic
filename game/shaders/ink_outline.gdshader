@@ -9,11 +9,13 @@ uniform float form_height = 1.5;
 uniform bool raw_mesh = false;
 uniform float energy = 1.0;
 #include "res://shaders/ink_common.gdshaderinc"
+#include "res://shaders/cut.gdshaderinc"
 varying vec3 rest;
 varying vec3 wpos;
 
 void vertex() {
 	rest = raw_mesh ? VERTEX : vec3(UV2.x, UV.y, UV2.y);
+	VERTEX = cut_move(VERTEX);
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec4 clip = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
 	vec3 n = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL + vec3(0.0, 0.0, 1e-5));

@@ -10,6 +10,9 @@ const Space := preload("res://scripts/battle/space.gd")
 const PIGMENT := preload("res://shaders/pigment.gdshader")
 const RUNE := preload("res://shaders/rune.gdshader")
 const WARD := preload("res://shaders/ward.gdshader")
+const MOON := [[-1.22, -0.95], [-0.9, -0.25], [-0.45, 0.4], [0.0, 0.59], [0.45, 0.4], [0.9, -0.25], [1.22, -0.95]]      # fx_crescent 的輪廓：往旁邊多遠、往前多遠
+const SWOOSH := preload("res://shaders/swoosh.gdshader")
+const IMPRINT := preload("res://shaders/imprint.gdshader")
 
 enum { BLOB, STAR, STREAK, LEAF, DROP, PUFF, FEATHER }
 const SHAPES := {"fire": BLOB, "water": DROP, "wood": LEAF, "wind": STREAK, "earth": PUFF, "holy": STAR, "arcane": STAR,
@@ -23,6 +26,7 @@ var root: Node3D
 var speed := 1.0
 var shake_request := 0.0
 var bodies := Callable()             # func() -> Array：場上所有會擋路的東西（見 space.gd），特效才不會穿過去
+var unit_of := Callable()            # func(編號) -> 場上的單位節點：刀切進身體時，身體要跟著裂開
 var arena_r := 9.0
 var on_impact := Callable()          # func(pos, 強度)：讓場地的結界與學生有反應
 
@@ -383,15 +387,30 @@ func volley(from: Vector3, targets: Array, pal: String, gap := 0.12, size := 0.2
 			await wait(gap)
 
 
-## 奧術波動：斜斜飛出去的新月，砍在目標的表面上碎開；越靠近越窄，才不會掃到旁邊的人
-func crescent(from: Vector3, to: Vector3, pal: String, width := 1.6, dur := 0.32) -> void:
+## 奧術波動：斜斜飛出去的新月。劈中之後頓一下，切過身體，從背後飛出去散掉；await 到切過去，回傳劈中的點
+func crescent(from: Vector3, to: Vector3, pal: String, width := 1.6, dur := 0.32, power := 1.0) -> Vector3:
 	var a := Vector3(from.x, maxf(from.y, 0.6), from.z)
 	width = minf(width, 1.05)
-	var path := Space.route(a, to, 0.75 * width, 0.0, _solids(), 0.62 * width, 1.1 * width)
+	var s = _who(to)
+	var path := Space.route(a, to, 0.75 * width, 0.0, _solids(), 0.72 * width, 1.1 * width)
 	dur *= 1.0 + maxf(path["rise"], 0.0) * 0.08
 	var d := thing("fx_crescent", pal, path["start"], width * 0.3)
 	var n: Node3D = d["root"]
-	var roll := deg_to_rad(randf_range(62, 72)) * (1.0 if randf() < 0.5 else -1.0)
+	var go: Vector3 = (Space.along(path, 1.0) - Space.along(path, 0.97)).normalized()
+	var near := _around(path["hit"], s, 2.0 + width)
+	var roll := 0.0
+	var least := INF
+	var first := 1.0 if randf() < 0.5 else -1.0
+	for deg in [67, 78, 90]:                         # 新月斜著飛；挑兩個角不會掃到隔壁的那一邊，都會碰到就豎直一點
+		for side in [first, -first]:
+			var wing := go.cross(Vector3.UP).normalized().rotated(go, -deg_to_rad(deg) * side)      # 模型的 +Z 朝後，轉向相反
+			var cost: float = (deg - 67) * 0.004
+			for k in MOON:
+				for t in [-0.6, 0.0, 0.7, 1.4]:
+					cost += _crowd(path["hit"] + go * (t + k[1] * width) + wing * k[0] * width, near)
+			if cost < least - 0.001:
+				least = cost
+				roll = deg_to_rad(deg) * side
 	var tw := tween()
 	tw.tween_method(func(t: float):
 		if is_instance_valid(n):
@@ -399,35 +418,287 @@ func crescent(from: Vector3, to: Vector3, pal: String, width := 1.6, dur := 0.32
 			_aim(n, Space.along(path, minf(t + 0.03, 1.0)) - Space.along(path, minf(t + 0.03, 1.0) - 0.03))
 			n.rotate_object_local(Vector3(0, 0, 1), roll)
 			n.scale = Vector3.ONE * lerpf(width * 0.3, width, minf(t * 1.6, 1.0)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(n, "scale", Vector3(1.1, 1.1, 0.25) * width, 0.18 / speed).set_ease(Tween.EASE_OUT)
-	_form(d, 1.0, 0.0, 0.18, tw.parallel())
+	await tw.finished
+	if not is_instance_valid(n):
+		return path["hit"]
+	var body = _unit(s)
+	if body != null:
+		var dir := -n.global_transform.basis.z.normalized()
+		var flat := n.global_transform.basis.y.normalized()
+		var out := _far_side(s, path["hit"], dir)
+		await _cut_through(d, body, n.global_position, path["hit"], out, dir, flat, pal, power, 0.62 * width, 0.0, 0.35 + 0.35 * power)
+		if not is_instance_valid(n):
+			return path["hit"]
+		if power >= 1.0:                             # 重的一擊連地面一起劈開
+			var under := Vector3(path["hit"].x, 0, path["hit"].z).lerp(Vector3(out.x, 0, out.z), 0.6)
+			under.y = Space.floor_at(_solids(), under)
+			crack(under, dir, pal, 1.35 * power, 1.4)
+			shockwave(under, pal, 1.7 * power, 0.5)
+			burst(under + Vector3(0, 0.1, 0), "earth", 12, 3.6, 0.2, 0.6, Vector3(0, -8, 0), 60.0)
+	tw = tween().set_parallel(true)
+	tw.tween_property(n, "scale", Vector3(1.15, 1.15, 0.5) * width, 0.2 / speed).set_ease(Tween.EASE_OUT)
+	tw.tween_property(n, "global_position", n.global_position - n.global_transform.basis.z.normalized() * 0.45, 0.2 / speed).set_ease(Tween.EASE_OUT)
+	_form(d, 1.0, 0.0, 0.2, tw)
+	tw.chain()
 	tw.tween_callback(n.queue_free)
-	await wait(dur)
+	return path["hit"]
 
 
-## 貼著身體表面劃過去的一刀。at：身體表面上被砍到的點；out：表面朝外的方向；side：從哪一邊劃過來（1 或 -1）
-func slash(at: Vector3, out: Vector3, pal: String, width := 1.1, dur := 0.2, side := 1.0) -> void:
-	out = Vector3(out.x, 0, out.z).normalized()
-	var skin := Space.skin(_solids(), at)
-	if not skin.is_empty():                          # 手和武器伸出來的地方，刀要離遠一點
-		var mid: Vector3 = skin["s"]["at"]
-		at = Vector3(mid.x, at.y, mid.z) + out * Space.reach(skin["s"], at.y - 0.6, at.y + 0.8, Space.bearing(out))
-		if at.y < 2.0 and mid.y < 0.1:
-			width = minf(width, 0.85)
+## 斜斜砍進身體的一刀，身上留下發光的裂縫。at：身體表面上被砍到的點；mid：目標的身體中心（靠得很近時才不會認成隔壁的人）；side：從哪一邊砍下來（1 或 -1）
+func slash(at: Vector3, mid: Vector3, pal: String, width := 1.1, dur := 0.2, side := 1.0, power := 0.6) -> void:
+	var out := Vector3(at.x - mid.x, 0, at.z - mid.z).normalized()
+	var s = _who(mid)
 	var across := out.cross(Vector3.UP) * side
+	var diag := (Vector3.DOWN - across * 0.75).normalized()
+	var depth := out                                 # 刀面斜著切進去：內側的刃在身體裡，外側的刃看得見
+	var least := INF
+	var near := _around(at, s, width + 1.5)
+	var lean := PI * 0.5 - _tilt(s, _sight(mid)) - 0.1      # 身體往前長的（像熊的鼻子），刀面要斜一點，不然切口會變成繞著鼻子的一圈
+	for turn in [lean, -lean, lean * 0.5, lean * -0.5, 0.75, -0.75, 1.1, -1.1]:
+		var v := out.rotated(diag, turn)
+		var cost := absf(absf(turn) - lean) * 0.05
+		for k in MOON:
+			for t in [-0.6, 0.0, 0.55]:
+				cost += _crowd(at + v * (0.45 + k[0]) * width + diag * (t + k[1] * width), near)
+		if cost < least:
+			least = cost
+			depth = v
+	var flat := depth.cross(-diag).normalized()
 	var d := thing("fx_crescent", pal, at, width * 0.5)
 	var n: Node3D = d["root"]
-	var from := at + out * 0.28 + across * 0.40 + Vector3(0, 0.28, 0)      # 左右站著別人：刀刃直立、橫著掃過去，兩邊不要超出太多
-	var to := at + out * 0.20 - across * 0.40 + Vector3(0, 0.02, 0)
+	n.global_transform.basis = Basis(depth, flat, -diag) * width * 0.5
+	var from := at + depth * 0.45 * width - diag * 0.75
+	var to := at + depth * 0.45 * width + diag * 0.55
 	n.global_position = from
-	_aim(n, to - from)
-	n.rotate_object_local(Vector3(0, 0, 1), PI * 0.5 - 0.2 * side)      # 刀刃立起來，跟身體表面平行
-	var tw := tween().set_parallel(true)
-	tw.tween_property(n, "scale", Vector3.ONE * width, dur * 0.7 / speed).set_ease(Tween.EASE_OUT)
-	tw.tween_property(n, "global_position", to, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	_form(d, 1.0, 0.0, 0.2, tw).set_delay(dur * 0.85 / speed)
-	tw.chain().tween_callback(n.queue_free)
-	await wait(dur)
+	var body = _unit(s)
+	var c: int = body.cut(at, flat, diag, pal, 0.0, 0.03 + 0.02 * power) if body != null else -1
+	if body != null:
+		n.set_meta("through", body.uid)
+	var big := Basis(depth, flat, -diag) * width
+	var small := big * 0.5
+	var tw := tween()
+	tw.tween_method(func(t: float):
+		if is_instance_valid(n):
+			n.global_position = from.lerp(to, t)
+			n.global_transform.basis = Basis(small.x.lerp(big.x, minf(t * 2.5, 1.0)), small.y.lerp(big.y, minf(t * 2.5, 1.0)), small.z.lerp(big.z, minf(t * 2.5, 1.0)))
+			if is_instance_valid(body) and c >= 0:
+				body.cut_to(c, n.global_position + diag * 0.6 * width, 0.05 * power * smoothstep(0.3, 1.0, t)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_form(d, 1.0, 0.0, 0.2, tw)
+	tw.tween_callback(n.queue_free)
+	await wait(dur * 0.6)
+	_gush(at, flat, diag, pal, 0.7 * power)
+	if is_instance_valid(body) and c >= 0:
+		body.freeze(diag, 0.06 / speed, 0.06)
+	await wait(dur * 0.4)
+	if is_instance_valid(body) and c >= 0:
+		body.cut_close(c, 0.22, 0.6, speed)
+
+
+# ---------------------------------------------------------------- 切進身體：頓一下、裂開、光和碎屑從切口噴出來
+
+## 編號對應的單位節點；沒有（主選單、故事場景）就是 null
+func _unit(s):
+	if s == null or not s["who"] is int or not unit_of.is_valid():
+		return null
+	var n = unit_of.call(s["who"])
+	return n if n != null and is_instance_valid(n) and not n.dying else null
+
+
+## 目標旁邊有哪些別人（高台也算）；挑刀走哪個角度用
+func _around(p: Vector3, s, far: float) -> Array:
+	return _solids().filter(func(o): return (s == null or o["who"] is String != s["who"] is String or o["who"] != s["who"]) and Vector2(o["at"].x - p.x, o["at"].z - p.z).length() < far)
+
+
+## 這一點陷進他們身體多深
+func _crowd(p: Vector3, near: Array) -> float:
+	var sum := 0.0
+	for o in near:
+		sum += Space.depth(o, p)
+	return sum
+
+
+## 刀面的法線和視線該夾幾度：太正會被身體擋住切口，太斜又看不到刀。身體越往鏡頭的方向長，刀要越斜，切口才會落在看得到的那一面
+func _tilt(s, seen: Vector3) -> float:
+	if s == null:
+		return 0.8
+	var toward := Vector3(-seen.x, 0, -seen.z).normalized()
+	var deep := Space.reach(s, s["at"].y, s["top"], Space.bearing(toward))
+	var wide := 0.5 * (Space.reach(s, s["at"].y, s["top"], Space.bearing(toward.cross(Vector3.UP))) + Space.reach(s, s["at"].y, s["top"], Space.bearing(Vector3.UP.cross(toward))))
+	return clampf(PI * 0.5 - atan(0.55 * wide / maxf(deep, 0.1)), 0.75, 1.12)
+
+
+## 鏡頭看向 p 的方向
+func _sight(p: Vector3) -> Vector3:
+	var cam := root.get_viewport().get_camera_3d()
+	return (p - cam.global_position).normalized() if cam != null else Vector3(0, -0.5, -0.86)
+
+
+## 從 hit 沿著 dir 穿過身體，從背後出來的那一點
+func _far_side(s: Dictionary, hit: Vector3, dir: Vector3) -> Vector3:
+	return Space.enter(s, hit + dir * 2.4, hit + dir * 0.05)
+
+
+## 飛行中的刀刃（或槍、光束）d 切過 body：先在表面頓住，再推過去。tip 是刀尖離節點多遠
+func _cut_through(d: Dictionary, body, start: Vector3, hit: Vector3, out: Vector3, dir: Vector3, flat: Vector3, pal: String, power: float, tip: float, hole := 0.0, beyond := 0.55) -> void:
+	var n: Node3D = d["root"]
+	n.set_meta("through", body.uid)
+	var c: int = body.cut(hit, flat, dir, pal, hole, (0.035 + 0.02 * power) if hole <= 0.0 else 0.03 + 0.02 * power)
+	body.cut_to(c, hit + dir * 0.05)
+	var rest := 0.035 + 0.045 * power
+	body.freeze(flat if hole <= 0.0 else dir, rest / speed, 0.05 + 0.05 * power)
+	_gush(hit, flat, -dir if hole > 0.0 else dir, pal, 0.55 * power)
+	var tw := tween()
+	tw.tween_property(n, "global_position", start + dir * 0.06, rest / speed)      # 停頓時還是微微往前推，力道才沒有斷掉
+	await tw.finished
+	if not is_instance_valid(n):
+		return
+	var far := maxf(hit.distance_to(out), 0.3)
+	tw = tween()
+	tw.tween_method(func(t: float):
+		if is_instance_valid(n):
+			n.global_position = start + dir * lerpf(0.06, far + beyond, t)
+			if is_instance_valid(body):
+				body.cut_to(c, n.global_position + dir * tip, 0.075 * power * minf(t * 1.6, 1.0)), 0.0, 1.0, (0.05 + 0.05 * far) / speed)
+	await tw.finished
+	_gush(out, flat, dir, pal, 0.8 * power)
+	if is_instance_valid(body):
+		body.cut_close(c, 0.16 + 0.12 * power, 0.6, speed)
+
+
+## 貫穿：一支長槍飛過去、刺穿身體，槍尖從背後透出來，插著抖一下才散掉；await 到刺穿，回傳刺進去的點
+func impale(from: Vector3, to: Vector3, pal: String, size := 0.4, dur := 0.26, power := 0.9) -> Vector3:
+	var s = _who(to)
+	var path := Space.route(from, to, size * 0.6, 0.1, _solids(), size * 1.8, size * 0.4)
+	var d := thing("fx_dart", pal, path["start"], size * 0.3)
+	var n: Node3D = d["root"]
+	var shape := Vector3(0.55, 0.55, 1.9) * size
+	var tr := ambient(n, pal, 14, 0.35, Vector3(0, 0, 1.2), size * 0.5, Vector3.ZERO, size * 0.3)
+	tr.local_coords = false
+	var tw := tween()
+	tw.tween_method(func(t: float):
+		if is_instance_valid(n):
+			n.global_position = Space.along(path, t)
+			_aim(n, Space.along(path, minf(t + 0.03, 1.0)) - Space.along(path, minf(t + 0.03, 1.0) - 0.03))
+			n.scale = shape * Vector3.ONE.lerp(Vector3(0.6, 0.6, 0.3), 1.0 - minf(t * 3.0, 1.0)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tw.finished
+	if not is_instance_valid(n):
+		return path["hit"]
+	tr.emitting = false
+	var body = _unit(s)
+	if body != null:
+		var dir := -n.global_transform.basis.z.normalized()
+		await _cut_through(d, body, n.global_position, path["hit"], _far_side(s, path["hit"], dir), dir, n.global_transform.basis.x.normalized(), pal, power, 1.15 * shape.z, 0.05, 0.4)
+	if not is_instance_valid(n):
+		return path["hit"]
+	tw = tween()
+	for i in 6:                                      # 槍桿抖動，越抖越小
+		tw.tween_property(n, "rotation:x", n.rotation.x + 0.07 * (1.0 if i % 2 == 0 else -1.0) * (1.0 - i / 6.0), 0.035 / speed)
+	tw.tween_interval(0.06 / speed)
+	_form(d, 1.0, 0.0, 0.28, tw)
+	tw.tween_callback(n.queue_free)
+	return path["hit"]
+
+
+## 射穿身體的光束：從背後再射出去一截，身上留下燒穿的孔
+func pierce(from: Vector3, to: Vector3, pal: String, width := 0.1, dur := 0.4, jag := 0.28, power := 0.9) -> void:
+	var s = _who(to)
+	var path := Space.route(from, to, width + jag, 0.0, _solids())
+	var strands := [beam(from, to, pal, width, dur, jag), beam(from, to, pal, width * 0.4, dur * 0.9, jag * 1.6)]
+	var body = _unit(s)
+	if body == null:
+		return
+	for b in strands:
+		if b != null:
+			b.set_meta("through", body.uid)
+	var hit: Vector3 = path["stop"]
+	var dir: Vector3 = (hit - Space.along(path, 0.9)).normalized()
+	dir.y = maxf(dir.y, -0.25 * Vector2(dir.x, dir.z).length())      # 光束可能是從上面彎下來的：穿出去的時候放平，才不會鑽進地裡
+	dir = dir.normalized()
+	var out := _far_side(s, hit, dir)
+	var c: int = body.cut(hit, dir, dir, pal, 0.05 + 0.04 * power, 0.05)
+	body.cut_to(c, out + dir * 0.3)
+	body.freeze(dir, (0.04 + 0.05 * power) / speed, 0.06 + 0.05 * power)
+	_gush(hit, dir.cross(Vector3.UP).normalized(), -dir, pal, 0.5 * power)
+	await wait(0.04)
+	beam(out, out + Vector3(dir.x, minf(dir.y, 0.0), dir.z).normalized() * 1.5, pal, width * 0.75, dur * 0.8, jag * 0.6)
+	_gush(out, dir.cross(Vector3.UP).normalized(), dir, pal, 0.8 * power)
+	if is_instance_valid(body):
+		body.cut_close(c, 0.16 + 0.12 * power, 0.6, speed)
+
+
+## 切口噴出來的光與碎屑：往切面兩側、順著刀走的方向
+func _gush(p: Vector3, flat: Vector3, dir: Vector3, pal: String, power := 1.0) -> void:
+	for side in [1.0, -1.0]:
+		burst(p, pal, int(9 * power) + 2, 6.0 * (0.5 + 0.5 * power), 0.22, 0.42, Vector3(0, -4, 0), 24.0, (flat * side + dir * 0.6).normalized(), 0.12, STREAK)
+	burst(p, pal, int(10 * power) + 2, 3.6 * (0.5 + 0.5 * power), 0.22, 0.6, Vector3(0, -6, 0), 60.0, (dir + Vector3.UP * 0.5).normalized())
+	burst(p, "ink", int(6 * power) + 1, 3.2, 0.13, 0.6, Vector3(0, -8, 0), 75.0, (dir + Vector3.UP * 0.6).normalized(), 0.1, BLOB)
+	flash_light(p + Vector3(0, 0.2, 0), pal, 4.0 * power, 4.0, 0.3)
+	shake(0.09 * power)
+	if on_impact.is_valid():
+		on_impact.call(p, power)
+
+
+## 劈在地上的裂痕：沿著 dir 裂開，縫裡的光慢慢冷掉
+func crack(pos: Vector3, dir: Vector3, pal: String, length := 1.6, dur := 1.6) -> void:
+	var d := _decal(pos, pal, length, 3, 0.05)
+	var n: Node3D = d["node"]
+	n.rotation.y = atan2(-dir.z, dir.x)
+	n.scale.z = n.scale.x * 0.62
+	var m: ShaderMaterial = d["mat"]
+	var tw := tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("draw", v), 0.25, 1.0, 0.12 / speed).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(dur * 0.2 / speed)
+	tw.tween_method(func(v: float): m.set_shader_parameter("erase", v), 0.0, 1.0, dur * 0.8 / speed)
+	tw.tween_callback(n.queue_free)
+
+
+## 刀光：刀從 blade.call(0) 揮到 blade.call(1)，掃過的地方留下拖影。blade(t) 回傳 [刀柄, 刀尖]。回傳材質，用 head 推進
+func swoosh(blade: Callable, pal: String, life := 0.5) -> ShaderMaterial:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := 28
+	for i in steps + 1:
+		var e: Array = blade.call(float(i) / steps)
+		for k in 2:
+			st.set_uv(Vector2(float(i) / steps, float(k)))
+			st.add_vertex((e[0] as Vector3).lerp(e[1], 0.25 + 0.75 * k))
+	for i in steps:
+		for q in [0, 1, 2, 2, 1, 3]:
+			st.add_index(i * 2 + q)
+	var m := ShaderMaterial.new()
+	m.shader = SWOOSH
+	Ink.tones(m, pal)
+	m.set_shader_parameter("core", Ink.PALETTES[pal][3])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	free_later(mi, life)
+	return m
+
+
+## 衝擊格：畫面有一瞬間只剩墨與紙，刻線從命中點放射出去。只給最重的一擊用
+func imprint(pos: Vector3, pal: String, dur := 0.07) -> void:
+	var cam := root.get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(pos):
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 0                                  # 壓在介面下面
+	var r := ColorRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = IMPRINT
+	m.set_shader_parameter("glow", Ink.PALETTES[pal][2])
+	m.set_shader_parameter("at", cam.unproject_position(pos) / root.get_viewport().get_visible_rect().size)
+	r.material = m
+	layer.add_child(r)
+	root.add_child(layer)
+	var tw := tween()
+	tw.tween_interval(dur / speed)
+	tw.tween_method(func(v: float): m.set_shader_parameter("amount", v), 1.0, 0.0, 0.05 / speed)
+	tw.tween_callback(layer.queue_free)
 
 
 # ---------------------------------------------------------------- 範圍與地面特效
@@ -487,34 +758,184 @@ func _ribbons(pos: Vector3, pal: String, wide: Vector3, height: float, dur: floa
 	free_later(cage, dur + 0.25)
 
 
-## 審判之劍從天而降，插在目標跟前（劍身貼著表面，不從身體中間穿過去）；await 到插入的瞬間，回傳身體上被劈中的點
+## 審判之劍從天而降，從頭頂貫穿目標、插進地裡：碰到頭頂時頓住，畫面閃過一格銅版，然後一路劈開到地面。
+## await 到劍尖落地，回傳身體上被劈中的點
 func sword_fall(pos: Vector3, pal := "holy", scale := 1.2) -> Vector3:
-	var at := pos
-	var hit := pos + Vector3(0, 0.8, 0)
-	var yaw := randf_range(-0.6, 0.6)
 	var s = _who(pos)
+	var body = _unit(s)
+	var ground := Space.floor_at(_solids(), pos)
+	var at := Vector3(pos.x, ground, pos.z)
+	var flat := Vector3(0, 0, 1).rotated(Vector3.UP, randf_range(-0.6, 0.6))
+	var top := ground + 0.2
 	if s != null:
-		var side := -1.0 if pos.x > 0.0 else 1.0
-		var out := Vector3(0, 0, -1).rotated(Vector3.UP, s["yaw"] + 0.75 * side)
-		var far := 0.0
-		for i in 12:
-			far = maxf(far, Space.width(s, pos.y + 0.1 + i * 0.3, Space.bearing(out)))
-		at = pos + out * (far + 0.22)
-		hit = Space.enter(s, at + Vector3(0, 0.9, 0), pos + Vector3(0, 0.9, 0))
-		yaw = atan2(out.x, out.z)
-	at.y = Space.floor_at(_solids(), at)
-	var d := thing("fx_sword", pal, at + Vector3(0, 7.0, 0), scale)
+		var w: Vector3 = Space.wrap(s, "ring")["mid"]
+		at = Vector3(w.x, ground, w.z)
+		top = maxf(Space.crest(s, at.x, at.z, 0.12), ground + 0.5)
+		var least := INF
+		var near := _around(at, s, scale + 1.5)
+		var seen := _sight(at)
+		var tilt := _tilt(s, seen)
+		for a in [tilt, -tilt, tilt - 0.15, 0.15 - tilt, tilt + 0.15, -0.15 - tilt]:      # 劍面轉一個角度：看得到劍，裂縫也落在身體正面；護手別碰到旁邊的人
+			var v := Vector3(seen.x, 0, seen.z).normalized().rotated(Vector3.UP, a)
+			var wide := v.cross(Vector3.UP)
+			var cost := 0.0
+			for h in [0.6, 1.4, 2.4, 3.0]:
+				for x in [-0.70, 0.70]:
+					cost += _crowd(at + wide * x * scale * (1.0 if h > 2.0 else 0.3) + Vector3(0, h * scale, 0), near)
+			if cost < least - 0.01:
+				least = cost
+				flat = v
+	var d := thing("fx_sword", pal, Vector3(at.x, top + 1.5, at.z), scale, 0.0)
 	var n: Node3D = d["root"]
-	n.rotation = Vector3(0, yaw, deg_to_rad(5))
-	var tw := tween()
-	tw.tween_interval(0.22 / speed)
-	tw.tween_property(n, "global_position", at - Vector3(0, 0.12, 0), 0.16 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.tween_interval(0.45 / speed)
+	n.rotation = Vector3(0, atan2(flat.x, flat.z), 0)
+	n.rotate_object_local(Vector3(0, 0, 1), deg_to_rad(3))
+	var tw := tween().set_parallel(true)
+	_form(d, 0.0, 1.0, 0.18, tw)
+	tw.tween_property(n, "global_position:y", top + 1.9, 0.24 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)      # 舉高、蓄力
+	await tw.finished
+	if not is_instance_valid(n):
+		return at
+	tw = tween()
+	tw.tween_property(n, "global_position:y", top - 0.12, 0.07 / speed).set_ease(Tween.EASE_IN)
+	await tw.finished
+	var c := -1
+	if is_instance_valid(body) and is_instance_valid(n):
+		n.set_meta("through", body.uid)
+		c = body.cut(at, flat, Vector3.DOWN, pal, 0.0, 0.055)
+		body.cut_to(c, Vector3(at.x, top - 0.35, at.z))
+		body.freeze(flat, 0.12 / speed, 0.10)
+		imprint(Vector3(at.x, top, at.z), pal)
+		_gush(Vector3(at.x, top, at.z), flat, Vector3.UP * 0.4, pal, 0.8)
+		tw = tween()
+		tw.tween_property(n, "global_position:y", top - 0.30, 0.12 / speed)
+		await tw.finished
+	if not is_instance_valid(n):
+		return at
+	tw = tween()
+	tw.tween_method(func(y: float):
+		if is_instance_valid(n):
+			n.global_position.y = y
+			if is_instance_valid(body) and c >= 0:
+				body.cut_to(c, Vector3(at.x, y - 0.1, at.z), 0.10 * smoothstep(top, ground, y)), n.global_position.y, ground - 0.14, 0.06 / speed)
+	tw.tween_interval(0.42 / speed)
 	_form(d, 1.0, 0.0, 0.4, tw)
 	tw.tween_callback(n.queue_free)
-	await wait(0.38)
-	burst(at + Vector3(0, 0.15, 0), "earth", 10, 3.0, 0.22, 0.6, Vector3(0, -7, 0), 60.0)
-	return hit
+	await wait(0.06)
+	var wide := flat.cross(Vector3.UP)
+	crack(at, wide, pal, 1.15 * scale)
+	shockwave(at, pal, 1.9 * scale)
+	burst(at + Vector3(0, 0.15, 0), "earth", 14, 4.0, 0.22, 0.7, Vector3(0, -8, 0), 60.0)
+	if s == null:
+		return at + Vector3(0, 0.8, 0)
+	var chest := Vector3(at.x, lerpf(ground, top, 0.55), at.z)
+	for side in [1.0, -1.0]:                             # 光從劈開的縫裡往兩側湧出來
+		burst(Space.leave(s, chest, chest + (wide * side) * 1.6), pal, 12, 5.5, 0.26, 0.55, Vector3(0, -2, 0), 34.0, (wide * side + Vector3.UP * 0.5).normalized(), 0.3, STREAK)
+	_gush(chest, flat, Vector3.UP, pal, 1.1)
+	if is_instance_valid(body) and c >= 0:
+		body.cut_close(c, 0.45, 0.75, speed)
+	return chest
+
+
+## 一把光之劍舉起來、斜斜劈過目標、砍進地裡；await 到劈過去，回傳被劈中的點。from：從誰那裡來
+func sword_chop(from: Vector3, to: Vector3, pal := "holy", scale := 0.95, power := 0.6) -> Vector3:
+	var s = _who(to)
+	var body = _unit(s)
+	var ground := Space.floor_at(_solids(), to)
+	var fwd := Vector3(to.x - from.x, 0, to.z - from.z)
+	fwd = fwd.normalized() if fwd.length() > 0.1 else Vector3(0, 0, -1)
+	var c := to if s == null else Vector3(Space.wrap(s, "ring")["mid"].x, ground + (s["top"] - ground) * 0.5, Space.wrap(s, "ring")["mid"].z)
+	var long := 3.1 * scale
+	var seen := _sight(c)
+	var near := _around(c, s, long + 1.5)
+	var open := cos(_tilt(s, seen))
+	var best := []
+	var least := INF
+	for yaw in [1.05, -1.05, 0.75, -0.75, 1.35, -1.35, 0.4, -0.4]:      # 從斜前方劈過去：揮劍的面斜對著鏡頭，刀光和身上的切口都看得到；又不會掃到旁邊的人
+		var d := fwd.rotated(Vector3.UP, yaw)
+		var back := 0.5 if s == null else Space.reach(s, ground, s["top"], Space.bearing(d))
+		for roll in [0.0, 0.35, -0.35]:
+			var up := Vector3.UP.rotated(d, roll)
+			var down := (c.y - ground) / cos(roll)
+			var rise := minf(0.8 + down, long * 0.86)
+			var hilt := c + up * (rise - down) - d * maxf(sqrt(maxf(long * long - rise * rise, 0.1)) - back - 0.25, back + 0.5)      # 劍柄在身體外面，護手才不會先擦到
+			var end := PI * 0.5 + asin(clampf(rise / long, 0.0, 1.0))
+			var cost := absf(absf(d.cross(up).dot(seen)) - open) * 1.6 + absf(roll) * 0.2
+			for i in 7:
+				var b := up * cos(lerpf(-0.6, end, i / 6.0)) + d * sin(lerpf(-0.6, end, i / 6.0))
+				for k in [0.0, 0.35, 0.7, 1.0]:
+					cost += _crowd(hilt + b * long * k, near)
+				var guard := b.cross(d.cross(up)) * 0.7 * scale            # 護手比劍身寬
+				cost += _crowd(hilt + b * long * 0.26 + guard, near) + _crowd(hilt + b * long * 0.26 - guard, near)
+			if cost < least:
+				least = cost
+				best = [hilt, up, end, d]
+	var hilt: Vector3 = best[0]
+	var up: Vector3 = best[1]
+	fwd = best[3]
+	var flat := fwd.cross(up).normalized()
+	var at := func(a: float) -> Vector3: return up * cos(a) + fwd * sin(a)           # 刀身的方向
+	var end: float = best[2]
+	var d := thing("fx_sword", pal, hilt, scale, 0.0)
+	var n: Node3D = d["root"]
+	var pose := func(a: float):
+		if is_instance_valid(n):
+			var b: Vector3 = at.call(a)
+			n.global_transform = Transform3D(Basis((-b).cross(flat), -b, flat) * scale, hilt + b * long)      # 模型的刀尖在原點、刀柄朝 +Y
+	pose.call(-0.25)
+	var tw := tween().set_parallel(true)
+	_form(d, 0.0, 1.0, 0.14, tw)
+	tw.tween_method(pose, -0.25, -0.62, 0.17 / speed).set_ease(Tween.EASE_OUT)      # 往後舉，蓄力
+	await tw.finished
+	var touch := end
+	var far := hilt.distance_to(c)
+	for i in 60:                                              # 刀刃揮到哪個角度會碰到身體
+		var a := lerpf(-0.6, end, i / 59.0)
+		var b: Vector3 = at.call(a)
+		var inside := false
+		for k in 10:
+			inside = inside or (s != null and Space.depth(s, hilt + b * long * (0.4 + 0.6 * k / 9.0)) > 0.05)
+		if inside:
+			touch = a
+			break
+	var trail := swoosh(func(t: float) -> Array: return [hilt, hilt + (at.call(lerpf(-0.62, end, t)) as Vector3) * long * 1.02], pal, 0.75)
+	var sweep := func(a: float):
+		pose.call(a)
+		trail.set_shader_parameter("head", inverse_lerp(-0.62, end, a) + 0.01)
+	tw = tween()
+	tw.tween_method(sweep, -0.62, touch, 0.075 / speed).set_ease(Tween.EASE_IN)
+	await tw.finished
+	var id := -1
+	var hit := c
+	if is_instance_valid(body) and is_instance_valid(n):
+		var b0: Vector3 = at.call(touch)
+		hit = hilt + b0 * far
+		n.set_meta("through", body.uid)
+		id = body.cut(c, flat, (at.call(touch + PI * 0.5) as Vector3), pal, 0.0, 0.03 + 0.02 * power)
+		body.cut_to(id, hit)
+		var rest := 0.03 + 0.05 * power
+		body.freeze(flat, rest / speed, 0.05 + 0.04 * power)
+		_gush(hit, flat, at.call(touch + PI * 0.5), pal, 0.6 * power)
+		tw = tween()
+		tw.tween_method(sweep, touch, touch + 0.05, rest / speed)
+		await tw.finished
+	tw = tween()
+	tw.tween_method(func(a: float):
+		sweep.call(a)
+		if is_instance_valid(body) and id >= 0:
+			body.cut_to(id, hilt + (at.call(a) as Vector3) * far, 0.09 * power * smoothstep(touch, end, a)), touch + 0.05, end, 0.075 / speed)
+	await tw.finished
+	tw = tween().set_parallel(true)
+	tw.tween_method(func(v: float): trail.set_shader_parameter("erase", v), 0.0, 1.0, 0.24 / speed)
+	tw.tween_method(func(v: float): trail.set_shader_parameter("tail", v), 0.6, 0.25, 0.24 / speed)
+	_form(d, 1.0, 0.0, 0.30, tw).set_delay(0.16 / speed)
+	tw.chain().tween_callback(n.queue_free)
+	var tip := hilt + (at.call(end) as Vector3) * long
+	crack(Vector3(tip.x, ground, tip.z), fwd, pal, 0.55 + 0.5 * power, 1.2)
+	burst(Vector3(tip.x, ground + 0.1, tip.z), "earth", 8, 3.0, 0.18, 0.55, Vector3(0, -7, 0), 55.0)
+	_gush(c, flat, (Vector3.DOWN + fwd).normalized(), pal, 0.8 * power)
+	if is_instance_valid(body) and id >= 0:
+		body.cut_close(id, 0.20 + 0.1 * power, 0.6, speed)
+	return hit if s == null else Space.enter(s, from, c)
 
 
 ## 影之手破土而出、從四周抓住目標、縮回地底；await 到握緊
@@ -788,13 +1209,13 @@ func cloud(pos: Vector3, pal: String, radius := 1.4, dur := 1.2, skull := false)
 
 
 ## 光束：一道會抖動的折線，由粗變細
-func beam(from: Vector3, to: Vector3, pal: String, width := 0.12, dur := 0.5, jag := 0.18) -> void:
+func beam(from: Vector3, to: Vector3, pal: String, width := 0.12, dur := 0.5, jag := 0.18) -> Node3D:
 	var path := Space.route(from, to, width + jag, 0.0, _solids())     # 有人擋著就從上面彎過去，打到表面為止
 	from = path["start"]
 	to = path["stop"]
 	var length := from.distance_to(to) + float(path["rise"])
 	if length < 0.05:
-		return
+		return null
 	var n := Node3D.new()
 	n.set_meta("fx", "beam")
 	root.add_child(n)
@@ -834,6 +1255,7 @@ func beam(from: Vector3, to: Vector3, pal: String, width := 0.12, dur := 0.5, ja
 				s.scale.z = maxf(width * v, 0.002), 1.0, 0.0, dur / speed).set_ease(Tween.EASE_IN)
 	tw.tween_callback(n.queue_free)
 	burst(from, pal, 6, 1.6, 0.16, 0.4)
+	return n
 
 
 ## 靈魂鎖鏈：一環一環從施法者伸到目標

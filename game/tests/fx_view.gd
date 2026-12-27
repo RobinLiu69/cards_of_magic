@@ -1,6 +1,7 @@
 extends Node
 ## 特效檢視：在真的戰場上播放指定法術，固定時間間隔擷取畫面並拼成一張圖。
 ## godot --fixed-fps 20 --path game tests/fx_view.tscn -- --out=/tmp/fx.png --fx=fireball,judgment --step=4 --shots=6 [--hud] [--cards=自己的召喚物 --foecards=對手的召喚物]
+## --zoom=視角 把鏡頭轉向目標並拉近（例如 14）；--skip=幀 施法後先略過幾幀；--nohit 不接受傷反應；法術名後面加 ! 打英雄
 const MatchScript := preload("res://scripts/core/match.gd")
 const BattleView := preload("res://scripts/battle/battle_view.gd")
 const EngineScript := preload("res://scripts/core/engine.gd")
@@ -56,6 +57,11 @@ func _ready() -> void:
 		await get_tree().process_frame
 	var step := int(o["step"])
 	var shots := int(o["shots"])
+	if o.has("zoom"):
+		var look: Vector3 = view.unit_center(foe[3] if str(o["fx"]).contains("!") else foe[0])
+		view.camera.fov = float(o["zoom"])
+		view.camera.look_at(look, Vector3.UP)
+		view.cam_base = view.camera.transform
 	var rows: Array = []
 	for kind in str(o["fx"]).split(","):
 		var mine: bool = kind in ["heal", "hope", "manna", "absorb", "flourish", "sanctuary", "moss_totem", "cleanse", "light_wisp"]
@@ -82,8 +88,10 @@ func _ready() -> void:
 				h.cast(1.0)
 				for i in 6:
 					await get_tree().process_frame
-				SpellFx.play(view, {"kind": kind, "seat": me, "src": -1, "targets": tg})
+				_cast({"kind": kind, "seat": me, "src": -1, "targets": tg}, 0 if mine or o.has("nohit") else 2)
 		var row: Array = []
+		for i in int(o.get("skip", "0")):
+			await get_tree().process_frame
 		for i in shots:
 			for j in step:
 				await get_tree().process_frame
@@ -103,3 +111,11 @@ func _ready() -> void:
 			sheet.blit_rect(im, Rect2i(0, 0, w, ht), Vector2i(c * w, r * ht))
 	sheet.save_png(o["out"])
 	get_tree().quit()
+
+
+## 放法術，命中之後接著受傷，跟真的對戰一樣
+func _cast(ev: Dictionary, amount: int) -> void:
+	await SpellFx.play(view, ev)
+	if amount > 0:
+		for t in ev["targets"]:
+			view._ev_damage({"dst": t, "amount": amount, "hp": 4, "shield": 0})

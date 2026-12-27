@@ -65,6 +65,7 @@ var time := 0.0
 var _hi := Color(1, 1, 1, 0)
 var _flash_tw: Tween
 var _step_tw: Tween
+var _cuts := [{}, {}]              # 身上的切口：{plane, dir, info, pal, k, tw}
 
 
 func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> void:
@@ -481,6 +482,11 @@ func center_position() -> Vector3:
 	return global_position + Vector3(0, height * 0.55 * scale.y, 0)
 
 
+## 貫穿類的招式瞄準的地方：人形是胸口，其他是身體中心
+func heart_position() -> Vector3:
+	return global_position + Vector3(0, height * 0.72 * scale.y, 0) if anim != null and anim.rig in ["mage", "crowd", "biped"] else center_position()
+
+
 ## 法術從哪裡出手：英雄是右手（法杖）前方，其他是身體前緣
 func cast_position() -> Vector3:
 	var f := Vector3(facing.x, 0, facing.z).normalized()
@@ -558,7 +564,8 @@ func lunge(path: Dictionary, speed := 1.0) -> void:
 	_step_tw.parallel().tween_property(holder, "rotation", Vector3(0, holder.rotation.y + wrapf(home_yaw - holder.rotation.y, -PI, PI), 0), windup)
 	var leap: bool = path["rise"] > 0.6
 	_step_tw.tween_method(_on_path.bind(path, crouch), 0.0, 1.0, go).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_SINE if leap else Tween.TRANS_QUAD)
-	_step_tw.tween_interval(0.07 / speed)
+	_step_tw.tween_callback(func(): freeze(Vector3.ZERO, float(path.get("stop_for", 0.05)) / speed, 0.0))      # 打中的瞬間兩邊一起停住，力道才傳得過去
+	_step_tw.tween_interval((0.03 + float(path.get("stop_for", 0.05))) / speed)
 	_step_tw.tween_method(_on_path.bind(path, Vector3.ZERO), 1.0, 0.0, clampf(go * 1.25, 0.30 / speed, 0.46 / speed)).set_ease(Tween.EASE_IN_OUT if leap else Tween.EASE_OUT).set_trans(Tween.TRANS_SINE if leap else Tween.TRANS_CUBIC)
 	_step_tw.tween_callback(func():
 		holder.position = Vector3.ZERO
@@ -608,13 +615,107 @@ func _flash(color: Color, amount: float, dur: float) -> void:
 	_flash_tw.tween_method(func(v: float): ModelLib.set_param(mats, "flash", v), amount, 0.0, dur)
 
 
-func hit_react(speed := 1.0, color := Color(0.95, 0.16, 0.08)) -> void:
+## 受傷。weight 是受到的傷害：越重停頓越久、左右抖得越大；0 就只是抖一下
+func hit_react(speed := 1.0, color := Color(0.95, 0.16, 0.08), weight := 0) -> void:
 	_flash(color, 0.75, 0.32 / speed)
 	anim.play("hit")
+	if weight > 0 and wounded() <= 0.0:                          # 被砍的那一刀已經停過了，不再停第二次
+		freeze(Vector3(facing.z, 0, -facing.x), hit_stop(weight) / speed, 0.05 + 0.012 * minf(weight, 10))
+		return
 	var t2 := create_tween()
 	for i in 4:
 		t2.tween_property(model, "position", Vector3(randf_range(-0.10, 0.10), 0, randf_range(-0.10, 0.10)), 0.04 / speed)
 	t2.tween_property(model, "position", Vector3.ZERO, 0.05 / speed)
+
+
+## 這麼重的一擊該停多久（秒）：輕的 3 格，重的 10 格左右
+static func hit_stop(weight: int) -> float:
+	return 0.04 + 0.012 * minf(weight, 10)
+
+
+## 命中的停頓：動作定格，身體沿著 dir 抖，越抖越小
+func freeze(dir: Vector3, dur: float, amount := 0.10) -> void:
+	anim.frozen = true
+	var v := (holder.global_transform.basis.inverse() * Vector3(dir.x, 0, dir.z)).normalized() * amount
+	var tw := create_tween()
+	var n := maxi(int(dur / 0.022), 2)
+	for i in n:
+		tw.tween_property(model, "position", v * (1.0 if i % 2 == 0 else -0.7) * (1.0 - 0.7 * i / n), dur / n)
+	tw.tween_callback(func():
+		model.position = Vector3.ZERO
+		anim.frozen = false)
+
+
+# ---------------------------------------------------------------- 切口
+
+## 刀刃切進身體：at 是切面上的一點，normal 是切面的法線，dir 是刀走的方向（世界座標）。
+## hole > 0 時是貫穿的孔，at 是孔心、dir 是孔的方向。回傳編號，接著用 cut_to 推進、cut_close 收掉。
+func cut(at: Vector3, normal: Vector3, dir: Vector3, pal: String, hole := 0.0, width := 0.045) -> int:
+	var i := 0 if _cuts[0].is_empty() or not _cuts[1].is_empty() else 1
+	if _cuts[i].has("tw"):
+		(_cuts[i]["tw"] as Tween).kill()
+	var inv := mesh_node.global_transform.affine_inverse()
+	var p := inv * at
+	var d := (inv.basis * dir).normalized()
+	var n := (inv.basis * normal).normalized()
+	_cuts[i] = {"plane": Vector4(p.x, p.y, p.z, 0) if hole > 0.0 else Vector4(n.x, n.y, n.z, n.dot(p)), "dir": Vector4(d.x, d.y, d.z, -1000.0),
+		"info": Vector4(1.0, 0.0, hole, width), "pal": pal, "k": mesh_node.global_transform.basis.get_scale().x}
+	_show_cuts()
+	return i
+
+
+## 刀已經走到 at
+func cut_to(i: int, at: Vector3, split := 0.0) -> void:
+	var c: Dictionary = _cuts[i]
+	if c.is_empty():
+		return
+	var d: Vector4 = c["dir"]
+	c["dir"].w = maxf(d.w, (mesh_node.global_transform.affine_inverse() * at).dot(Vector3(d.x, d.y, d.z)) * c["k"])
+	c["info"].y = maxf(c["info"].y, split)
+	_show_cuts()
+
+
+## 刀離開後：先留著光 hold 秒，兩半合回去，光冷成一道墨痕再消失
+func cut_close(i: int, hold: float, fade := 0.55, speed := 1.0) -> void:
+	var c: Dictionary = _cuts[i]
+	if c.is_empty():
+		return
+	c["dir"].w = 1000.0
+	var open: float = c["info"].y
+	var tw := create_tween()
+	c["tw"] = tw
+	tw.tween_interval(hold / speed)
+	tw.tween_method(func(v: float):
+		c["info"].y = v
+		_show_cuts(), open, 0.0, 0.20 / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_method(func(v: float):
+		c["info"].x = v
+		_show_cuts(), 1.0, 0.0, fade / speed)
+	tw.tween_callback(func():
+		c.clear()
+		_show_cuts())
+
+
+## 身上的切口現在有多亮（0–1）；刀還插在身體裡時不能是 0（tests/clip_test 會檢查）
+func wounded() -> float:
+	var most := 0.0
+	for c in _cuts:
+		if not c.is_empty():
+			most = maxf(most, c["info"].x)
+	return most
+
+
+func _show_cuts() -> void:
+	for i in 2:
+		var c: Dictionary = _cuts[i]
+		for key in ["plane", "dir", "info"]:
+			ModelLib.set_param(mats, "cut_%s_%s" % [key, "ab"[i]], c.get(key, Vector4.ZERO))
+		if not c.is_empty():
+			var pal: Array = Ink.PALETTES[c["pal"]]
+			ModelLib.set_param(mats, "cut_k", c["k"])
+			ModelLib.set_param(mats, "cut_hot", pal[3])
+			ModelLib.set_param(mats, "cut_mid", pal[2])
+			ModelLib.set_param(mats, "cut_deep", pal[0])
 
 
 func glow_pulse(color: Color, speed := 1.0) -> void:

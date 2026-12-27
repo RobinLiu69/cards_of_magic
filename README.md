@@ -164,7 +164,7 @@ godot --headless --path game -s tests/matrix_test.gd
 godot --headless --path game -s tests/deck_tune.gd -- arcane 60
 ```
 
-逐格檢查攻擊、法術與站位的動畫有沒有穿過別人的身體，或陷進地板（`--what` 可用 `attack`、`spell`、`still`；加 `--why` 會列出每一處的位置）：
+逐格檢查攻擊、法術與站位的動畫有沒有穿過別人的身體，或陷進地板（`--what` 可用 `attack`、`spell`、`still`；加 `--why` 會列出每一處的位置）。聖劍這類會劈進目標的招式，檢查的是身上有沒有發光的切口：
 
 ```bash
 godot --headless --fixed-fps 40 --path game tests/clip_test.tscn -- --players=2 --what=attack

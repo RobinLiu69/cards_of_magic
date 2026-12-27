@@ -14,8 +14,10 @@ uniform float flash = 0.0;
 uniform float star_density = 1.0;
 uniform bool raw_mesh = false;                         // 沒有頂點資料的一般網格（光束）
 #include "res://shaders/ink_common.gdshaderinc"
+#include "res://shaders/cut.gdshaderinc"
 varying vec3 rest;
 varying vec3 data;
+varying vec3 whole;                                    // 還沒被切開時的位置
 
 void vertex() {
 	rest = vec3(UV2.x, UV.y, UV2.y);
@@ -27,6 +29,8 @@ void vertex() {
 	float w = data.g;
 	vec3 q = rest * 5.0 + vec3(0.0, -TIME * 1.7, TIME * 0.6);
 	VERTEX += (vec3(noise3(q), noise3(q + 9.0), noise3(q + 21.0)) - 0.5) * w * 0.10;
+	whole = VERTEX;
+	VERTEX = cut_move(VERTEX);
 }
 
 void fragment() {
@@ -52,5 +56,9 @@ void fragment() {
 	float s = step(0.965, hash3(cell * 1.37 + floor(rest.y * 3.0))) * smoothstep(0.5, 0.1, length(fract(sp) - 0.5));
 	c += core * s * (0.5 + 0.5 * sin(TIME * 3.0 + hash3(cell) * 40.0)) * star_density * (1.0 - f);
 	c = mix(c, bright, wisp * wisp * 0.6);
+	if (cut_info_a.x + cut_info_b.x > 0.0) {
+		vec4 k = cut_light(whole, n);
+		c = mix(c + cut_mid * k.w * 0.6, cut_color(k), k.x);
+	}
 	ALBEDO = c + flash_color * flash;
 }

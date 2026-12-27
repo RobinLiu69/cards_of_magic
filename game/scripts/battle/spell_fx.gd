@@ -23,6 +23,7 @@ static func play(view, ev: Dictionary) -> void:
 			grounds.append(view.unit_ground(int(uid)))
 	var tgt: Vector3 = targets[0] if not targets.is_empty() else view.zone_center(seat) + Vector3(0, 0.6, 0)
 	var hit: Vector3 = hits[0] if not hits.is_empty() else tgt
+	var heart: Vector3 = view.unit_heart(int(ev["targets"][0])) if not hits.is_empty() else tgt      # 貫穿的招式瞄準這裡
 	var gnd: Vector3 = grounds[0] if not grounds.is_empty() else view.zone_center(seat)
 	var me: Vector3 = view.hero_ground(seat)
 	# 道具出現的位置：鏡頭看得到、又不會被血量徽章擋住
@@ -154,8 +155,7 @@ static func play(view, ev: Dictionary) -> void:
 		"judgment":
 			Sfx.play("holy")
 			vfx.magic_circle(gnd, "holy", 1.5, 1.1)
-			hit = await vfx.sword_fall(gnd, "holy", 1.35)
-			vfx.explosion(hit, "holy", 1.3)
+			await vfx.sword_fall(gnd, "holy", 1.35)                 # 斬殺：最重的一擊，從頭頂劈到地面
 		"heal", "hope", "manna", "absorb_holy", "light_wisp":
 			Sfx.play("heal")
 			vfx.magic_circle(gnd, "holy", 1.1, 0.9)
@@ -186,9 +186,8 @@ static func play(view, ev: Dictionary) -> void:
 			vfx.spiral(me, "holy", 2.5, 0.9)
 			await vfx.wait(0.4)
 		"holy_sword":
-			Sfx.play("attack")
-			await vfx.crescent(hand, tgt, "holy", 1.4, 0.24)
-			vfx.burst(hit, "holy", 18, 3.0, 0.22, 0.5)
+			Sfx.play("holy", -5.0, 1.3)
+			await vfx.sword_chop(src, tgt, "holy", 0.95, 0.6)       # 每回合都能用、只有 1 點傷害：俐落的一劍
 		"blessed_disciple", "silent_disciple":
 			Sfx.play("holy", -8.0)
 			vfx.beam(src + Vector3(0, 0.8, 0), tgt, "holy" if kind == "blessed_disciple" else "ink", 0.05, 0.6, 0.08)
@@ -212,14 +211,11 @@ static func play(view, ev: Dictionary) -> void:
 				vfx.burst(p, "arcane", 10, 3.0, 0.2, 0.5)
 		"arcane_cleave":
 			Sfx.play("arcane")
-			await vfx.crescent(hand, tgt, "arcane", 1.9, 0.3)
-			vfx.explosion(hit, "arcane", 1.4)
+			await vfx.crescent(hand, tgt, "arcane", 1.9, 0.3, 1.2)
 		"arcane_gun":
 			Sfx.play("arcane")
-			vfx.beam(src + Vector3(0, 0.6, 0), tgt, "arcane", 0.10, 0.4, 0.28)
-			vfx.beam(src + Vector3(0, 0.6, 0), tgt, "arcane", 0.04, 0.35, 0.45)
-			await vfx.wait(0.1)
-			vfx.explosion(hit, "arcane", 1.0)
+			await vfx.pierce(src + Vector3(0, 0.6, 0), heart, "arcane", 0.10, 0.4, 0.28, 0.9)
+			await vfx.wait(0.08)
 		"disrupt":
 			Sfx.play("counter")
 			vfx.magic_circle(gnd, "warlock", 1.8, 0.9)
@@ -308,7 +304,7 @@ static func play(view, ev: Dictionary) -> void:
 		"nm_pursuit":
 			Sfx.play("dream", -3.0, 0.8)
 			vfx.stain(gnd, "ink", 0.8, 1.6)
-			await vfx.crescent(hand, tgt, "dream", 1.2, 0.22)
+			await vfx.crescent(hand, tgt, "dream", 1.2, 0.22, 0.6)
 			vfx.burst(hit, "dream", 18, 3.2, 0.2, 0.5)
 		"nm_scorned":
 			Sfx.play("dream", -3.0, 0.75)
@@ -417,7 +413,7 @@ static func play(view, ev: Dictionary) -> void:
 			vfx.apparition("pl_scythe", "fallen", Vector3(zh.x * 0.4 + 1.5, 0.15, zh.z * 0.4), 1.5, 1.2, PI, 0.0, 0.7)
 			await vfx.wait(0.25)
 			for i in targets.size():
-				vfx.slash(hits[i], hits[i] - targets[i], "fallen", 1.1, 0.2, 1.0 if i % 2 == 0 else -1.0)
+				vfx.slash(hits[i], targets[i], "fallen", 0.95, 0.18, 1.0 if i % 2 == 0 else -1.0, 0.8)
 				await vfx.wait(0.14)
 			await vfx.wait(0.12)
 		"shadow_raid":
@@ -425,8 +421,10 @@ static func play(view, ev: Dictionary) -> void:
 			vfx.stain(gnd, "ink", 0.9, 1.8)
 			vfx.apparition("pl_dagger", "fallen", gnd + Vector3(-0.95 if gnd.x > -2.0 else 0.95, 0, 0.1), 1.65, 1.1, PI, 0.0, 0.0)
 			await vfx.wait(0.26)
-			vfx.slash(hit, hit - tgt, "fallen", 1.05, 0.18, 1.0)
-			await vfx.slash(hit, hit - tgt, "ink", 1.05, 0.18, -1.0)
+			vfx.slash(hit, tgt, "fallen", 0.95, 0.15, 1.0, 0.7)
+			await vfx.wait(0.10)
+			await vfx.slash(hit, tgt, "fallen", 0.95, 0.15, -1.0, 0.7)
+			await vfx.wait(0.07)                                      # 收刀之後慢半拍，交叉的裂縫才一起炸開
 			vfx.explosion(hit, "fallen", 0.95)
 		"dusk":
 			Sfx.play("soul", -4.0, 0.7)
@@ -444,9 +442,7 @@ static func play(view, ev: Dictionary) -> void:
 			await vfx.soul_stream(src + Vector3(0, 1.0, 0), view.unit_center(view.hero_uid(seat)), "fallen", 4, 0.45)
 		"silver_spear":
 			Sfx.play("attack")
-			hit = await vfx.projectile(hand, tgt, "fallen", 0.30, 0.26, 0.1, "fx_dart")
-			vfx.beam(hand, tgt, "fallen", 0.07, 0.3, 0.0)
-			vfx.explosion(hit, "fallen", 0.95)
+			await vfx.impale(hand, heart, "fallen", 0.46, 0.24, 0.9)
 		"rally_horn":
 			Sfx.play("march")
 			for i in 3:

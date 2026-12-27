@@ -3,6 +3,7 @@ extends Node
 ## godot --headless --fixed-fps 40 --path game tests/clip_test.tscn -- --players=2 --what=attack [--ids=a,b] [--part=0/3] [--why] [--seed=1]
 ##   attack  每種召喚物輪流撲擊正面、斜對面、角落、英雄與鄰座的目標
 ##   spell   播每一張法術與裝置的演出，量投射物與憑空出現的東西（輪廓是從中軸往外填滿的，盾牌與身體間的縫也算進去，所以門檻放寬到 0.3）
+##           劈進、刺進目標的招式（特效帶著 through）可以穿過目標本人，但那段時間目標身上一定要有發光的切口撐著；穿過別人還是算穿模
 ##   加 --why 會列出每一處穿模：哪一格、哪個位置、陷進誰
 ##   still   五隻站滿一排時，待機中的鄰居有沒有互相穿過；倒下、受擊時腳有沒有陷進地板
 const MatchScript := preload("res://scripts/core/match.gd")
@@ -28,6 +29,7 @@ var rows := {}                 # seat -> [uid]
 var devs := {}                 # seat -> [uid]
 var bad := 0
 var worst := {}
+var cuts := {}                 # 切進目標的招式 -> 最深多少（有切口撐著的）
 
 
 func _ready() -> void:
@@ -76,6 +78,8 @@ func _ready() -> void:
 			await _still()
 	for k in worst:
 		print("%s  最深 %.2f  %s" % [k, worst[k][0], worst[k][1]])
+	if not cuts.is_empty():
+		print("有切口撐著、穿進目標的招式：" + "、".join(cuts.keys().map(func(k): return "%s %.2f" % [k, cuts[k]])))
 	print("CLIP %s %s bad=%d" % [o["what"], o["players"], bad])
 	get_tree().quit(0)
 
@@ -247,7 +251,7 @@ func _spells() -> void:
 				continue
 			var tg: Array = p[2].map(func(k): return view.hero_uid(p[1]) if k < 0 else rows[p[1]][k])
 			var solids: Array = view.solids()
-			var most := {"body": 0.0, "dais": 0.0, "floor": 0.0}
+			var most := {"body": 0.0, "dais": 0.0, "bare": 0.0, "cut": 0.0}
 			SpellFx.play(view, {"kind": kind, "seat": p[0], "src": rows[p[0]][2] if type == "summon" else (devs[p[0]][0] if type == "device" else -1), "targets": tg})
 			for f in 76:
 				await get_tree().process_frame
@@ -255,18 +259,30 @@ func _spells() -> void:
 					var id := str(c.get_meta("fx"))
 					var pts := _fx_points(c)
 					var inside = null
+					var through: int = c.get_meta("through", -1)
+					var hurt := 1.0
+					if through >= 0 and (view.units.has(through) or view.devices.has(through)):
+						hurt = view.units.get(through, view.devices.get(through)).wounded()
 					if id in WRAPS:
 						inside = Space.standing(solids, (c.get_parent() if c.get_parent() is Node3D and c.get_parent() != view else c).global_position)
 						if inside == null:
 							for s in solids:
 								if s["who"] is int and Vector2(c.global_position.x - s["at"].x, c.global_position.z - s["at"].z).length() < 0.6:
 									inside = s
+					var box := AABB(pts[0], Vector3.ZERO) if not pts.is_empty() else AABB()
+					for q in pts:
+						box = box.expand(q)
 					for s in solids:
+						if pts.is_empty() or not box.grow(0.01).intersects(AABB(s["at"] - Vector3(s["r"], 0, s["r"]), Vector3(s["r"] * 2.0, s["top"] - s["at"].y, s["r"] * 2.0))):
+							continue                                    # 離得遠，不必一點一點量
 						if s == inside or (id in WRAPS and not s["who"] is int):
 							continue
 						for q in pts:
 							var d := Space.depth(s, q)
 							var key := "body" if s["who"] is int else "dais"
+							if s["who"] is int and s["who"] == through:        # 切進目標：量有沒有切口撐著
+								most["cut"] = maxf(most["cut"], d)
+								key = "cut" if hurt > 0.15 else "bare"
 							if key == "dais" and id == "fx_hand":              # 本來就是從地裡伸出來的
 								continue
 							if d > most[key]:
@@ -275,7 +291,9 @@ func _spells() -> void:
 			for i in 20:                                       # 等特效散掉
 				await get_tree().process_frame
 			var tag := "%s %s→%s%s" % [kind, p[0], p[1], "英雄" if p[2][0] < 0 else str(p[2])]
-			for k in ["body", "dais"]:
+			if most["cut"] > 0.0:
+				cuts[kind] = maxf(cuts.get(kind, 0.0), most["cut"])
+			for k in ["body", "dais", "bare"]:
 				_note(k, most[k], tag)
 				if most[k] > float(o["limit"]):
 					bad += 1

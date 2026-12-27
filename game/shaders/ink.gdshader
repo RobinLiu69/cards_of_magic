@@ -15,9 +15,11 @@ uniform bool raw_mesh = false;                         // 沒有 UV2 的一般�
 uniform float raw_mat = 3.0;
 
 #include "res://shaders/ink_common.gdshaderinc"
+#include "res://shaders/cut.gdshaderinc"
 
 varying vec3 rest;
 varying vec3 wpos;
+varying vec3 whole;                                    // 還沒被切開時的位置
 varying float mat_id;
 varying float param;
 varying float v_hatch;
@@ -33,6 +35,8 @@ void vertex() {
 		mat_id = floor(UV.x + 0.01);
 		param = UV.x - mat_id;
 	}
+	whole = VERTEX;
+	VERTEX = cut_move(VERTEX);
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -96,6 +100,11 @@ void fragment() {
 	EMISSION += flash_color * flash;
 	ALBEDO = c * mix(0.55, 1.0, ao) * (1.0 - fade);
 	EMISSION = mix(EMISSION, paper_color.rgb * mix(0.93, 1.0, clamp(lum * 2.5, 0.0, 1.0)), fade);
+	if (cut_info_a.x + cut_info_b.x > 0.0) {
+		vec4 k = cut_light(whole, noise3(rest * 13.0));
+		EMISSION = mix(EMISSION + cut_mid * k.w, cut_color(k), k.x);
+		ALBEDO *= 1.0 - k.x;
+	}
 	ROUGHNESS = 1.0;
 }
 
