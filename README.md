@@ -14,9 +14,9 @@
 | --- | --- | --- |
 | ![2 對 2](docs/images/battle.jpg) | ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
 
-| 角色召喚 | 抽卡 | 傳說卡登場 |
-| --- | --- | --- |
-| ![角色召喚](docs/images/summon.jpg) | ![抽卡](docs/images/packs.jpg) | ![傳說卡登場](docs/images/pack_legendary.jpg) |
+| 抽卡 | 跨頁插圖亮起 | 傳說卡登場 | 角色召喚 |
+| --- | --- | --- | --- |
+| ![抽卡](docs/images/packs.jpg) | ![跨頁插圖亮起](docs/images/pack_spread.jpg) | ![傳說卡登場](docs/images/pack_legendary.jpg) | ![角色召喚](docs/images/summon.jpg) |
 
 | 隕落戰士 | 詐術術師對夢境行者 | 連線房間 |
 | --- | --- | --- |
@@ -175,6 +175,12 @@ godot --headless --path game -s tests/room_test.gd
 
 ```bash
 godot --headless --path game --fixed-fps 12 tests/click_test.tscn -- --hero=sadin --opponents=1 --speed=6
+```
+
+在任何時候投降都要馬上結束，而且其他人能繼續打（後面兩個數字是場數與亂數種子）：
+
+```bash
+godot --headless --path game -s tests/concede_test.gd -- 250 1
 ```
 
 檢查存檔、入門牌組、卡包與角色池的機率和保底，或讓程式用滑鼠走一遍抽卡與角色召喚：

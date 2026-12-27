@@ -1,6 +1,7 @@
 extends Node
 ## 真人操作測試：用滑鼠事件從選入門牌組開始，經過主選單，一路點到對戰結束、返回。
 ## --hero=英雄（選他派系的入門牌組）或 --deck=第幾個派系
+## --concede=N：第 N 題時打開選單按「投降」；--concede_wait=1 改成等到別人的回合才按
 ## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1 --speed=3 --max=300 --shots=資料夾 [--lite=1]
 
 const Main := preload("res://scenes/main.tscn")
@@ -13,6 +14,7 @@ var clicks := 0
 var missed := {}
 var kinds := {}
 var handled := -1
+var answered := 0
 
 
 func _ready() -> void:
@@ -82,6 +84,10 @@ func _play() -> void:
 		var req: Dictionary = v.pending_req
 		var id := int(req["id"])
 		var kind := str(req["kind"])
+		answered += 1
+		if opts.has("concede") and answered >= int(opts["concede"]) and kind == "action":
+			await _concede(v)
+			return
 		var ans = v._auto_answer(req)
 		var tag := kind if kind != "action" else "action:" + str(ans["type"])
 		kinds[tag] = int(kinds.get(tag, 0)) + 1
@@ -110,6 +116,30 @@ func _play() -> void:
 				await _explain(v, int(ans))
 			v._answer(ans)
 		handled = id
+
+
+## 從選單投降，量多久看到結果
+func _concede(v) -> void:
+	if opts.has("concede_wait"):                               # 結束自己的回合，趁別人在動的時候投降
+		await _press("結束回合")
+		while not v.pending_req.is_empty() or v.queue.size() < 6:
+			await get_tree().process_frame
+	await _press("選單")
+	await _shot("menu")
+	var from := elapsed
+	var seat: int = v.local_seat
+	await _press("投降")
+	while v.hud.overlay == null and elapsed - from < 20.0:
+		await get_tree().process_frame
+	print("CONCEDE 遊戲時間 %.2f 秒後看到結果 finished=%s time_scale=%.1f %s" % [elapsed - from, v.finished, Engine.time_scale,
+		"沒有畫面" if v.hud.overlay == null else str(v.hud.overlay.find_children("*", "Label", true, false).map(func(l): return l.text))])
+	print("LOG ", v.hud.log_text.get_parsed_text().right(160).replace("\n", "｜"))
+	if elapsed - from > 4.0 or v.hud.overlay == null or (v.finished and seat in v.alive_seats()):
+		print("FAIL 投降沒有馬上生效")
+	if not v.finished:                                          # 還有別人在打：繼續觀戰到結束
+		await _press("繼續觀戰")
+		while not v.finished and elapsed - from < 600.0:
+			await get_tree().process_frame
 
 
 func _do(v, req: Dictionary, ans) -> void:

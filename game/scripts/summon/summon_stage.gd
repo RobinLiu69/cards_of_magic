@@ -13,13 +13,16 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const GALLERY := preload("res://shaders/gallery.gdshader")
 const RUNE := preload("res://shaders/rune.gdshader")
+const PageBook := preload("res://scripts/summon/page_book.gd")
 
 const NIGHT := Color("0f0f24")
 const PAL := {"rare": "arcane", "epic": "epic", "legendary": "holy"}       # 稀有度 → 魔力的顏色
 const TOP := 0.42                                                           # 石台頂面的高度
 const PAGE := TOP + 0.34                                                    # 站在書上的高度
 const HOME := [Vector3(0, 3.0, 11.2), Vector3(0, 2.55, -1.0), 40.0]
-const CHARGE := [Vector3(0, 1.55, 8.2), Vector3(0, 2.35, 0), 44.0]
+const CHARGE := [Vector3(0, 2.9, 6.3), Vector3(0, 1.45, 0), 42.0]
+const OVER := [Vector3(0, 4.7, 3.55), Vector3(0, PAGE, 0.18), 42.0]             # 俯視跨頁的插圖
+const CLOCK := [Color("3a2f3c"), Color("5d4b45"), Color("a8875a")]             # 平常的星盤：暗暗的舊黃銅
 const FEET := [Vector3(1.35, 0.95, 3.3), Vector3(0.1, 1.15, 0), 36.0]
 const FULL := [Vector3(0.75, 1.95, 6.4), Vector3(0.05, 2.02, 0), 32.0]
 const GROUP := [Vector3(0, 2.1, 9.0), Vector3(0, 2.0, 0), 36.0]
@@ -43,13 +46,16 @@ var _cam_tw: Tween = null
 var _shift := 0.0                    # 主體往左讓出多少，留位置給名牌
 var _shift_goal := 0.0
 var _book: Dictionary
-var _bones := {}
-var _whirl := 0.0                    # 書頁翻動的速度
-var _whirl_goal := 0.0
-var _leaf := [0.0, 0.0, 0.0, 1.0, 1.0]
-var _leaf_goal := [0.0, 0.0, 0.0, 1.0, 1.0]
-var _phase := 0.0
-var _idle := 3.0
+var pages                            # 會翻的書頁（page_book.gd）
+var _idle := 1.6
+var _moon: DirectionalLight3D
+var _lamp: OmniLight3D
+var _dark := 0.0
+var _dark_goal := 0.0
+var _tone := Color(1.0, 0.86, 0.66)
+var _tone_goal := Color(1.0, 0.86, 0.66)
+var _clock: Array = CLOCK.duplicate()
+var _clock_goal: Array = CLOCK
 var _ring: Array = []                # 石台周圍一直在轉的法陣
 
 
@@ -72,12 +78,14 @@ func _ready() -> void:
 	moon.directional_shadow_max_distance = 30.0
 	moon.rotation_degrees = Vector3(-44, -36, 0)
 	add_child(moon)
+	_moon = moon
 	var lamp := OmniLight3D.new()                        # 書頁往上照的光
 	lamp.light_color = Color(1.0, 0.86, 0.66)
 	lamp.light_energy = 0.9
 	lamp.omni_range = 6.0
 	lamp.position = Vector3(0.8, 2.6, 2.6)
 	add_child(lamp)
+	_lamp = lamp
 	vfx = VFX.new(self)
 	_build_hall()
 	_build_book()
@@ -112,10 +120,6 @@ func _build_hall() -> void:
 	var clock := _circle(9.5, "holy")                       # 夜空裡的大星盤
 	clock["node"].rotation.x = PI / 2
 	clock["node"].position = Vector3(0, 7.2, -15.0)
-	clock["mat"].set_shader_parameter("deep", Color("3a2f3c"))
-	clock["mat"].set_shader_parameter("mid", Color("5d4b45"))
-	clock["mat"].set_shader_parameter("bright", Color("a8875a"))
-	clock["rate"] = 0.03
 	_ring.append(clock)
 	_build_stars()
 	for i in 3:                                            # 石台外的三圈法陣，慢慢地各轉各的
@@ -174,9 +178,9 @@ func _build_book() -> void:
 	_book["root"].scale = Vector3(4.7, 3.4, 4.7)
 	_book["root"].rotation.y = PI
 	(_book["mesh"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # 薄薄的書頁會把影子投在自己身上
-	var sk: Skeleton3D = _book["skeleton"]
-	for i in sk.get_bone_count():
-		_bones[sk.get_bone_name(i)] = i
+	pages = PageBook.new()
+	pages.position = Vector3(0, TOP, 0.25)
+	add_child(pages)
 
 
 ## 肖像掛在半空中的兩道弧線上
@@ -224,6 +228,8 @@ func _build_gallery() -> void:
 func show_owned(owned: Array) -> void:
 	for id in frames:
 		_set_met(id, 1.0 if id in owned else 0.0)
+	pages.library = frames.keys().map(func(id): return {"tex": Portraits.get_portrait(id), "tone": 0.6 if id in owned else 0.0})
+	pages.fill()
 
 
 func _set_met(id: String, v: float) -> void:
@@ -236,15 +242,15 @@ func _set_met(id: String, v: float) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(15, 30))
+	_apply_mood(delta)
 	for r in _ring + halos:
-		r["spin"] += delta * r["rate"] * (1.0 + _whirl * 2.2)
+		r["spin"] += delta * r["rate"] * (1.0 + pages.rate * 0.28)
 		(r["mat"] as ShaderMaterial).set_shader_parameter("spin", r["spin"])
 	for id in frames:
 		var f: Dictionary = frames[id]
 		f["root"].position = f["base"] + Vector3(0, sin(t * 0.6 + f["ph"]) * 0.07, 0)
 		f["root"].rotation.z = sin(t * 0.45 + f["ph"] * 1.7) * 0.014
-	_turn_pages(delta)
+	_idle_pages(delta)
 	_shift = lerpf(_shift, _shift_goal, minf(delta * 4.0, 1.0))
 	var sway := Vector3(sin(t * 0.23) * 0.10, sin(t * 0.31) * 0.05, 0)
 	var q: float = vfx.shake_request
@@ -255,25 +261,36 @@ func _process(delta: float) -> void:
 	cam.h_offset = _shift
 
 
-func _turn_pages(delta: float) -> void:
-	_whirl = move_toward(_whirl, _whirl_goal, delta * 1.6)
-	var sk: Skeleton3D = _book["skeleton"]
-	_phase += delta * _whirl * 1.9
-	if _whirl < 0.02:
-		_idle -= delta
-		if _idle <= 0.0 and actors.is_empty():            # 沒人召喚時，偶爾有一頁自己翻過去
-			_idle = randf_range(2.6, 5.0)
-			var i := randi_range(0, 4)
-			_leaf_goal[i] = 1.0 - _leaf_goal[i]
-	for i in 5:
-		var k := 0.0
-		if _whirl >= 0.02:
-			k = smoothstep(0.0, 1.0, fposmod(_phase + i * 0.2, 1.0))
-			_leaf[i] = k
-		else:
-			_leaf[i] = move_toward(_leaf[i], _leaf_goal[i], delta * 1.1)
-			k = smoothstep(0.0, 1.0, _leaf[i])
-		sk.set_bone_pose_rotation(_bones["leaf%d" % (i + 1)], Quaternion.from_euler(Vector3(0, 0, k * deg_to_rad(177))))
+## 沒人站在書上時，書頁偶爾自己翻一頁
+func _idle_pages(delta: float) -> void:
+	if playing or not actors.is_empty() or pages.rate_goal > 0.0 or pages.busy():
+		return
+	_idle -= delta
+	if _idle <= 0.0:
+		_idle = randf_range(2.2, 4.2)
+		pages.turn_page(1.7, -9.0)
+
+
+## 大廳的氣氛：dark 越大，遠處越沉進夜裡，只剩書和星盤亮著 pal 的顏色
+func mood(dark: float, pal := "") -> void:
+	_dark_goal = dark
+	_tone_goal = Color(1.0, 0.86, 0.66) if pal == "" else Ink.PALETTES[pal][2]
+	_clock_goal = CLOCK if pal == "" else [Ink.PALETTES[pal][0], Ink.PALETTES[pal][1], Ink.PALETTES[pal][2]]
+
+
+func _apply_mood(delta: float) -> void:
+	var k := minf(delta * 3.2, 1.0)
+	_dark = lerpf(_dark, _dark_goal, k)
+	_tone = _tone.lerp(_tone_goal, k)
+	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(15, 30).lerp(Vector2(4.5, 15), _dark))
+	_moon.light_energy = lerpf(0.70, 0.40, _dark)
+	_lamp.light_color = _tone
+	_lamp.light_energy = lerpf(0.9, 1.35, _dark)
+	var m: ShaderMaterial = _ring[0]["mat"]
+	_ring[0]["rate"] = lerpf(0.03, 0.30, _dark)
+	for i in 3:
+		_clock[i] = (_clock[i] as Color).lerp(_clock_goal[i], k)
+		m.set_shader_parameter(["deep", "mid", "bright"][i], _clock[i])
 
 
 func _move(to: Array, dur: float, ease_ := Tween.EASE_IN_OUT, trans := Tween.TRANS_SINE) -> void:
@@ -390,38 +407,44 @@ func summon(r: Dictionary, long := true) -> void:
 	_shift_goal = 0.0
 	var rar := str(r["rarity"])
 	var pal: String = PAL[rar]
-	# 一、蓄力：書頁狂翻，還沒遇見的肖像把光送進書裡
-	_move(CHARGE, 1.5 if long else 0.7)
-	_whirl_goal = 1.0
+	# 一、蓄力：大廳暗下來，書頁狂翻，還沒遇見的肖像把光送進書裡
+	_move(CHARGE, 1.3 if long else 0.55)
+	mood(1.0, "arcane")
+	pages.speed = speed
+	pages.clear_spread(0.0)
+	pages.rate_goal = 8.0
+	pages.glow(Ink.PALETTES["arcane"][2], 0.75)
 	Sfx.play("summon_rise" if long else "arcane", 0.0 if long else -3.0, 1.0, 0.0)
 	var book := Vector3(0, PAGE + 0.1, 0)
-	vfx.magic_circle(Vector3(0, PAGE + 0.02, 0), "arcane", 1.75, 2.2 if long else 1.2)
 	_streams(9 if long else 4, book, me)
-	if not await _wait(1.75 if long else 0.75, me):
+	if not await _wait(1.45 if long else 0.70, me):
 		return
-	# 二、徵兆：一顆星衝上天。史詩和傳說會在半空中變色
-	var sky := Vector3(0, 6.6, -1.2)
-	vfx.burst(book, "arcane", 26, 5.0, 0.2, 0.7, Vector3(0, 1.0, 0), 35.0)
-	Sfx.play("wind", -4.0, 1.3)
-	_move([Vector3(0, 1.3, 8.0), Vector3(0, 4.3, 0), 48.0], 0.6)
-	await vfx.projectile(book, sky, "arcane", 0.30, 0.55, 0.0)
-	if me != _serial or not is_inside_tree():
+	# 二、停在那一頁：跨頁的插圖用光描出來。史詩和傳說會一級一級變色
+	pages.hush()
+	_move(OVER, 0.75)
+	if not await _wait(0.42, me):
+		return
+	while pages.busy():
+		await get_tree().process_frame
+		if me != _serial or not is_inside_tree():
+			return
+	pages.show_spread(Portraits.get_portrait(str(r["id"])), Ink.PALETTES["arcane"][2], 0.75)
+	Sfx.play("arcane", -4.0, 1.25)
+	if not await _wait(0.80 if long or rar != "rare" else 0.62, me):
 		return
 	for step in ({"rare": [], "epic": ["epic"], "legendary": ["epic", "holy"]}[rar] as Array):
-		vfx.explosion(sky, step, 0.9)
-		vfx.burst(sky, step, 40, 6.0, 0.24, 0.9, Vector3.ZERO, 180.0, Vector3.UP, 0.2, VFX.STAR)
-		flash.emit(Ink.PALETTES[step][2], 0.30)
-		Sfx.play("reveal_rare", -2.0, 1.0 if step == "epic" else 1.3)
-		if not await _wait(0.42, me):
+		_step_up(step)
+		if not await _wait(0.50, me):
 			return
-	# 三、落下：光柱砸進書頁
-	_move([Vector3(0, 1.7, 7.4), Vector3(0, 1.7, 0), 44.0], 0.35, Tween.EASE_IN)
-	await vfx.projectile(sky, book, pal, 0.42 if rar == "rare" else 0.6, 0.34, 0.0)
-	if me != _serial or not is_inside_tree():
+	# 三、光從書頁裡衝出來
+	_move([Vector3(0, 1.7, 7.4), Vector3(0, 1.9, 0), 44.0], 0.32, Tween.EASE_IN)
+	pages.glow(Ink.PALETTES[pal][2], 1.6)
+	if not await _wait(0.30, me):
 		return
-	_whirl_goal = 0.0
-	_whirl = 0.0
 	_impact(rar, book)
+	pages.empty_spread(1.3)
+	pages.glow(Ink.PALETTES[pal][2], 0.30)
+	mood(0.75, pal)
 	# 四、從書頁裡站起來：先是發光的輪廓，再長出顏色
 	var a := _spawn(str(r["id"]), Vector3(0, PAGE, 0), 0.0)
 	ModelLib.set_param(a["mats"], "form_color", Ink.PALETTES[pal][2])
@@ -437,6 +460,7 @@ func summon(r: Dictionary, long := true) -> void:
 	if not await _wait(1.35, me):
 		return
 	# 五、退後，照出全身和派系的招牌
+	mood(0.5, pal)
 	_shift_goal = 1.35
 	_move(FULL, 0.7, Tween.EASE_OUT, Tween.TRANS_CUBIC)
 	if a["anim"] != null:
@@ -448,6 +472,20 @@ func summon(r: Dictionary, long := true) -> void:
 	if not await _wait(0.45, me):
 		return
 	_done()
+
+
+## 稀有度往上跳一級：插圖、書溝的光、星盤一起換顏色
+func _step_up(pal: String) -> void:
+	var c := Vector3(0, PAGE + 0.15, 0.2)
+	var gold := pal == "holy"
+	pages.tint_spread(Ink.PALETTES[pal][2], 0.2)
+	pages.glow(Ink.PALETTES[pal][2], 1.0 if gold else 0.85)
+	mood(1.0, pal)
+	vfx.shockwave(c, pal, 3.4 if gold else 2.6, 0.6)
+	vfx.burst(c, pal, 60 if gold else 36, 4.6, 0.20, 1.0, Vector3(0, 1.2, 0), 70.0, Vector3.UP, 1.3, VFX.STAR)
+	vfx.shake(0.16 if gold else 0.10)
+	flash.emit(Ink.PALETTES[pal][2], 0.34 if gold else 0.26)
+	Sfx.play("reveal_rare", -2.0, 1.3 if gold else 1.0)
 
 
 func _streams(n: int, to: Vector3, me: int) -> void:
@@ -552,8 +590,10 @@ func skip() -> void:
 		return
 	_serial += 1
 	_clear_now()
-	_whirl = 0.0
-	_whirl_goal = 0.0
+	pages.still()
+	pages.clear_spread(0.0)
+	pages.glow(Ink.PALETTES[PAL[str(_now["rarity"])]][2], 0.30)
+	mood(0.5, PAL[str(_now["rarity"])])
 	_spawn(str(_now["id"]), Vector3(0, PAGE, 0))
 	_raise_halos(str(_now["rarity"]), 0.0)
 	_raise_glow(str(_now["rarity"]))
@@ -578,7 +618,8 @@ func group(list: Array) -> void:
 	playing = false
 	_shift_goal = 0.0
 	_shift = 0.0
-	_whirl_goal = 0.0
+	pages.still()
+	pages.clear_spread(0.0)
 	var best := "rare"
 	for i in list.size():
 		var k := i - (list.size() - 1) * 0.5
@@ -601,6 +642,8 @@ func group(list: Array) -> void:
 		h["node"].position.z -= 0.6
 		h["node"].scale = Vector3.ONE * 1.25
 	_raise_glow(best)
+	mood(0.45, PAL[best])
+	pages.glow(Ink.PALETTES[PAL[best]][2], 0.35)
 	_move([GROUP[0] + Vector3(0, 0.6, 1.8), GROUP[1], GROUP[2]], 0.0)
 	_move(GROUP, 1.6, Tween.EASE_OUT, Tween.TRANS_CUBIC)
 	Sfx.play("summon_land", -3.0, 1.0, 0.0)
@@ -613,8 +656,22 @@ func home() -> void:
 	playing = false
 	_dismiss()
 	_shift_goal = 0.0
-	_whirl_goal = 0.0
+	calm()
 	_move(HOME, 1.0)
+
+
+## 大廳恢復平靜，書頁停下來
+func calm() -> void:
+	mood(0.0)
+	pages.speed = 1.0
+	pages.rate_goal = 0.0
+	pages.clear_spread(0.5)
+	pages.glow(Color(1.0, 0.86, 0.66), 0.0)
+	_idle = 1.4
+
+
+func book_on_screen() -> Vector2:
+	return cam.unproject_position(Vector3(0, PAGE + 0.1, 0.4))
 
 
 ## 台上第 i 位英雄腳下，在畫面上的位置

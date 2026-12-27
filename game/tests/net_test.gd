@@ -8,6 +8,7 @@ extends Node
 ## --via=nearby｜code  客戶端從「附近的房間」或用房號加入
 ## --pass=AAAA  帶錯的通行碼（配合 --expect_closed=1）
 ## --rounds=2  打幾場
+## --hold=6  主機從第幾回合起停下來想，不再回答；--concede=1 的客戶端這時候投降，對局要馬上結束（或換主機重新選）
 ## --sit=2  客戶端先換到這個位子（0 起算；四人時 2 是主機的隊友）
 
 const Main := preload("res://scenes/main.tscn")
@@ -16,6 +17,7 @@ const DeckRules := preload("res://scripts/core/deck_rules.gd")
 const PASS := "TEST"               # 兩邊是不同的程式，直接約好通行碼
 
 var opts := {}
+var held := -1
 var main
 var role := ""
 var started := 0
@@ -47,7 +49,14 @@ func _ready() -> void:
 		print("%s CLOSED %s" % [role, r])
 		if role == "client":
 			_done(3 if opts.get("expect_closed", "0") != "1" else 0))
-	Net.chat_received.connect(func(w, t): print("%s CHAT %s: %s" % [role, w, t]))
+	Net.chat_received.connect(func(w, t):
+		print("%s CHAT %s: %s" % [role, w, t])
+		if t == "我想一下" and opts.has("concede") and main.view != null and main.view.can_concede():
+			print("%s CONCEDE %.2f" % [role, elapsed])
+			main.view.ui_concede()
+			while main.view != null and main.view.hud.overlay == null:
+				await get_tree().process_frame
+			print("%s SEES RESULT %.2f" % [role, elapsed]))
 	var port := int(opts.get("port", "24999"))
 	var faction: String = CardDB.faction_ids[int(opts.get("faction", "0")) % CardDB.faction_ids.size()]
 	var deck: Dictionary = DeckRules.starter(CardDB, faction)
@@ -201,6 +210,11 @@ func _on_request(req: Dictionary) -> void:
 		print("client QUIT mid-match")
 		get_tree().quit(0)
 		return
+	if role == "host" and opts.has("hold") and req["kind"] == "action" and int(main.view.state.get("turn", 0)) >= int(opts["hold"]) and (held < 0 or not main.view.autoplay):
+		main.view.autoplay = held >= 0                         # 主機停在自己的回合想很久；有人投降、重新問一次之後才動
+		held = int(req["id"])
+		print("host THINKING turn=%d id=%d alive=%s" % [int(main.view.state.get("turn", 0)), int(req["id"]), str(main.view.alive_seats())])
+		Net.send_chat("我想一下")
 	if opts.get("fuzz", "0") != "1":
 		return
 	var junk := [null, "abc", [], {}, -99, 1e30, NAN, [[1]], {"type": 5}, {"type": "play", "uid": "x"}, {"type": "attack", "attacker": [], "target": {}},

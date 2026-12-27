@@ -33,6 +33,8 @@ var dist_picks: Array = []
 var mouse_pos := Vector2(-1, -1)
 var _hover_wait := 0.0
 var _reading := false          # 正在看對戰中的過場
+var _beat_panel = null
+var _conceding := false        # 按了投降：剩下的演出都不等
 var _order_wait := 0.0
 var sender: Callable
 var callbacks := {}
@@ -136,6 +138,9 @@ func player_name(seat: int) -> String:
 
 func push_events(batch: Array) -> void:
 	for ev in batch:
+		if str(ev.get("t", "")) in ["eliminated", "game_over"] and (not pending_req.is_empty() or queue.any(func(it): return it.has("req"))):
+			_clear_request()                               # 等我回答的時候有人投降：這一題作廢，引擎會重新問
+			queue = queue.filter(func(it): return it.has("ev"))
 		queue.append({"ev": ev})
 	_schedule_kick()
 
@@ -166,11 +171,13 @@ func _pump() -> void:
 			fast = 3.0
 		vfx.speed = base_speed * fast * (1.0 + clampf((_chain - 6) * 0.07, 0.0, 1.6))   # 一回合連鎖越長，演出越快
 		var item: Dictionary = queue.pop_front()
+		Engine.time_scale = 1.0
 		if item.has("req"):
 			_show_request(item["req"])
 			break
 		await _play_event(item["ev"])
 	pumping = false
+	Engine.time_scale = 1.0
 
 
 func _play_event(ev: Dictionary) -> void:
@@ -787,6 +794,7 @@ func _ev_story(beat: int) -> void:
 	if autoplay:
 		get_tree().create_timer(0.3).timeout.connect(func(): panel.advance.emit())
 	_reading = true
+	_beat_panel = panel
 	await panel.advance
 	_reading = false
 	panel.queue_free()
@@ -1015,15 +1023,16 @@ func _ev_eliminated(ev: Dictionary) -> void:
 		vfx.explosion(h.center_position(), "ink", 1.2)
 		arena.cheer(14)
 		_fall_hero(h)
-	hud.popup_center("%s 被淘汰了！" % player_name(seat), Color(1.0, 0.5, 0.45), 44)
-	await vfx.wait(0.9)
+	var gave_up := str(ev.get("why", "")) == "concede"
+	hud.popup_center(("%s 投降了" if gave_up else "%s 被淘汰了！") % player_name(seat), Color(1.0, 0.5, 0.45), 44)
+	await vfx.wait(0.3 if gave_up and seat == local_seat else 0.9)
 	if seat == local_seat and not finished:
 		var left := {}
 		for s in alive_seats():
 			if s != seat:
 				left[team_of(s)] = true
 		if left.size() > 1:
-			hud.show_game_over("你被淘汰了", "隊友還在場上，打贏了你也算贏" if left.has(team_of(seat)) else "可以繼續觀看其他玩家對戰", Color(1.0, 0.5, 0.45),
+			hud.show_game_over("你投降了" if gave_up else "你被淘汰了", "隊友還在場上，打贏了你也算贏" if left.has(team_of(seat)) else "可以繼續觀看其他玩家對戰", Color(1.0, 0.5, 0.45),
 				[["繼續觀戰", func(): hud.overlay.queue_free()], ["離開", func(): ui_leave()]])
 
 
@@ -1032,7 +1041,7 @@ func _ev_game_over(ev: Dictionary) -> void:
 		return
 	finished = true
 	var winner := int(ev.get("winner", -1))
-	await vfx.wait(0.6)
+	await vfx.wait(0.1 if _conceding else 0.6)
 	var winners: Array = ev.get("winners", [winner] if winner >= 0 else []).map(func(x): return int(x))
 	var won := local_seat in winners
 	if callbacks.has("story"):
@@ -1211,7 +1220,9 @@ func _show_request(req: Dictionary) -> void:
 	var cancellable := bool(req.get("cancellable", false))
 	if autoplay:
 		var ans = _auto_answer(req)
-		get_tree().create_timer(0.05).timeout.connect(func(): _answer(ans))
+		get_tree().create_timer(0.05).timeout.connect(func():
+			if int(pending_req.get("id", -1)) == int(req["id"]):
+				_answer(ans))
 		return
 	match kind:
 		"action":
@@ -1257,6 +1268,14 @@ func _answer(ans) -> void:
 	if pending_req.is_empty():
 		return
 	var id := int(pending_req["id"])
+	_clear_request()
+	if sender.is_valid():
+		sender.call(id, ans)
+	_schedule_kick()
+
+
+## 收掉正在問的題目：提示、對話框、可以點的標記
+func _clear_request() -> void:
 	pending_req = {}
 	mode = ""
 	attack_src = -1
@@ -1269,9 +1288,6 @@ func _answer(ans) -> void:
 	hud.prompt_cancel.text = "取消"
 	arrow.visible = false
 	_refresh_highlights()
-	if sender.is_valid():
-		sender.call(id, ans)
-	_schedule_kick()
 
 
 func _friendly_intent(intent: String) -> bool:
@@ -1509,9 +1525,23 @@ func ui_speed(v: float) -> void:
 	base_speed = v
 
 
+func can_concede() -> bool:
+	return local_seat in alive_seats() and not finished and not _conceding and callbacks.has("concede") and (callbacks["concede"] as Callable).is_valid()
+
+
+## 按下去就投降：收掉正在問的題目，還沒演的動作直接略過，正在演的快轉過去
 func ui_concede() -> void:
-	if callbacks.has("concede") and (callbacks["concede"] as Callable).is_valid():
-		callbacks["concede"].call()
+	if not can_concede():
+		return
+	_conceding = true
+	_clear_request()
+	queue = queue.filter(func(it): return it.has("ev") and str(it["ev"].get("t", "")) in ["sync", "log", "eliminated", "game_over"])
+	if pumping:
+		Engine.time_scale = 12.0
+	if _reading:
+		_beat_panel.advance.emit()
+	callbacks["concede"].call()
+	_schedule_kick()
 
 
 func ui_leave() -> void:
@@ -1521,6 +1551,7 @@ func ui_leave() -> void:
 
 func _exit_tree() -> void:
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	Engine.time_scale = 1.0
 
 
 func _input(event: InputEvent) -> void:

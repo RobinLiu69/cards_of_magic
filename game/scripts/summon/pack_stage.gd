@@ -4,10 +4,10 @@ extends "res://scripts/summon/summon_stage.gd"
 
 signal burst_out                     # 書打開的一瞬間：可以讓卡牌飛出來了
 
-const PACK_HOME := [Vector3(0, 2.55, 9.6), Vector3(0, 2.12, 0), 38.0]
+const PACK_HOME := [Vector3(0, 3.6, 10.2), Vector3(0, 1.52, 0), 40.0]
 const PACK_NEAR := [Vector3(0, 2.35, 6.4), Vector3(0, 2.45, 0), 40.0]
 const CARDS := [Vector3(0, 3.2, 11.5), Vector3(0, 3.0, 0), 40.0]
-const TOME := Vector3(0, PAGE + 1.42, 0.7)
+const TOME := Vector3(0, PAGE + 1.50, 2.0)            # 浮在大課本前面，後面的書頁才翻得過去
 const HINGE := 0.52                  # 書脊離中線多遠（模型座標）
 
 var tomes := {}                      # 派系（空字串＝全派系）→ 一本課本
@@ -15,6 +15,10 @@ var chosen := ""
 var opened := false                  # 這一包拆開了：課本不在台上
 var _mode := ""                      # "pack" 拆卡包中，"card" 召喚史詩／傳說
 var _rattle := 0.0
+var _riffle := 0
+var hovered = null                   # 滑鼠指著的課本
+var look := Vector2.ZERO             # 滑鼠離畫面中央多遠（-1~1）：台上的課本會微微轉向它
+var _look := Vector2.ZERO
 var _away := 0.0                     # 其他課本退到上方，讓位置給卡牌
 var _away_goal := 0.0
 
@@ -29,7 +33,7 @@ func _build_gallery() -> void:
 	for i in ids.size():
 		var k := i - (ids.size() - 1) * 0.5
 		var a := k * 0.185
-		var slot := Vector3(sin(a) * 8.6, 4.62 - absf(k) * 0.05 + (0.34 if i % 2 == 1 else 0.0), 3.4 - cos(a) * 8.6)
+		var slot := Vector3(sin(a) * 8.6, 4.40 - absf(k) * 0.05 + (0.34 if i % 2 == 1 else 0.0), 3.4 - cos(a) * 8.6)
 		tomes[ids[i]] = _build_tome(ids[i], slot, -a * 0.9)
 
 
@@ -44,7 +48,7 @@ func _build_tome(f: String, slot: Vector3, yaw: float) -> Dictionary:
 	var hinge := Node3D.new()                              # 封面繞著書脊打開
 	root.add_child(hinge)
 	hinge.position = Vector3(HINGE, 0, -0.130)
-	var b := {"root": root, "hinge": hinge, "slot": slot, "yaw": yaw, "k": 0.0, "ph": randf() * TAU, "mats": [], "band": []}
+	var b := {"root": root, "hinge": hinge, "slot": slot, "yaw": yaw, "k": 0.0, "h": 0.0, "ph": randf() * TAU, "mats": [], "band": []}
 	var pal := "arcane" if f == "" else Ink.palette_of(f, "")
 	if f == "elemental":
 		pal = "fire"
@@ -76,9 +80,25 @@ func _build_tome(f: String, slot: Vector3, yaw: float) -> Dictionary:
 ## 選一本課本飛到台上
 func choose(f: String, now := false) -> void:
 	chosen = f
+	var ids: Array = CardDB.card_ids.filter(func(c): return CardDB.is_deckable(c) and (f == "" or CardDB.cards[c]["faction"] == f))
+	ids.shuffle()
+	pages.library = ids.slice(0, 12).map(func(c): return {"tex": Portraits.get_portrait(c), "tone": 0.6 if Profile.owned(c) > 0 else 0.0})
 	if now:
 		for k in tomes:
 			tomes[k]["k"] = 1.0 if k == f else 0.0
+		pages.fill()
+	else:
+		riffle(0.45)
+
+
+## 大課本嘩啦啦翻一小段：換到這個派系的章節、把卡牌收進去
+func riffle(sec: float, rate := 6.0) -> void:
+	_riffle += 1
+	var me := _riffle
+	pages.rate_goal = rate
+	await get_tree().create_timer(sec).timeout
+	if me == _riffle and _mode == "" and is_inside_tree():
+		pages.rate_goal = 0.0
 
 
 func home() -> void:
@@ -94,11 +114,13 @@ func home() -> void:
 		ModelLib.set_param(b["band"], "form", 1.0)
 		var mats: Array = b["mats"]
 		b["root"].create_tween().tween_method(func(v: float): ModelLib.set_param(mats, "form", v), 0.0, 1.0, 0.5)
+		_process(0.0)                                      # 馬上擺回架上，不要在原地閃一下
 
 
 func _process(delta: float) -> void:
 	super(delta)
 	_away = lerpf(_away, _away_goal, minf(delta * 3.0, 1.0))
+	_look = _look.lerp(look if not playing and not opened else Vector2.ZERO, minf(delta * 5.0, 1.0))
 	for f in tomes:
 		var b: Dictionary = tomes[f]
 		b["k"] = move_toward(b["k"], 1.0 if f == chosen else 0.0, delta * 1.5)
@@ -111,11 +133,13 @@ func _process(delta: float) -> void:
 			root.rotation.z = randf_range(-1, 1) * _rattle * 1.4
 		else:
 			root.rotation.z = sin(t * 0.6 + b["ph"]) * 0.03
-		root.position = p
-		root.scale = Vector3.ONE * lerpf(0.66, 1.42, e)
-		root.rotation.y = PI + b["yaw"] * (1.0 - e) + sin(t * 0.7 + b["ph"]) * 0.16 * (1.0 - _rattle * 12.0) + e * TAU
-		root.rotation.x = 0.10 * e
-		(b["label"] as Label3D).modulate.a = 1.0 - e
+		b["h"] = move_toward(b["h"], 1.0 if f == hovered and not playing and not opened else 0.0, delta * 6.0)
+		var h := smoothstep(0.0, 1.0, float(b["h"]))
+		root.position = p + Vector3(0, 0.10, 0.75) * h * (1.0 - e)
+		root.scale = Vector3.ONE * lerpf(0.66, 1.32, e) * (1.0 + h * lerpf(0.16, 0.035, e))
+		root.rotation.y = PI + b["yaw"] * (1.0 - e) + sin(t * 0.7 + b["ph"]) * 0.16 * (1.0 - _rattle * 12.0) * (1.0 - 0.6 * e) + e * TAU + _look.x * 0.34 * e
+		root.rotation.x = (0.10 - _look.y * 0.16) * e
+		(b["label"] as Label3D).modulate = Color(Color("f4e2b4").lerp(Color.WHITE, h), 1.0 - e)
 		(b["label"] as Label3D).outline_modulate.a = 0.9 * (1.0 - e)
 
 
@@ -152,7 +176,10 @@ func open_pack(best: String) -> void:
 			return
 	# 一、蓄力：法陣在書後面畫開，其他課本把光送過來，書越抖越厲害
 	_move(PACK_NEAR, 1.9)
-	_whirl_goal = 1.0
+	mood(1.0, "arcane")
+	pages.speed = speed
+	pages.rate_goal = 7.0
+	pages.glow(Ink.PALETTES["arcane"][2], 0.7)
 	Sfx.play("summon_rise", 0.0, 1.0, 0.0)
 	_back_circle(1.75, "arcane", 0.9)
 	vfx.magic_circle(Vector3(0, PAGE + 0.02, 0), "arcane", 1.75, 2.2)
@@ -168,6 +195,8 @@ func open_pack(best: String) -> void:
 		vfx.explosion(seal, step, 0.42)
 		vfx.burst(seal, step, 26, 4.2, 0.17, 0.7, Vector3.ZERO, 180.0, Vector3.UP, 0.1, VFX.STAR)
 		flash.emit(Ink.PALETTES[step][2], 0.22)
+		mood(1.0, step)
+		pages.glow(Ink.PALETTES[step][2], 0.85)
 		if step != "arcane":
 			_back_circle(1.75 + (0.55 if step == "epic" else 1.15), step, 0.5)
 			Sfx.play("reveal_rare", -3.0, 1.0 if step == "epic" else 1.3)
@@ -196,7 +225,9 @@ func _burst_open(best: String, fast: bool) -> void:
 	var big: float = {"rare": 1.0, "epic": 1.3, "legendary": 1.7}[best]
 	var b: Dictionary = tomes[chosen]
 	_rattle = 0.0
-	_whirl_goal = 0.0
+	pages.rate_goal = 0.0
+	mood(0.7, pal)
+	pages.glow(Ink.PALETTES[pal][2], 0.5)
 	ModelLib.set_param(b["band"], "form", 0.0)
 	b["hinge"].create_tween().tween_property(b["hinge"], "rotation:y", deg_to_rad(158), (0.10 if fast else 0.34) / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	flash.emit(Ink.PALETTES[pal][3], 0.5 + 0.2 * big)
@@ -223,6 +254,7 @@ func _after_burst() -> void:
 	b["root"].create_tween().tween_method(func(v: float): ModelLib.set_param(mats, "form", v), 1.0, 0.0, 0.55 / speed)
 	_dismiss()
 	_away_goal = 1.0
+	mood(0.45)
 	_move(CARDS, 0.9, Tween.EASE_OUT, Tween.TRANS_CUBIC)
 	playing = false
 
@@ -252,7 +284,8 @@ func to_cards() -> void:
 	playing = false
 	_dismiss()
 	_shift_goal = 0.0
-	_whirl_goal = 0.0
+	calm()
+	mood(0.45)
 	_move(CARDS, 0.7)
 
 

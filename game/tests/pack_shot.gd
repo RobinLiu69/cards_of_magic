@@ -18,8 +18,19 @@ func _ready() -> void:
 	main.show_screen("shop")
 	var s = main.screen
 	await get_tree().create_timer(1.0).timeout
+	if o.has("cams"):                                         # 試鏡頭：--cams=x,y,z,看的高度,視角/…
+		for c in o["cams"].split("/"):
+			var p: PackedFloat64Array = c.split_floats(",")
+			s.stage._move([Vector3(p[0], p[1], p[2]), Vector3(0, p[3], 0), p[4]], 0.0)
+			await get_tree().create_timer(0.15).timeout
+			await _snap("cam_" + c)
 	if o["home"] == "1":
 		await _snap("home")
+		s.stage.hovered = "arcane"                             # 滑鼠指著一本課本的樣子
+		s.stage.look = Vector2(-0.4, -0.7)
+		await get_tree().create_timer(0.6).timeout
+		await _snap("hover")
+		s.stage.hovered = null
 	var got := []
 	for id in o["cards"].split(","):
 		got.append({"id": id, "rarity": CardDB.rarity(id), "new": got.size() % 2 == 0, "dust": 0})
@@ -51,6 +62,11 @@ func _ready() -> void:
 		s.flip_all()
 		await get_tree().create_timer(1.4).timeout
 		await _snap("flipped")
+	if o.has("collect"):                                      # 翻開、收進收藏
+		s.flip_all()
+		await get_tree().create_timer(1.8).timeout
+		s._to_home()
+		await get_tree().create_timer(2.0).timeout
 	print("DONE")
 	get_tree().quit()
 

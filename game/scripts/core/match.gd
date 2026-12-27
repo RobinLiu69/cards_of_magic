@@ -85,11 +85,7 @@ func remote_answer(peer_id: int, req_id: int, ans) -> void:
 func concede(seat: int) -> void:
 	if E == null or E.game_over:
 		return
-	E.concede(seat)
-	if seat == local_seat and local_ctl != null:
-		local_ctl.concede()
-	elif remotes.has(seat):
-		remotes[seat].concede()
+	E.concede(seat)                    # 引擎自己會放掉正在等的詢問
 
 
 func peer_dropped(peer_id: int) -> int:

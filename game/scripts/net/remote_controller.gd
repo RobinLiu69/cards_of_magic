@@ -49,9 +49,14 @@ func drop() -> void:
 		_answered.emit(fallback.decide(_engine, _last_req))
 
 
-## 投降：放掉正在等待的詢問（引擎用預設答案繼續）；事件照常傳送，對方可以繼續觀戰
+## 之後都不再詢問；事件照常傳送，對方可以繼續觀戰
 func concede() -> void:
 	conceded = true
+	release()
+
+
+## 放掉正在等待的詢問（引擎用預設答案繼續）；對方晚到的回答會因為編號不符被略過
+func release() -> void:
 	if pending_id >= 0:
 		pending_id = -1
 		_answered.emit(null)

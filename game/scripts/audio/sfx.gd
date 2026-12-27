@@ -3,16 +3,9 @@ extends Node
 
 const SFX_DIR := "res://assets/audio/sfx/"
 const MUSIC_DIR := "res://assets/audio/music/"
-const NAMES := [
-	"ui_click", "ui_hover", "ui_back", "error", "card_draw", "card_play", "summon", "attack",
-	"hit", "hit_heavy", "death", "heal", "shield", "fire", "water", "nature", "wind", "earth",
-	"dark", "holy", "arcane", "plague", "counter", "turn", "victory", "defeat", "pack_open",
-	"reveal_rare", "reveal_legendary", "coin", "sacrifice", "plague_pass", "device", "quest", "rps",
-	"steal", "bluff", "dream", "soul", "crack", "march",
-]
 const POOL_SIZE := 14
 ## 各音效的音量修正（分貝）。素材都合成到接近滿音量，直接播放會太大聲而且互相疊到爆音，
-## 所以在這裡壓到差不多的響度：重擊、召喚、勝負稍大，常出現的短音較小，介面音最小
+## 所以在這裡壓到差不多的響度（這也是要載入的音效清單，新音效加在這裡）：重擊、召喚、勝負稍大，常出現的短音較小，介面音最小
 const TRIM := {
 	"ui_click": -6, "ui_hover": -5, "ui_back": -6, "error": -13, "card_draw": -11, "card_play": -14,
 	"summon": -13, "attack": -12, "hit": -10, "hit_heavy": -14, "death": -13, "heal": -13, "shield": -11,
@@ -20,7 +13,7 @@ const TRIM := {
 	"plague": -11, "counter": -13, "turn": -13, "victory": -12, "defeat": -10, "pack_open": -12,
 	"reveal_rare": -14, "reveal_legendary": -12, "coin": -15, "sacrifice": -14, "plague_pass": -14,
 	"device": -14, "quest": -13, "rps": -11, "steal": -11, "bluff": -9, "dream": -13, "soul": -12, "crack": -9,
-	"march": -13, "summon_rise": -12, "summon_land": -9,
+	"march": -13, "summon_rise": -12, "summon_land": -9, "page": -5,
 }
 const MUSIC_TRIM := {"menu": -6, "battle": -7}
 const CEILING_DB := -6.0             # 主輸出的上限，很多音效同時響也不會超過
@@ -41,7 +34,7 @@ func _ready() -> void:
 	var limiter := AudioEffectHardLimiter.new()
 	limiter.ceiling_db = CEILING_DB
 	AudioServer.add_bus_effect(0, limiter)
-	for n in NAMES:
+	for n in TRIM:
 		var path: String = SFX_DIR + n + ".wav"
 		if ResourceLoader.exists(path):
 			streams[n] = load(path)

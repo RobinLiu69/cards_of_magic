@@ -41,6 +41,14 @@ func _until(cond: Callable, sec: float, what: String) -> void:
 	_ok(cond.call(), "等不到：" + what)
 
 
+func _hover(pos: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = get_tree().root.get_final_transform() * pos
+	m.global_position = m.position
+	Input.parse_input_event(m)
+	await _wait(0.2)
+
+
 func _empty() -> Vector2:
 	return get_viewport().get_visible_rect().size * Vector2(0.03, 0.62)
 
@@ -77,6 +85,11 @@ func _packs() -> void:
 	await _click(at)
 	_ok(s.faction == "plague" and s.buy_btn.visible, "直接點課本也能換")
 	await _wait(1.2)
+	var fell: Vector2 = s.stage.cam.unproject_position(s.stage.tomes["fallen"]["root"].position)
+	await _hover(fell)
+	_ok(s.stage.hovered == "fallen" and s.faction == "plague", "滑鼠指到課本會有反應，但不會選下去")
+	await _hover(_empty())
+	_ok(s.stage.hovered == null, "移開就放回去")
 	# 第一包：完整看完，一張一張翻
 	await _press("開一包")
 	_ok(int(Profile.data["gold"]) == 900 and s.results.size() == 5, "扣一百金幣")
@@ -116,8 +129,10 @@ func _packs() -> void:
 	await _wait(0.6)
 	_ok(s.card_nodes.all(func(c): return c["open"]) and s.showing < 0 and s.queue.is_empty(), "全部跳過就都翻開了")
 	_ok(s.card_nodes.all(func(c): return c["node"].visible and c["node"].get_child_count() > 0), "五張卡都回來了")
+	var nodes: Array = s.card_nodes.map(func(c): return c["node"])
 	await _press("收進收藏")
-	await _wait(0.8)
+	await _wait(1.0)
+	_ok(nodes.all(func(n): return not is_instance_valid(n)), "五張卡都飛進大課本")
 	_ok(s.buy_btn.is_visible_in_tree() and s.card_nodes.is_empty(), "回到選課本")
 	# 沒錢
 	Profile.data["gold"] = 50

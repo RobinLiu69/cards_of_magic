@@ -161,6 +161,9 @@ var pending: Array = []
 var controllers := {}
 var req_counter := 0
 var conceded: Array = []
+var asking := {}                   # 正在等誰回答：{"seat", "kind"}；沒有就是空的
+var _recalled := false             # 有人投降，場面變了：收回這次「行動」詢問，重新問一次
+var _muted := false                # 有人投降而分出勝負：協程還要收尾，但不再送出事件
 var scenario = null             # 劇情對戰的規則（scenario.gd）；一般對戰是 null
 
 
@@ -242,7 +245,8 @@ func ctype(c) -> String:
 # ---------------------------------------------------------------- 事件
 
 func emit_ev(ev: Dictionary) -> void:
-	pending.append(ev)
+	if not _muted:
+		pending.append(ev)
 
 
 func note(text: String) -> void:
@@ -271,17 +275,38 @@ func ask(seat: int, req: Dictionary):
 	sync()
 	var ctl = controllers.get(seat)
 	var ans = null
-	if ctl != null and not (seat in conceded):
+	if ctl != null and not (seat in conceded) and not game_over:
+		asking = {"seat": seat, "kind": str(req.get("kind", ""))}
 		ans = await ctl.decide(self, req)
+		asking = {}
 	return sanitize(req, ans)
 
 
-## 投降：該玩家之後的決策都自動略過，並在下一次死亡檢查時淘汰
+## 投降：馬上生效，不管現在輪到誰。
+## 分出勝負就立刻結束；還有別人在打的話，等人選行動時當場淘汰，牌打到一半則等那張牌結算完。
 func concede(seat: int) -> void:
 	if seat < 0 or seat >= players.size() or seat in conceded or not players[seat].alive or game_over:
 		return
 	conceded.append(seat)
 	note("%s 投降了" % players[seat].name)
+	var rest := alive_players().filter(func(q): return not (q.seat in conceded))
+	var over: bool = rest.is_empty() or rest.all(func(q): return q.team == rest[0].team)
+	if over:
+		for s in conceded:
+			if not game_over:
+				eliminate(players[s], "concede")
+		sync()
+		_muted = true
+	if asking.is_empty():
+		return
+	var ctl = controllers[asking["seat"]]
+	if not ctl.has_method("release"):
+		return
+	if over or int(asking["seat"]) == seat:
+		ctl.release()
+	elif str(asking["kind"]) == "action":
+		_recalled = true
+		ctl.release()
 
 
 func sanitize(req: Dictionary, ans):
@@ -878,7 +903,7 @@ func pregame() -> void:
 func take_turn(seat: int) -> void:
 	var p: Player = players[seat]
 	if seat in conceded and p.alive:
-		eliminate(p)
+		eliminate(p, "concede")
 	if not p.alive or game_over:
 		return
 	turn_number += 1
@@ -908,6 +933,11 @@ func take_turn(seat: int) -> void:
 			break
 		var legal := legal_actions(p)
 		var act = await ask(seat, {"kind": "action", "legal": legal, "prompt": "你的回合"})
+		if _recalled or seat in conceded:                  # 等待的時候有人投降：先讓他退場
+			_recalled = false
+			await check_deaths()
+			sync()
+			continue
 		if str(act.get("type", "")) == "end_turn":
 			break
 		await perform(p, act)
@@ -2362,7 +2392,7 @@ func destroy(u: Card) -> void:
 func check_deaths() -> void:
 	for s in conceded:
 		if players[s].alive and not game_over:
-			eliminate(players[s])
+			eliminate(players[s], "concede")
 	var guard := 0
 	while guard < 80 and not game_over:
 		guard += 1
@@ -2474,14 +2504,15 @@ func rescue_cast(t: Player, s: Card, target: Player) -> void:
 		to_discard(s)
 
 
-func eliminate(p: Player) -> void:
+func eliminate(p: Player, why := "") -> void:
 	if not p.alive:
 		return
 	p.alive = false
 	p.hero.hp = mini(p.hero.hp, 0)
 	elimination_order.append(p.seat)
-	emit_ev({"t": "eliminated", "seat": p.seat})
-	note("%s 被淘汰了！" % p.name)
+	emit_ev({"t": "eliminated", "seat": p.seat, "why": why})
+	if why != "concede":
+		note("%s 被淘汰了！" % p.name)
 	for u in p.board.duplicate():
 		to_discard(u)
 	for d in p.devices.duplicate():
@@ -2503,9 +2534,9 @@ func eliminate(p: Player) -> void:
 			q.plates[q.plates.find(p.seat)] = heir
 	var alive := alive_players()
 	if alive.is_empty():
-		_finish(-1, "last")
+		_finish(-1, why if why != "" else "last")
 	elif alive.all(func(q): return q.team == alive[0].team):
-		_finish(alive[0].team, "last")
+		_finish(alive[0].team, why if why != "" else "last")
 
 
 # ---------------------------------------------------------------- 裝置

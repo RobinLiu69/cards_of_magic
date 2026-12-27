@@ -48,7 +48,21 @@ func open(_args := {}) -> void:
 	_build_bar()
 	build_head("抽卡")
 	catch_clicks(true)                                   # 大廳裡直接點課本也能選
+	catcher.gui_input.connect(_point)
 	_refresh()
+
+
+## 滑鼠指到哪一本課本
+func _point(ev: InputEvent) -> void:
+	if not ev is InputEventMouseMotion:
+		return
+	var at_home := card_nodes.is_empty() and not opening
+	var f = stage.tome_at(ev.global_position) if at_home else null
+	if f != null and f != stage.hovered:
+		Sfx.play("ui_hover")
+	stage.hovered = f
+	stage.look = (ev.global_position / size - Vector2(0.5, 0.45)) * 2.0
+	catcher.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if f != null else Control.CURSOR_ARROW
 
 
 func _build_home() -> void:
@@ -172,14 +186,26 @@ func _fade(c: Control, on: bool) -> void:
 		tw.tween_callback(func(): c.visible = false)
 
 
+## 收卡：一張接一張飛進台上的大課本，書頁跟著翻過去
 func _clear_cards() -> void:
-	for c in card_nodes:
-		var n: Control = c["node"]
+	for i in card_nodes.size():
+		var n: Control = card_nodes[i]["node"]
 		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tw := n.create_tween().set_parallel(true)
-		tw.tween_property(n, "modulate:a", 0.0, 0.2)
-		tw.tween_property(n, "position:y", n.position.y - 60, 0.2)
-		tw.chain().tween_callback(n.queue_free)
+		var from := n.position + n.size * 0.5
+		var side := signf(i - (card_nodes.size() - 1) * 0.5)
+		var tw := n.create_tween()
+		tw.tween_interval(i * 0.06)
+		tw.tween_callback(Sfx.play.bind("card_draw", -5.0, 1.15 - i * 0.05))
+		tw.tween_method(func(k: float):
+			var to: Vector2 = stage.book_on_screen()
+			var mid := Vector2(lerpf(from.x, to.x, 0.35), from.y - 90.0)
+			n.position = from.lerp(mid, k).lerp(mid.lerp(to, k), k) - n.size * 0.5
+			n.scale = Vector2.ONE * lerpf(1.0, 0.07, k * k)
+			n.rotation = side * k * k * 1.6
+			n.modulate.a = 1.0 - smoothstep(0.86, 1.0, k), 0.0, 1.0, 0.44).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.tween_callback(n.queue_free)
+	if not card_nodes.is_empty():
+		stage.riffle(0.75, 7.0)
 	card_nodes.clear()
 	queue.clear()
 
@@ -348,16 +374,26 @@ func _turn(i: int, delay := 0.0) -> void:
 	var tw := cv.create_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
-	tw.tween_property(cv, "scale", Vector2(0.02, 1.10), 0.12)
-	tw.parallel().tween_property(cv, "rotation", 0.0, 0.12)
-	tw.tween_callback(func():
-		_face_up(i)
-		_spark(cv.position + cv.size * 0.5, rarity, 1.0)
-		if rarity == "rare":
-			Sfx.play("reveal_rare", -4.0, 1.15)
-		else:
-			Sfx.play("card_play"))
-	tw.tween_property(cv, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var home_ := _spot(i)
+	var tilt := cv.rotation
+	var half := {"done": false}
+	var lift := 34.0 if rarity == "common" else 58.0
+	tw.tween_method(func(k: float):                      # 拿起來、轉過去、放回桌上
+		if k >= 0.5 and not half["done"]:
+			half["done"] = true
+			_face_up(i)
+			_spark(cv.position + cv.size * 0.5, rarity, 1.0)
+			if rarity == "rare":
+				Sfx.play("reveal_rare", -4.0, 1.15)
+			else:
+				Sfx.play("card_play")
+		var up := sin(PI * k)
+		cv.position = home_ - Vector2(0, lift * up)
+		cv.scale = Vector2(maxf(absf(cos(PI * k)), 0.02), 1.0) * (1.0 + 0.12 * up)
+		cv.rotation = lerpf(tilt, 0.0, minf(k * 2.0, 1.0))
+		var dim := 1.0 - 0.45 * up * (1.0 if k < 0.5 else -0.5)      # 背面轉暗，正面迎著光
+		cv.modulate = Color(dim, dim, dim), 0.0, 1.0, 0.40 if rarity == "common" else 0.52).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(func(): cv.modulate = Color.WHITE)
 
 
 func _face_up(i: int) -> void:
@@ -425,13 +461,14 @@ func _show_card(i: int) -> void:
 		if k != i:
 			_fade(card_nodes[k]["node"], false)
 	table.move_child(cv, -1)
-	var to: Vector2 = stage.tome_on_screen() - cv.size * 0.5 + Vector2(0, 150)
+	var from := cv.position + Vector2(0, -34)
 	var tw := cv.create_tween()
 	tw.tween_property(cv, "position", cv.position + Vector2(0, -34), 0.18).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(cv, "scale", Vector2.ONE * 1.14, 0.18)
-	tw.tween_property(cv, "position", to, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(cv, "scale", Vector2.ONE * 0.05, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(cv, "rotation", TAU, 0.34)
+	tw.tween_method(func(k: float):                      # 鏡頭同時在動，書在哪就往哪飛
+		cv.position = from.lerp(stage.book_on_screen() - cv.size * 0.5, k) - Vector2(0, 120.0 * sin(PI * k))
+		cv.scale = Vector2.ONE * lerpf(1.14, 0.05, k)
+		cv.rotation = TAU * k, 0.0, 1.0, 0.46).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): cv.visible = false)
 	stage.speed = 1.55 if str(entry["data"]["rarity"]) == "epic" else 1.15
 	stage.reveal(entry["data"])
@@ -493,6 +530,7 @@ func _back_to_row() -> void:
 		var n: Control = card_nodes[k]["node"]
 		n.position = _spot(k)
 		n.scale = Vector2.ONE
+		n.modulate = Color.WHITE
 		n.rotation = 0.0 if card_nodes[k]["open"] or k == showing else _tilt(k)
 		if queue.is_empty():
 			n.visible = true

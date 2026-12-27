@@ -24,9 +24,14 @@ func answer(req_id: int, ans) -> void:
 	_answered.emit(ans)
 
 
-## 投降時放掉正在等待的詢問（引擎會用預設答案繼續）
+## 之後都不再詢問（離開對戰時用）
 func concede() -> void:
 	conceded = true
+	release()
+
+
+## 放掉正在等待的詢問（引擎會用預設答案繼續）
+func release() -> void:
 	if pending_id >= 0:
 		pending_id = -1
 		_answered.emit(null)

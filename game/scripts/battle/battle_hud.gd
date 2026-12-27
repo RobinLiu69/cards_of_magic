@@ -48,6 +48,7 @@ var log_text: RichTextLabel
 var banner: Label
 var reveal_holder: Control
 var menu_panel: PanelContainer
+var concede_btn: Button
 var overlay: Control = null
 var _revive_ids: Array = []
 
@@ -169,11 +170,11 @@ func _build_top() -> void:
 		Sfx.apply_volumes())
 	mv.add_child(UiTheme.label("音效音量", 17, UiTheme.TEXT_DIM))
 	mv.add_child(sfxs)
-	var concede := UiTheme.button("投降", 19, 240, 44)
-	concede.pressed.connect(func():
+	concede_btn = UiTheme.button("投降", 19, 240, 44)
+	concede_btn.pressed.connect(func():                    # 不再問一次：選單本身就是一道確認
 		menu_panel.visible = false
-		confirm_dialog("確定要投降嗎？", func(): view.ui_concede()))
-	mv.add_child(concede)
+		view.ui_concede())
+	mv.add_child(concede_btn)
 	var leave := UiTheme.button("離開對戰", 19, 240, 44)
 	leave.pressed.connect(func():
 		menu_panel.visible = false
@@ -183,6 +184,7 @@ func _build_top() -> void:
 
 func _toggle_menu() -> void:
 	menu_panel.visible = not menu_panel.visible
+	concede_btn.disabled = not view.can_concede()
 
 
 # ---------------------------------------------------------------- 玩家資訊框

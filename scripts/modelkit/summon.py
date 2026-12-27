@@ -48,13 +48,8 @@ def _sheet(m, x, lo, hi, z0, z1, col, bone):
     m.raw(V, F, np.tile(rgb(col), (len(V), 1)), N, bone, "matte", "ink", 0.0)
 
 
-def _ruled(m, x, y, z, w, col, bone):
-    """貼在書頁上的一條墨線（沿 x）"""
-    _sheet(m, x, np.asarray(y) - 0.004, np.asarray(y) + 0.0022, z - w, z + w, col, bone)
-
-
 def grimoire():
-    """攤平的《基礎魔導概論》。leaf1..5 是翻動的書頁，靜止時全部躺在右半邊"""
+    """攤平的《基礎魔導概論》：封面與左右兩疊紙。印著字、會翻的書頁由遊戲裡的 page_book.gd 畫"""
     m = obj("grimoire", 0.16)
     m.bone("cover_r", "body", (0, 0.020, 0))
     m.bone("cover_l", "body", (0, 0.020, 0))
@@ -71,33 +66,9 @@ def grimoire():
         for i in range(4):                                                            # 書口看得到一疊一疊的紙
             y = 0.026 + i * 0.0045
             _sheet(m, np.array([W - 0.002, W + 0.0025]) * s, [y, y], [y + 0.0012, y + 0.0012], -D - 0.0025, D + 0.0025, "#a08c66", b)
-        ink_ = lambda a, z, w, col: _ruled(m, np.asarray(a) * s, top(a), z, w, col, b)
-        for z in (-0.250, 0.250):                                                     # 版框
-            ink_(np.linspace(0.045, W - 0.030, 16), z, 0.0022, "#7a5a3a")
-        for t in (0.045, W - 0.030):
-            ink_([t - 0.0022, t + 0.0022], 0.0, 0.250, "#7a5a3a")
-        r = np.random.default_rng(3 if s > 0 else 8)
-        for i in range(11):                                                           # 一行行咒文，一個字一個字
-            z, a = -0.215 + i * 0.043, 0.070
-            end = r.uniform(0.26, W - 0.055)
-            while a < end:
-                w = r.uniform(0.012, 0.034)
-                ink_(np.linspace(a, min(a + w, end + 0.01), 3), z, 0.0046, "#54443a")
-                a += w + 0.009
-    for i in range(5):                                                                # 翻動的書頁
-        b = "leaf%d" % (i + 1)
-        m.bone(b, "body", (0, 0.034, 0))
-        y = 0.040 + _rise(x, 0.003 + i * 0.0014)
-        _sheet(m, x, y, y + 0.0022, -D + 0.003, D - 0.003, "#dccda8", b)
-        for up in (1, 0):
-            r = np.random.default_rng(20 + i * 2 + up)
-            for j in range(9):
-                a = np.linspace(0.07, r.uniform(0.24, W - 0.06), 10)
-                h = 0.040 + _rise(a, 0.003 + i * 0.0014) + (0.0022 if up else -0.0002)
-                _sheet(m, a, h - (0.0 if up else 0.0012), h + (0.0012 if up else 0.0), -0.200 + j * 0.050 - 0.0042, -0.200 + j * 0.050 + 0.0042, "#6a5846", b)
-    m.bone("tail1", "body", (0.02, 0.05, D))
+    m.bone("tail1", "body", (0.02, 0.05, -D))                                         # 書籤緞帶從書腳垂下來
     t = m.piece(0.0100, 0.0, "cloth", "ink", 300)
-    t.add(tube([(0.02, 0.075, 0.18), (0.03, 0.058, D + 0.03), (0.055, 0.010, D + 0.09), (0.05, 0.004, D + 0.17)], [0.011, 0.012, 0.013, 0.010], 5), "#a8302a", "tail1")
+    t.add(tube([(0.02, 0.040, -D + 0.03), (0.024, 0.036, -D - 0.025), (0.040, 0.008, -D - 0.075), (0.052, 0.004, -D - 0.150)], [0.011, 0.012, 0.013, 0.010], 5), "#a8302a", "tail1")
     return m
 
 

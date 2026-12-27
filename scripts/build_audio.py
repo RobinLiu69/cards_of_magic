@@ -695,6 +695,23 @@ def sfx_summon_rise():
     return fade(norm(reverb(x, 0.6, 0.35, 0.8), 0.78))
 
 
+def sfx_page():
+    """翻一頁厚紙：掀起時沙沙一聲，劃過空中，落下時輕輕一拍"""
+    r = np.random.default_rng(41)
+    d = 0.42
+    n = int(SR * d)
+    t = t_axis(d)
+    w = r.uniform(-1, 1, n)
+    x = bandpass(w, 1800, 7500) * np.exp(-((t - 0.05) / 0.028) ** 2) * 0.8                 # 掀起
+    crackle = (r.uniform(0, 1, n) > 0.990) * r.uniform(-1, 1, n)
+    x += bandpass(crackle, 1500, 6500) * np.exp(-((t - 0.10) / 0.07) ** 2) * 2.2           # 紙的脆聲
+    x += bandpass(w, 500, 2600) * np.exp(-((t - 0.17) / 0.070) ** 2) * 0.42                # 劃過空中
+    m = int(SR * 0.27)
+    k = n - m
+    x[m:] += (lowpass_fast(r.uniform(-1, 1, k), 1300) * exp_env(k, 0.020) * 0.9 + bandpass(r.uniform(-1, 1, k), 1200, 5000) * exp_env(k, 0.012) * 0.5)      # 落下
+    return fade(norm(x, 0.7))
+
+
 def sfx_summon_land():
     """召喚降臨：重重一擊砸進書頁，鐘聲與碎光散開"""
     r = np.random.default_rng(32)
@@ -724,7 +741,7 @@ SFX = {
     "sacrifice": sfx_sacrifice, "plague_pass": sfx_plague_pass, "device": sfx_device,
     "quest": sfx_quest, "rps": sfx_rps, "steal": sfx_steal, "bluff": sfx_bluff, "dream": sfx_dream,
     "soul": sfx_soul, "crack": sfx_crack, "march": sfx_march,
-    "summon_rise": sfx_summon_rise, "summon_land": sfx_summon_land,
+    "summon_rise": sfx_summon_rise, "summon_land": sfx_summon_land, "page": sfx_page,
 }
 
 
