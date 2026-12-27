@@ -1,4 +1,5 @@
 extends Node
+const Body := preload("res://scripts/battle/body.gd")
 ## 程序動畫：依骨頭名稱替任何一種骨架加上待機、移動、攻擊、施法、受擊動作。
 ## 骨頭命名慣例見 scripts/modelkit（fleg_/bleg_ 腿、tail1.. 尾、wing_ 翅、arm_/fore_/hand_ 手、ear_、head、jaw、spin…）。
 
@@ -17,6 +18,7 @@ var look := 0.0
 var look_goal := 0.0
 var look_wait := 1.0
 var energy := 1.0          # 待機動作幅度
+var fold := 0.0            # 翅膀平時往後收多少（太寬的才需要，見 body.gd）
 var tails: Array = []
 var frozen := false        # 肖像用：固定姿勢
 var kneel := 0.0           # 目標值：1＝單膝跪地
@@ -26,12 +28,17 @@ var sit := 0.0             # 目標值：1＝坐在椅凳上、2＝跌坐在地�
 var _st := 0.0
 var bow := 0.0             # 目標值：1＝深深鞠躬
 var _bw := 0.0
+var soles: Array = []      # 貼近地面的點（body.gd）：動作再大，腳也不會插進地板
+var ground_y := 0.0        # 骨架節點原本的高度
 var legs := {}             # 人形腿的長度與膝蓋方向（兩節反向運動學）
 
 
 func setup(d: Dictionary) -> void:
 	skel = d["skeleton"]
 	rig = d["rig"]
+	ground_y = skel.position.y
+	if not d.get("floating", false) and rig in ["quad", "biped", "object"]:
+		soles = Body.soles(d["mesh"], skel)
 	t = randf() * 20.0
 	rate = randf_range(0.92, 1.08)
 	for i in skel.get_bone_count():
@@ -138,6 +145,11 @@ func _process(delta: float) -> void:
 		_:
 			_object(k)
 	_common(k)
+	if not soles.is_empty():
+		var low := 0.0
+		for q in soles:
+			low = minf(low, (skel.get_bone_global_pose(q[0]) * (q[1] as Vector3)).y)
+		skel.position.y = ground_y - low * skel.scale.y
 
 
 func _common(_k: float) -> void:
@@ -205,7 +217,7 @@ func _bird(k: float) -> void:
 	_r("jaw", -atk * 0.6 - hurt * 0.4, 0, 0)
 	for s in ["_r", "_l"]:
 		var sg := 1.0 if s == "_r" else -1.0
-		_r("wing1" + s, 0, atk * 0.3 * sg, sg * (0.15 + sin(f) * 0.62))
+		_r("wing1" + s, 0, sg * (atk * 0.3 * (1.0 - fold) - fold), sg * (0.15 + sin(f) * 0.62))
 		_r("wing2" + s, 0, atk * 0.2 * sg, sg * (0.05 + sin(f - 0.9) * 0.55))
 	_r("fan", sin(f * 0.5) * 0.12 + atk * 0.4, 0, 0)
 
@@ -225,7 +237,7 @@ func _spirit(k: float) -> void:
 		var sg := 1.0 if s == "_r" else -1.0
 		_r("arm" + s, -wind * 0.8 + atk * 1.0 - 0.05 * b, sg * atk * 0.4, sg * (sin(t * 1.8 + 0.6) * 0.08 + wind * 0.4))
 		_r("fore" + s, wind * 0.6 - atk * 0.2 + sin(t * 1.8 + 1.4) * 0.1, 0, 0)
-		_r("wing1" + s, 0, sg * (sin(t * 2.2) * 0.22 + atk * 0.6), sg * sin(t * 2.2 + 0.5) * 0.10)
+		_r("wing1" + s, 0, sg * (sin(t * 2.2) * 0.22 * (1.0 - fold * 0.7) + atk * 0.6 * (1.0 - fold) - fold), sg * sin(t * 2.2 + 0.5) * 0.10)
 		_r("wing2" + s, 0, sg * (sin(t * 2.2 - 0.7) * 0.2 + atk * 0.3), 0)
 
 
@@ -326,7 +338,7 @@ func _object(k: float) -> void:
 	_r("body", hurt * 0.12 * sin(t * 40.0) - atk * 0.12, 0, sin(t * 0.8) * 0.02)
 	for s in ["_r", "_l"]:
 		var sg := 1.0 if s == "_r" else -1.0
-		_r("wing1" + s, 0, sg * (sin(t * 1.2) * 0.07 + atk * 0.35), 0)
+		_r("wing1" + s, 0, sg * (sin(t * 1.2) * 0.07 + atk * 0.35 * (1.0 - fold) - fold), 0)
 		_r("door" + s, 0, sg * (0.25 + sin(t * 0.7) * 0.08 + atk * 0.7), 0)
 		_r("arm" + s, atk * 0.6, 0, 0)
 	_r("head", 0, look * 0.4, 0)

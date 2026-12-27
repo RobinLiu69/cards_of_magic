@@ -6,6 +6,7 @@ const Arena := preload("res://scripts/battle/arena.gd")
 const UnitNode := preload("res://scripts/battle/unit_node.gd")
 const VFX := preload("res://scripts/battle/vfx.gd")
 const SpellFx := preload("res://scripts/battle/spell_fx.gd")
+const Space := preload("res://scripts/battle/space.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
 const Hud := preload("res://scripts/battle/battle_hud.gd")
 const Picker := preload("res://scripts/battle/picker.gd")
@@ -83,6 +84,8 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	cam_base = camera.transform
 	vfx = VFX.new(self)
 	vfx.speed = base_speed
+	vfx.bodies = solids
+	vfx.arena_r = arena.radius - 0.6
 	vfx.on_impact = func(pos: Vector3, power: float):
 		arena.ripple(pos)
 		if power >= 1.1:
@@ -312,6 +315,7 @@ func _apply_state(s: Dictionary) -> void:
 	arena.set_direction(int(s.get("direction", 1)))
 	var seen := {}
 	var seen_dev := {}
+	var fresh := []
 	for p in s.get("players", []):
 		var seat: int = p["seat"]
 		var huid: int = p["hero_uid"]
@@ -333,12 +337,16 @@ func _apply_state(s: Dictionary) -> void:
 			var uid: int = u["uid"]
 			seen[uid] = true
 			if not units.has(uid):
-				var node = _spawn_unit(u, false)
-				node.global_position = arena.slot_position(seat, i, board.size())
-			var n = units[uid]
-			n.update_info(u)
-			if not n.dying:
-				n.move_to(arena.slot_position(seat, i, board.size()), vfx.speed)
+				fresh.append(uid)
+				_spawn_unit(u)
+			units[uid].update_info(u)
+		var row := _row(seat, board.map(func(u): return units[int(u["uid"])]))
+		for i in board.size():
+			var n = units[int(board[i]["uid"])]
+			if n.uid in fresh:
+				n.global_position = row[i]
+			elif not n.dying:
+				n.move_to(row[i], vfx.speed)
 		var devs: Array = p["devices"]
 		var z: Dictionary = arena.zone_of(seat)
 		for i in devs.size():
@@ -431,7 +439,7 @@ func _spawn_hero(p: Dictionary):
 	return node
 
 
-func _spawn_unit(u: Dictionary, animate: bool):
+func _spawn_unit(u: Dictionary):
 	var seat := int(u["owner"])
 	var z: Dictionary = arena.zone_of(seat)
 	var node = UnitNode.new()
@@ -439,8 +447,6 @@ func _spawn_unit(u: Dictionary, animate: bool):
 	node.setup(u, "summon", seat_color(seat), z.get("forward", Vector3.FORWARD))
 	node.scale = Vector3.ONE * unit_scale
 	units[int(u["uid"])] = node
-	if animate:
-		node.appear(vfx.speed)
 	return node
 
 
@@ -489,6 +495,26 @@ func unit_ground(uid: int) -> Vector3:
 	if devices.has(uid):
 		return devices[uid].global_position
 	return Vector3.ZERO
+
+
+## 從 from 打過來時，打在誰的身體表面哪一點
+func unit_surface(uid: int, from: Vector3) -> Vector3:
+	var n = units.get(uid, devices.get(uid))
+	return n.surface_from(from) if n != null else Vector3.ZERO
+
+
+func facing_of(uid: int) -> Vector3:
+	var n = units.get(uid, devices.get(uid))
+	return Vector3(n.facing.x, 0, n.facing.z).normalized() if n != null else Vector3(0, 0, 1)
+
+
+## 那一家最前面的身體離場地中央多遠
+func row_front(seat: int) -> float:
+	var z: Dictionary = arena.zone_of(seat)
+	var near: float = Vector2(z["slots"][2].x, z["slots"][2].z).length()
+	for n in units_of_seat(seat, false):
+		near = minf(near, (n.global_position as Vector3).dot(z["outward"]) - float(n.shape["idle"]["front"]) * n.scale.x)
+	return near
 
 
 ## 法術離手的位置
@@ -541,6 +567,16 @@ func zone_center(seat: int) -> Vector3:
 	return z["slots"][2]
 
 
+## 場上所有會被撞到的東西（見 space.gd）
+func solids() -> Array:
+	var out: Array = arena.solids()
+	for group in [units, devices]:
+		for uid in group:
+			if not group[uid].dying:
+				out.append(group[uid].solid())
+	return out
+
+
 func seat_of_unit(uid: int) -> int:
 	if units.has(uid):
 		return units[uid].owner_seat
@@ -576,11 +612,12 @@ func alive_seats() -> Array:
 	return out
 
 
-func _board_count(seat: int) -> int:
-	return units_of_seat(seat, false).size()
+func _row(seat: int, nodes: Array) -> Array:
+	return arena.row_positions(seat, nodes.map(func(n): return n.half_width()))
 
 
-func _relayout_board(seat: int, count: int) -> void:
+## 重新排好一排；還沒出現的那隻（剛召喚的）直接放到定位
+func _relayout_board(seat: int, incoming = null) -> void:
 	var nodes := units_of_seat(seat, false)
 	var order := []
 	for p in state.get("players", []):
@@ -595,8 +632,12 @@ func _relayout_board(seat: int, count: int) -> void:
 		if ib < 0:
 			ib = 100 + b.uid
 		return ia < ib)
+	var row := _row(seat, nodes)
 	for i in nodes.size():
-		nodes[i].move_to(arena.slot_position(seat, i, count), vfx.speed)
+		if nodes[i] == incoming:
+			incoming.global_position = row[i]
+		else:
+			nodes[i].move_to(row[i], vfx.speed)
 
 
 # ---------------------------------------------------------------- 各事件的演出
@@ -642,15 +683,16 @@ func _ev_summon(ev: Dictionary) -> void:
 	if units.has(uid):
 		units[uid].update_info(u)
 		return
-	var count := _board_count(seat) + 1
-	_relayout_board(seat, count)
-	var pos: Vector3 = arena.slot_position(seat, count - 1, count)
+	var node = _spawn_unit(u)
+	node.visible = false
+	_relayout_board(seat, node)
+	var pos: Vector3 = node.global_position
 	var pal := _pal(str(u["id"]))
 	vfx.magic_circle(pos, pal, 1.25, 1.2)
 	Sfx.play("summon")
 	await vfx.wait(0.3)
-	var node = _spawn_unit(u, true)
-	node.global_position = pos
+	node.visible = true
+	node.appear(vfx.speed)
 	vfx.burst(pos + Vector3(0, 0.2, 0), pal, 22, 3.0, 0.22, 1.0, Vector3(0, 1.6, 0), 40.0, Vector3.UP, 0.4)
 	var big: bool = int(u.get("atk", 0)) >= 5 or node.height > 1.9
 	if big:
@@ -667,13 +709,19 @@ func _ev_attack(ev: Dictionary) -> void:
 	if a == null or d == null:
 		return
 	Sfx.play("attack")
-	if a.floating:
-		await a.lunge(d.global_position, vfx.speed, true)
-		await vfx.projectile(a.center_position(), d.center_position(), _pal(a.card_id), 0.19, 0.35, 0.6)
+	var from: Vector3 = a.center_position()
+	if a.shoots():
+		await a.shoot(d.global_position, vfx.speed)
+		from = await vfx.projectile(a.center_position(), d.center_position(), _pal(a.card_id), 0.19, 0.35, 0.3)
 	else:
-		await a.lunge(d.global_position, vfx.speed)
-	vfx.burst(d.center_position(), "paper", 9, 5.0, 0.14, 0.35, Vector3.ZERO, 180.0, Vector3.UP, 0.1, VFX.STREAK)
-	vfx.burst(d.center_position(), _pal(a.card_id), 12, 3.6, 0.2, 0.45, Vector3(0, -5, 0))
+		var path: Dictionary = a.plan_strike(d, solids(), arena.radius - 0.8)
+		await a.lunge(path, vfx.speed)
+		from = path["to"] + Vector3(0, a.height * 0.5 * a.scale.y, 0)
+	if not is_instance_valid(d):
+		return
+	var hit: Vector3 = d.surface_from(from)
+	vfx.burst(hit, "paper", 9, 5.0, 0.14, 0.35, Vector3.ZERO, 180.0, Vector3.UP, 0.1, VFX.STREAK)
+	vfx.burst(hit, _pal(a.card_id), 12, 3.6, 0.2, 0.45, Vector3(0, -5, 0))
 	arena.ripple(d.global_position)
 
 
@@ -770,7 +818,9 @@ func _dodge_ahead() -> void:
 	for item in queue.slice(0, 4):
 		var ev: Dictionary = item.get("ev", {})
 		if ev.get("t", "") == "blocked" and ev.get("reason", "") == DODGED and units.has(int(ev["dst"])):
-			units[int(ev["dst"])].dodge(vfx.speed)
+			var n = units[int(ev["dst"])]
+			var others: Array = solids().filter(func(s): return not (s["who"] is int and s["who"] == n.uid))
+			n.dodge(Space.free_spot(n.global_position + Vector3(-2.0, 0, 0.3), n.half_width(), others, arena.radius - 0.8), vfx.speed)
 			return
 
 
@@ -1020,7 +1070,7 @@ func _ev_eliminated(ev: Dictionary) -> void:
 	var h = units.get(hero_uid(seat))
 	Sfx.play("death", 0.0, 0.7)
 	if h != null:
-		vfx.explosion(h.center_position(), "ink", 1.2)
+		vfx.explosion(h.surface_from(h.center_position() + h.facing * 3.0), "ink", 1.2)
 		arena.cheer(14)
 		_fall_hero(h)
 	var gave_up := str(ev.get("why", "")) == "concede"

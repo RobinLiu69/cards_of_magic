@@ -6,11 +6,13 @@ const VFX := preload("res://scripts/battle/vfx.gd")
 const TerrainProps := preload("res://scripts/battle/terrain_props.gd")
 const Hall := preload("res://scripts/battle/hall.gd")
 const Ink := preload("res://scripts/battle/ink.gd")
+const Space := preload("res://scripts/battle/space.gd")
 
 const SEAT_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("3f8a3c"), Color("c98a1f")]
 const TEAM_NAMES := ["藍隊", "紅隊"]
 const TEAM_COLORS := [Color("2f6fb8"), Color("b83a2c"), Color("2a93a6"), Color("cf6a22")]      # 2v2：同隊同色系
 const TERRAIN_KEYS := ["fire", "water", "wood", "wind", "earth", "plague", "holy", "dark", "arcane", "trick", "dream", "fallen", "active", "dead"]
+const DAIS_R := 1.36                 # 英雄腳下高台的半徑
 const PAPER := Color(0.898, 0.843, 0.714)
 const PAPER_SICK := Color(0.80, 0.82, 0.60)
 
@@ -184,11 +186,13 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var outward := Vector3(cos(ang), 0, sin(ang))
 		var forward := -outward
 		var right := Vector3(-outward.z, 0, outward.x)
-		var row_r := 2.75 if n == 2 else (3.8 if n == 3 else 4.15)
-		var hero_r := (6.0 if k == 0 else 6.1) if n == 2 else (6.9 if n == 3 else 7.0)
+		var flank := k > 0 and n > 2 and absf(outward.x) > 0.3                     # 左右兩側的座位
+		var row_r := 2.75 if n == 2 else (3.8 if n == 3 else (4.4 if flank else 4.15))
+		var hero_r := (6.0 if k == 0 else 6.1) if n == 2 else (6.9 if n == 3 else (7.35 if flank else 7.0))
 		var dais := 0.35 if k == 0 else (0.95 if n == 2 else 0.65)     # 高台：讓英雄不被前排召喚物擋住
 		var gap := 1.75 if n == 2 else (1.6 if n == 3 else 1.5)
-		var stagger := 0.0 if k == 0 or n == 2 or absf(outward.x) < 0.3 else 0.62   # 側邊玩家交錯排列，避免前後遮擋
+		# 側邊玩家排成朝場中凸的弧：前後才不會互相遮擋、兩端離轉角的鄰家遠一點、每一隻往前撲都不用擠過旁邊的人
+		var stagger := [0.40, 0.02, -0.30, 0.02, 0.40] if flank else [0.0, 0.0, 0.0, 0.0, 0.0]
 		var hero_at := outward * hero_r
 		if k == 0:                         # 自己的英雄站在左側，像越過肩膀看出去，不擋住場上的召喚物
 			hero_at = outward * (4.3 if n == 2 else 6.5) - right * (4.9 if n == 2 else 4.6) * signf(right.x)
@@ -196,7 +200,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var shift := 0.60 * signf(right.x) if k == 0 and n == 2 else 0.0      # 站滿五隻時，最左邊那隻才不會貼著自己的英雄
 		for i in 5:
 			var off := (i - 2) * gap + shift
-			slots.append(outward * (row_r + (stagger if i % 2 == 1 else -stagger * 0.4)) + right * off)
+			slots.append(outward * (row_r + float(stagger[i])) + right * off)
 		var devs := []
 		for i in 4:
 			var side := -1.0 if i % 2 == 0 else 1.0
@@ -208,7 +212,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 				devs.append(outward * (hero_r - 0.3 - lvl * 0.95) + right * side * dx)
 		var z := {
 			"seat": seat, "angle": ang, "outward": outward, "forward": forward, "right": right,
-			"hero_pos": hero_at + Vector3(0, dais, 0), "slots": slots, "device_slots": devs,
+			"hero_pos": hero_at + Vector3(0, dais, 0), "slots": slots, "gap": gap, "device_slots": devs,
 			"color": seat_color(seat, seat_count),
 			"target": {}, "current": {}, "emitters": {},
 		}
@@ -248,17 +252,46 @@ func zone_of(seat: int) -> Dictionary:
 	return {}
 
 
+## 場地上會擋路的東西：英雄的高台、長出來的地形物件
+func solids() -> Array:
+	var out := []
+	for z in zones:
+		var h: Vector3 = z["hero_pos"]
+		out.append(Space.drum(Vector3(h.x, 0, h.z), DAIS_R, h.y, "dais"))
+		out.append_array(z["props"].solids())
+	return out
+
+
 func slot_position(seat: int, index: int, count: int) -> Vector3:
+	return _slot_at(zone_of(seat), index - (count - 1) / 2.0 + 2.0)
+
+
+## 一排召喚物各站哪裡。halves 是每一隻往左右伸多寬：體型大的多留一點，才不會穿過旁邊那隻
+func row_positions(seat: int, halves: Array) -> Array:
 	var z := zone_of(seat)
+	if halves.is_empty() or z.is_empty():
+		return []
+	var gap: float = z["gap"]
+	var xs := [0.0]
+	for i in range(1, halves.size()):
+		xs.append(float(xs[-1]) + maxf(gap, float(halves[i - 1]) + float(halves[i]) + 0.08))
+	var span: float = xs[-1]
+	var most := gap * 4.0 + (0.7 if zones.size() == 2 else 0.35)
+	var least := gap * (halves.size() - 1)
+	if span > most:                                    # 站不下：只壓縮多留的部分，數字才不會疊在一起
+		var k := (most - least) / (span - least)
+		for i in xs.size():
+			xs[i] = i * gap + (float(xs[i]) - i * gap) * k
+		span = most
+	return xs.map(func(x): return _slot_at(z, 2.0 + (float(x) - span * 0.5) / gap))
+
+
+func _slot_at(z: Dictionary, f: float) -> Vector3:
 	if z.is_empty():
 		return Vector3.ZERO
 	var slots: Array = z["slots"]
-	# 置中排列
-	var start := 2 - (count - 1) / 2.0
-	var f := clampf(start + index, 0, 4)
-	var lo := int(floor(f))
-	var hi := mini(lo + 1, 4)
-	return (slots[lo] as Vector3).lerp(slots[hi], f - lo)
+	var lo := clampi(floori(f), 0, 3)
+	return (slots[lo] as Vector3).lerp(slots[lo + 1], f - lo)
 
 
 func _build_zone_emitters(z: Dictionary) -> void:

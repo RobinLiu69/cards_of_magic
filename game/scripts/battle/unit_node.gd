@@ -5,6 +5,8 @@ extends Node3D
 const Ink := preload("res://scripts/battle/ink.gd")
 const ModelLib := preload("res://scripts/battle/model_lib.gd")
 const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
+const Body := preload("res://scripts/battle/body.gd")
+const Space := preload("res://scripts/battle/space.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const VFX := preload("res://scripts/battle/vfx.gd")
 const MARK := preload("res://shaders/mark.gdshader")
@@ -24,6 +26,7 @@ var kind := "summon"      # summon / hero / device
 var info := {}
 var team_color := Color.WHITE
 var facing := Vector3.FORWARD
+var home_yaw := 0.0
 var palette := "arcane"
 
 var holder: Node3D        # 模型外層（攻擊位移用）
@@ -33,6 +36,7 @@ var anim: Node
 var mark: MeshInstance3D
 var mark_mat: ShaderMaterial
 var mesh_node: MeshInstance3D
+var shape := {}                    # 身體實際佔多少空間（body.gd）：{"idle", "strike"}
 var pickable := true               # 倒下或散去時不能點
 var _half_width := 0.5
 var _mark_r := 0.92
@@ -60,6 +64,7 @@ var hover_on := false
 var time := 0.0
 var _hi := Color(1, 1, 1, 0)
 var _flash_tw: Tween
+var _step_tw: Tween
 
 
 func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> void:
@@ -87,6 +92,7 @@ func setup(data: Dictionary, unit_kind: String, color: Color, face: Vector3) -> 
 	anim = CreatureAnim.new()
 	add_child(anim)
 	anim.setup(d)
+	shape = Body.of(card_id, d, anim)
 	_face(face)
 	_build_mark()
 	_build_plate()
@@ -107,7 +113,8 @@ func _face(face: Vector3) -> void:
 	if flat.length() < 0.01:
 		return
 	# 模型面向 -Z；讓 -Z 對準 face
-	holder.rotation.y = atan2(-flat.x, -flat.z)
+	home_yaw = atan2(-flat.x, -flat.z)
+	holder.rotation.y = home_yaw
 
 
 func _build_mark() -> void:
@@ -239,11 +246,11 @@ func _build_status() -> void:
 	bubble_mat.shader = WARD
 	bubble.material_override = bubble_mat
 	bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var br := maxf(0.72, height * 0.56)
-	bubble.scale = Vector3(minf(br * 0.95, 0.95), br, minf(br * 0.95, 0.95))
-	bubble.position = Vector3(0, height * 0.5, 0)
+	var egg: Dictionary = shape["idle"]["egg"]           # 剛好包住身體
+	bubble.scale = (egg["semi"] as Vector3) * 1.03
+	bubble.position = egg["mid"]
 	bubble.visible = false
-	add_child(bubble)
+	holder.add_child(bubble)
 
 
 # ---------------------------------------------------------------- 滑鼠判定（見 picker.gd）
@@ -406,9 +413,9 @@ func _set_chained(on: bool) -> void:
 	var d := ModelLib.make("pl_chain", "ink")
 	chains = d["root"]
 	chains.set_meta("mats", d["mats"])
-	var k := clampf(height * 0.62, 0.6, 1.2)
-	chains.scale = Vector3(k * 0.95, k, k * 0.95)
-	chains.position = Vector3(0, height * 0.12, 0)
+	var ring: Dictionary = shape["idle"]["ring"]           # 繞在身體外面
+	chains.scale = Vector3(maxf(ring["semi"].x / 0.68, 0.55), clampf(height * 0.62, 0.6, 1.2), maxf(ring["semi"].z / 0.60, 0.55))
+	chains.position = Vector3(0, height * 0.12, ring["mid"].z)
 	holder.add_child(chains)
 
 
@@ -423,7 +430,7 @@ func _set_flaw(on: bool) -> void:
 	var d := ModelLib.make("pl_flaw", "fallen")
 	flaw = d["root"]
 	flaw.scale = Vector3.ONE * clampf(height * 0.42, 0.45, 0.8)
-	flaw.position = Vector3(0.06, height * 0.52, -0.62)
+	flaw.position = Vector3(0.06, height * 0.52, -Body.reach(shape["idle"], height * 0.52, 0) - 0.16)
 	flaw.rotation_degrees = Vector3(0, 0, 9)
 	holder.add_child(flaw)
 
@@ -483,6 +490,21 @@ func cast_position() -> Vector3:
 	return center_position() + f * 0.4
 
 
+## 站在原位時佔的空間（space.gd 的「實體」）
+func solid() -> Dictionary:
+	return Space.solid(global_position, home_yaw, scale.x, shape["idle"], uid)
+
+
+## 往左右伸多寬：排隊時留空間用
+func half_width() -> float:
+	return float(shape["idle"]["side"]) * scale.x
+
+
+## 從某個方向打過來時，打在身體表面的哪一點
+func surface_from(from: Vector3) -> Vector3:
+	return Space.enter(solid(), from, center_position())
+
+
 # ---------------------------------------------------------------- 動畫
 
 func _process(delta: float) -> void:
@@ -512,33 +534,66 @@ func appear(speed := 1.0) -> void:
 	tw.tween_callback(func(): status_label.visible = true).set_delay(0.6 / speed)
 
 
-## 近戰撲擊：await 到命中的瞬間（之後自己回位）
-func lunge(target: Vector3, speed := 1.0, ranged := false) -> void:
-	var start := Vector3.ZERO
-	var dir := (target - global_position) / maxf(scale.x, 0.01)
-	dir.y = 0
-	var local_dir := dir.normalized()
-	var dist := dir.length()
-	# 轉向目標
-	var home := holder.rotation.y
-	var aim := home + wrapf(atan2(-local_dir.x, -local_dir.z) - home, -PI, PI)
-	var turn := create_tween()
-	turn.tween_property(holder, "rotation:y", aim, 0.12 / speed)
-	turn.tween_interval(0.4 / speed)
-	turn.tween_property(holder, "rotation:y", home, 0.25 / speed)
+## 站在原位用射的：飄在空中的，還有塔、弩砲、雕像這些沒有腳的
+func shoots() -> bool:
+	return floating or anim.rig == "object"
+
+
+## 攻擊動作伸到最遠的那一刻，與撲擊的路線（見 space.gd 的 pounce）
+func plan_strike(foe, solids: Array, limit: float) -> Dictionary:
+	return Space.pounce(solid(), shape["strike"], facing, foe.solid(), foe.facing, solids, limit)
+
+
+## 近戰撲擊：沿著算好的路線衝過去，擋路的從頭上跳過去；await 到碰到對方的瞬間，之後自己原路退回來
+func lunge(path: Dictionary, speed := 1.0) -> void:
+	var from: Vector3 = path["from"]
+	var windup := 0.13 / speed
+	var go := clampf(0.11 + float(path["length"]) * 0.016 + float(path["rise"]) * 0.05, 0.17, 0.40) / speed
+	anim.play("attack", (windup + go) / Body.strike_at(anim.rig))
+	if _step_tw != null and _step_tw.is_valid():
+		_step_tw.kill()
+	var crouch := -Vector3(facing.x, 0, facing.z).normalized() * 0.12
+	_step_tw = create_tween()
+	_step_tw.tween_property(holder, "position", crouch, windup).set_ease(Tween.EASE_OUT)
+	_step_tw.parallel().tween_property(holder, "rotation", Vector3(0, holder.rotation.y + wrapf(home_yaw - holder.rotation.y, -PI, PI), 0), windup)
+	var leap: bool = path["rise"] > 0.6
+	_step_tw.tween_method(_on_path.bind(path, crouch), 0.0, 1.0, go).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_SINE if leap else Tween.TRANS_QUAD)
+	_step_tw.tween_interval(0.07 / speed)
+	_step_tw.tween_method(_on_path.bind(path, Vector3.ZERO), 1.0, 0.0, clampf(go * 1.25, 0.30 / speed, 0.46 / speed)).set_ease(Tween.EASE_IN_OUT if leap else Tween.EASE_OUT).set_trans(Tween.TRANS_SINE if leap else Tween.TRANS_CUBIC)
+	_step_tw.tween_callback(func():
+		holder.position = Vector3.ZERO
+		holder.rotation = Vector3(0, home_yaw, 0))
+	await get_tree().create_timer(windup + go, false).timeout
+
+
+## 路線上 t（0–1）的樣子；躍起時身體順著弧線抬頭、低頭
+func _on_path(t: float, path: Dictionary, crouch: Vector3) -> void:
+	var p := Space.pose(path, t)
+	var at: Vector3 = p["at"]
+	var lift: Vector3 = at - path["from"]
+	holder.position = lift / scale.x + crouch * (1.0 - smoothstep(0.0, 0.3, t))
+	var q: Vector3 = Space.pose(path, minf(t + 0.04, 1.0))["at"] - Space.pose(path, minf(t + 0.04, 1.0) - 0.04)["at"]
+	var tilt := clampf(atan2(q.y, Vector2(q.x, q.z).length()) * 0.45, -0.42, 0.42) * (1.0 - smoothstep(0.75, 1.0, t))
+	var most := asin(clampf(lift.y / (float(shape["idle"]["r"]) * scale.x), 0.0, 1.0))      # 離地不夠高就別斜太多，不然腳會插進地板
+	most = minf(most, Space.lean(path, t))
+	holder.rotation = Vector3(clampf(tilt, -most, most), p["yaw"], 0)
+
+
+## 遠程攻擊的出手動作：await 到投射物離手
+func shoot(target: Vector3, speed := 1.0) -> void:
+	var v := target - global_position
+	var most := clampf(1.35 - half_width(), 0.0, 0.6)           # 翅膀寬的不轉身，免得掃到旁邊的人
+	var turn := clampf(wrapf(atan2(-v.x, -v.z) - home_yaw, -PI, PI), -most, most)
+	anim.play("cast", 0.62 / speed)
 	var tw := create_tween()
-	if ranged:
-		anim.play("cast", 0.62 / speed)
-		tw.tween_property(holder, "position", start - local_dir * 0.2 + Vector3(0, 0.15, 0), 0.16 / speed).set_ease(Tween.EASE_OUT)
-		tw.tween_property(holder, "position", start, 0.22 / speed)
-		await get_tree().create_timer(0.2 / speed, false).timeout
-		return
-	anim.play("attack", 0.72 / speed)
-	var reach := maxf(dist - 0.95, dist * 0.55)
-	tw.tween_property(holder, "position", start - local_dir * 0.3, 0.13 / speed).set_ease(Tween.EASE_OUT)
-	tw.tween_property(holder, "position", start + local_dir * reach + Vector3(0, 0.12, 0), 0.17 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.tween_property(holder, "position", start, 0.32 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_delay(0.08 / speed)
-	await get_tree().create_timer(0.3 / speed, false).timeout
+	tw.tween_property(holder, "rotation:y", home_yaw + turn, 0.12 / speed)
+	tw.tween_interval(0.35 / speed)
+	tw.tween_property(holder, "rotation:y", home_yaw, 0.25 / speed)
+	if floating:
+		var hop := create_tween()
+		hop.tween_property(holder, "position", Vector3(facing.x, 0, facing.z).normalized() * -0.15 + Vector3(0, 0.12, 0), 0.16 / speed).set_ease(Tween.EASE_OUT)
+		hop.tween_property(holder, "position", Vector3.ZERO, 0.22 / speed)
+	await get_tree().create_timer(0.2 / speed, false).timeout
 
 
 func cast(speed := 1.0) -> void:
@@ -582,7 +637,7 @@ func die(speed := 1.0) -> void:
 	anim.play("hit")
 	var tw := create_tween().set_parallel(true)
 	_form(1.0, 0.0, 0.75 / speed, tw).set_delay(0.08 / speed)
-	tw.tween_property(holder, "position:y", -0.12, 0.8 / speed).set_ease(Tween.EASE_IN)
+	tw.tween_property(holder, "scale", Vector3(1.05, 0.88, 1.05), 0.8 / speed).set_ease(Tween.EASE_IN)      # 塌下去，但腳還在地面上
 	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("gone", v), 0.0, 1.0, 0.45 / speed).set_delay(0.35 / speed)
 	await tw.finished
 
@@ -609,15 +664,14 @@ func fall(speed := 1.0) -> void:
 	tw.tween_method(func(v: float): mark_mat.set_shader_parameter("team", team_color.lerp(Color(0.45, 0.42, 0.42), v)), 0.0, 1.0, 0.8 / speed)
 
 
-## 往旁邊跳開，再跳回原位
-func dodge(speed := 1.0) -> void:
-	var base := holder.position
-	var side := base + Vector3(-1.5, 0, 0.25)
+## 往旁邊跳開、落在地上，再跳回原位。away 是落腳的地方（世界座標）
+func dodge(away: Vector3, speed := 1.0) -> void:
+	var side := (away - global_position) / maxf(scale.x, 0.01)
 	var tw := create_tween()
 	tw.tween_interval(0.12 / speed)
-	for leg in [[base, side, 0.34, 0.0], [side, base, 0.40, 0.75]]:
+	for leg in [[Vector3.ZERO, side, 0.34, 0.0], [side, Vector3.ZERO, 0.40, 0.75]]:
 		tw.tween_interval(float(leg[3]) / speed)
-		tw.tween_method(func(k: float): holder.position = (leg[0] as Vector3).lerp(leg[1], smoothstep(0.0, 1.0, k)) + Vector3(0, sin(k * PI) * 0.8, 0), 0.0, 1.0, float(leg[2]) / speed)
+		tw.tween_method(func(k: float): holder.position = (leg[0] as Vector3).lerp(leg[1], smoothstep(0.0, 1.0, k)) + Vector3(0, sin(k * PI) * 0.7, 0), 0.0, 1.0, float(leg[2]) / speed)
 
 
 func move_to(pos: Vector3, speed := 1.0) -> void:

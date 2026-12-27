@@ -4,6 +4,7 @@ extends Node3D
 
 const Ink := preload("res://scripts/battle/ink.gd")
 const ModelLib := preload("res://scripts/battle/model_lib.gd")
+const Space := preload("res://scripts/battle/space.gd")
 const CreatureAnim := preload("res://scripts/battle/creature_anim.gd")
 
 const PER_KEY := 8
@@ -79,8 +80,20 @@ func _spawn(key: String) -> void:
 			node.add_child(an)
 			an.setup(d)
 			an.set_process(false)
-		list.append({"node": node, "order": i, "pos": pos, "size": rng.randf_range(0.8, 1.15), "mats": d["mats"], "anim": an, "s": -1.0})
+		list.append({"node": node, "order": i, "pos": pos, "size": rng.randf_range(0.8, 1.15), "mats": d["mats"], "anim": an, "s": -1.0, "box": (d["mesh"] as MeshInstance3D).mesh.get_aabb()})
 	props[key] = list
+
+
+## 已經長出來的物件佔的空間（見 space.gd）
+func solids() -> Array:
+	var out := []
+	for key in props:
+		for p in props[key]:
+			if p["s"] > 0.35:
+				var b: AABB = p["box"]
+				var k: float = p["size"]
+				out.append(Space.drum(p["pos"], maxf(b.size.x, b.size.z) * 0.42 * k, b.end.y * k))
+	return out
 
 
 ## 在自己的扇形區域裡找空位：避開召喚位、英雄、裝置與其他物件
@@ -98,7 +111,7 @@ func _find_spot():
 			continue
 		var ok := true
 		for s in zone["slots"]:
-			if p.distance_to(s) < 1.30:
+			if p.distance_to(s) < 1.65:
 				ok = false
 				break
 		if ok:

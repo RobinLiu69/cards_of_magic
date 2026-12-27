@@ -6,6 +6,7 @@ extends RefCounted
 const Ink := preload("res://scripts/battle/ink.gd")
 const ModelLib := preload("res://scripts/battle/model_lib.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
+const Space := preload("res://scripts/battle/space.gd")
 const PIGMENT := preload("res://shaders/pigment.gdshader")
 const RUNE := preload("res://shaders/rune.gdshader")
 const WARD := preload("res://shaders/ward.gdshader")
@@ -21,6 +22,8 @@ static var _ramp: GradientTexture1D
 var root: Node3D
 var speed := 1.0
 var shake_request := 0.0
+var bodies := Callable()             # func() -> Array：場上所有會擋路的東西（見 space.gd），特效才不會穿過去
+var arena_r := 9.0
 var on_impact := Callable()          # func(pos, 強度)：讓場地的結界與學生有反應
 
 
@@ -160,6 +163,8 @@ func flash_light(pos: Vector3, pal: String, energy := 5.0, rng := 5.0, dur := 0.
 func thing(id: String, pal: String, pos: Vector3, scl := 1.0, form := 1.0) -> Dictionary:
 	var d := ModelLib.make(id, pal, 2.0)
 	var n: Node3D = d["root"]
+	n.set_meta("fx", id)
+	n.set_meta("mesh", d["mesh"])
 	root.add_child(n)
 	n.global_position = pos
 	n.scale = Vector3.ONE * scl
@@ -172,6 +177,65 @@ func thing(id: String, pal: String, pos: Vector3, scl := 1.0, form := 1.0) -> Di
 func _form(d: Dictionary, from: float, to: float, dur: float, tw: Tween) -> MethodTweener:
 	var mats: Array = d["mats"]
 	return tw.tween_method(func(v: float): ModelLib.set_param(mats, "form", v), from, to, dur / speed)
+
+
+func _solids() -> Array:
+	return bodies.call() if bodies.is_valid() else []
+
+
+## 誰站在這裡；特效的大小照著身體調整。沒有人是 null
+func _who(pos: Vector3):
+	return Space.standing(_solids(), pos)
+
+
+## 套在身體外面的橢圓：回傳一個節點，裡面半徑 1 的東西放大後剛好繞著身體（再多留 pad），但不擠到旁邊的人
+func _cage(pos: Vector3, pad: float, radius: float) -> Node3D:
+	var n := Node3D.new()
+	root.add_child(n)
+	n.global_position = pos
+	var s = _who(pos)
+	var wide := Vector3(radius, 1, radius)
+	var yaw := 0.0
+	if s != null:
+		var w := Space.wrap(s, "ring")
+		n.global_position = Vector3(w["mid"].x, pos.y, w["mid"].z)
+		yaw = w["yaw"]
+		wide = Vector3(maxf(w["semi"].x + pad, 0.55), 1, maxf(w["semi"].z + pad, 0.55))
+	for o in _solids():
+		if o["rows"].is_empty() or (s != null and o["who"] == s["who"]):
+			continue
+		var v: Vector3 = o["at"] - n.global_position
+		v.y = 0.0
+		var far := v.length()
+		if far > 3.2 or far < 0.1:
+			continue
+		var free := maxf(far - Space.reach(o, pos.y, pos.y + 1.6, Space.bearing(-v)) - 0.03, 0.5)
+		var dir := v.rotated(Vector3.UP, -yaw) / far
+		if absf(dir.x) > 0.5:
+			wide.x = minf(wide.x, free / absf(dir.x))
+		if absf(dir.z) > 0.5:
+			wide.z = minf(wide.z, free / absf(dir.z))
+	n.rotation.y = yaw
+	n.scale = wide
+	return n
+
+
+## 誰的身體前面、朝鏡頭那一側，放得下半徑 r 的位置
+func _before(s: Dictionary, r: float) -> Vector3:
+	var best: Vector3 = s["at"]
+	var least := INF
+	var side := 1.0 if s["at"].x < 0.0 else -1.0
+	for a in [0.35, 0.0, -0.35, 0.8, -0.8, 1.2]:
+		var out := Vector3(0, 0, 1).rotated(Vector3.UP, a * side)
+		var p: Vector3 = s["at"] + out * (Space.reach(s, s["at"].y, s["at"].y + 2.6, Space.bearing(out)) + r)
+		var cost := absf(a - 0.35) * 0.2
+		for o in _solids():
+			if not o["rows"].is_empty() and o["who"] != s["who"]:
+				cost += maxf(o["r"] + r - Vector2(p.x - o["at"].x, p.z - o["at"].z).length(), 0.0)
+		if cost < least:
+			least = cost
+			best = p
+	return best
 
 
 static func _aim(n: Node3D, dir: Vector3) -> void:
@@ -194,7 +258,10 @@ func _decal(pos: Vector3, pal: String, radius: float, style: int, y := 0.04) -> 
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
-	mi.global_position = Vector3(pos.x, maxf(pos.y, 0.0) + y, pos.z)
+	var ground := Space.floor_at(_solids(), pos)             # 高台上的畫在台面上，不要被台子蓋住，也不要懸在台子外面
+	if ground > 0.0:
+		radius = minf(radius, 1.24)
+	mi.global_position = Vector3(pos.x, ground + y, pos.z)
 	mi.scale = Vector3(radius, 1, radius)
 	return {"node": mi, "mat": m}
 
@@ -225,8 +292,19 @@ func explosion(pos: Vector3, pal: String, scale := 1.0) -> void:
 	var d := thing("fx_burst", pal, pos - Vector3(0, 0.25 * scale, 0), 0.35 * scale)
 	var n: Node3D = d["root"]
 	n.rotation.y = randf() * TAU
+	var wide := Vector3.ONE * 1.25 * scale
+	var skin := Space.skin(_solids(), pos, 0.8)
+	if not skin.is_empty():                          # 炸在身體表面：尖刺沿著表面攤開，不往身體裡面插，也不掃到旁邊的人
+		var out: Vector3 = skin["out"]
+		var at: Vector3 = skin["s"]["at"]
+		var tall := minf(1.1 * scale, 1.45)
+		var far := minf(Space.reach(skin["s"], pos.y - tall * 0.4, pos.y + tall * 0.7, Space.bearing(out)), Vector2(pos.x - at.x, pos.z - at.z).length() + 0.5)
+		n.global_position = Vector3(at.x, pos.y - 0.3 * tall, at.z) + out * (far + 0.30)
+		n.rotation.y = atan2(out.x, out.z)
+		wide = Vector3(minf(wide.x, 1.05), tall, 0.36)
+		n.scale = wide * 0.3
 	var tw := tween().set_parallel(true)
-	tw.tween_property(n, "scale", Vector3.ONE * 1.25 * scale, 0.26 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.tween_property(n, "scale", wide, 0.26 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	_form(d, 1.0, 0.0, 0.34, tw).set_delay(0.16 / speed)
 	tw.chain().tween_callback(n.queue_free)
 	burst(pos, pal, int(22 * scale), 5.5 * scale, 0.30 * scale, 0.75, Vector3(0, -6, 0))
@@ -241,33 +319,36 @@ func explosion(pos: Vector3, pal: String, scale := 1.0) -> void:
 
 # ---------------------------------------------------------------- 投射物
 
-## 從 from 飛到 to；await 直到抵達。size 為半徑
-func projectile(from: Vector3, to: Vector3, pal: String, size := 0.24, dur := 0.45, arc := 0.8, id := "fx_comet") -> void:
-	var d := thing(id, pal, from, size * 0.3)
+## 從 from 飛到 to；await 直到抵達，回傳命中的點。size 為半徑。to 在誰身上就停在誰的表面，途中擋路的從上面飛過去
+func projectile(from: Vector3, to: Vector3, pal: String, size := 0.24, dur := 0.45, arc := 0.8, id := "fx_comet") -> Vector3:
+	var path := Space.route(from, to, size * 0.9, arc, _solids(), size * (1.0 if id == "fx_comet" else 1.3), size * 0.8)
+	dur *= 1.0 + maxf(path["rise"] - arc, 0.0) * 0.07
+	var d := thing(id, pal, path["start"], size * 0.3)
 	var n: Node3D = d["root"]
 	var tr := ambient(n, pal, 18, 0.45, Vector3(0, 0, 1.2), size * 1.3, Vector3.ZERO, size * 0.5)
 	tr.local_coords = false
 	tr.speed_scale = speed
 	tr.top_level = false
-	var tw := tween().set_parallel(true)
-	tw.tween_property(n, "scale", Vector3.ONE * size, minf(0.12, dur * 0.3) / speed)
+	var tail: float = ModelLib.box(id).end.z
+	var tw := tween()
 	tw.tween_method(func(t: float):
 		if is_instance_valid(n):
-			var p := from.lerp(to, t) + Vector3(0, sin(t * PI) * arc, 0)
-			var t2 := minf(t + 0.04, 1.0) if t < 0.98 else t - 0.04
-			var q := from.lerp(to, t2) + Vector3(0, sin(t2 * PI) * arc, 0)
+			var p := Space.along(path, t)
 			n.global_position = p
-			_aim(n, (q - p) if t < 0.98 else (p - q)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			_aim(n, Space.along(path, minf(t + 0.03, 1.0)) - Space.along(path, minf(t + 0.03, 1.0) - 0.03))
+			var big := size * minf(0.3 + t * 3.0, 1.0)
+			n.scale = Vector3(big, big, minf(big, (p.distance_to(path["start"]) + 0.12) / tail)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)      # 尾巴只拖到出手的地方，不穿回施法者身體裡
 	await tw.finished
 	if is_instance_valid(n):
 		(d["mesh"] as MeshInstance3D).visible = false
 		tr.emitting = false
 		free_later(n, 0.5)
+	return path["hit"]
 
 
-## 多發投射物（奧術飛彈等），每發間隔 gap；await 直到最後一發抵達
 ## 一張牌背朝上的牌打著轉飛過去
 func card_fly(from: Vector3, to: Vector3, pal: String, dur := 0.55) -> void:
+	var path := Space.route(from, to, 0.4, 0.9, _solids())
 	var s := Sprite3D.new()
 	s.texture = preload("res://assets/textures/card_back.webp")
 	s.pixel_size = 0.95 / s.texture.get_height()
@@ -276,13 +357,12 @@ func card_fly(from: Vector3, to: Vector3, pal: String, dur := 0.55) -> void:
 	s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	s.render_priority = 5
 	root.add_child(s)
-	s.global_position = from
-	burst(from, "paper", 8, 2.0, 0.14, 0.5, Vector3(0, -3, 0))
-	var mid := (from + to) * 0.5 + Vector3(0, 1.8, 0)
+	s.global_position = path["start"]
+	burst(path["start"], "paper", 8, 2.0, 0.14, 0.5, Vector3(0, -3, 0))
 	var tw := tween()
 	tw.tween_method(func(v: float):
 		if is_instance_valid(s):
-			s.global_position = from.lerp(mid, v).lerp(mid.lerp(to, v), v)
+			s.global_position = Space.along(path, v)
 			s.rotation.z = v * TAU
 			s.scale = Vector3.ONE * lerpf(1.0, 0.55, v), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_SINE)
 	await wait(dur)
@@ -291,6 +371,7 @@ func card_fly(from: Vector3, to: Vector3, pal: String, dur := 0.55) -> void:
 	burst(to, pal, 14, 2.4, 0.18, 0.6)
 
 
+## 多發投射物（奧術飛彈等），每發間隔 gap；await 直到最後一發抵達
 func volley(from: Vector3, targets: Array, pal: String, gap := 0.12, size := 0.2, dur := 0.4, id := "fx_dart") -> void:
 	for i in targets.size():
 		var to: Vector3 = targets[i]
@@ -302,19 +383,49 @@ func volley(from: Vector3, targets: Array, pal: String, gap := 0.12, size := 0.2
 			await wait(gap)
 
 
-## 奧術波動：貼地橫掃的新月
+## 奧術波動：斜斜飛出去的新月，砍在目標的表面上碎開；越靠近越窄，才不會掃到旁邊的人
 func crescent(from: Vector3, to: Vector3, pal: String, width := 1.6, dur := 0.32) -> void:
 	var a := Vector3(from.x, maxf(from.y, 0.6), from.z)
-	var d := thing("fx_crescent", pal, a, width * 0.3)
+	width = minf(width, 1.05)
+	var path := Space.route(a, to, 0.75 * width, 0.0, _solids(), 0.62 * width, 1.1 * width)
+	dur *= 1.0 + maxf(path["rise"], 0.0) * 0.08
+	var d := thing("fx_crescent", pal, path["start"], width * 0.3)
 	var n: Node3D = d["root"]
-	_aim(n, Vector3(to.x - a.x, (to.y - a.y) * 0.9, to.z - a.z))
-	n.rotate_object_local(Vector3(0, 0, 1), deg_to_rad(randf_range(-22, 22)))
-	var over := (to - a).normalized() * 1.2
+	var roll := deg_to_rad(randf_range(62, 72)) * (1.0 if randf() < 0.5 else -1.0)
+	var tw := tween()
+	tw.tween_method(func(t: float):
+		if is_instance_valid(n):
+			n.global_position = Space.along(path, t)
+			_aim(n, Space.along(path, minf(t + 0.03, 1.0)) - Space.along(path, minf(t + 0.03, 1.0) - 0.03))
+			n.rotate_object_local(Vector3(0, 0, 1), roll)
+			n.scale = Vector3.ONE * lerpf(width * 0.3, width, minf(t * 1.6, 1.0)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(n, "scale", Vector3(1.1, 1.1, 0.25) * width, 0.18 / speed).set_ease(Tween.EASE_OUT)
+	_form(d, 1.0, 0.0, 0.18, tw.parallel())
+	tw.tween_callback(n.queue_free)
+	await wait(dur)
+
+
+## 貼著身體表面劃過去的一刀。at：身體表面上被砍到的點；out：表面朝外的方向；side：從哪一邊劃過來（1 或 -1）
+func slash(at: Vector3, out: Vector3, pal: String, width := 1.1, dur := 0.2, side := 1.0) -> void:
+	out = Vector3(out.x, 0, out.z).normalized()
+	var skin := Space.skin(_solids(), at)
+	if not skin.is_empty():                          # 手和武器伸出來的地方，刀要離遠一點
+		var mid: Vector3 = skin["s"]["at"]
+		at = Vector3(mid.x, at.y, mid.z) + out * Space.reach(skin["s"], at.y - 0.6, at.y + 0.8, Space.bearing(out))
+		if at.y < 2.0 and mid.y < 0.1:
+			width = minf(width, 0.85)
+	var across := out.cross(Vector3.UP) * side
+	var d := thing("fx_crescent", pal, at, width * 0.5)
+	var n: Node3D = d["root"]
+	var from := at + out * 0.28 + across * 0.40 + Vector3(0, 0.28, 0)      # 左右站著別人：刀刃直立、橫著掃過去，兩邊不要超出太多
+	var to := at + out * 0.20 - across * 0.40 + Vector3(0, 0.02, 0)
+	n.global_position = from
+	_aim(n, to - from)
+	n.rotate_object_local(Vector3(0, 0, 1), PI * 0.5 - 0.2 * side)      # 刀刃立起來，跟身體表面平行
 	var tw := tween().set_parallel(true)
 	tw.tween_property(n, "scale", Vector3.ONE * width, dur * 0.7 / speed).set_ease(Tween.EASE_OUT)
-	tw.tween_property(n, "global_position", to + over * 0.2, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.chain().tween_property(n, "global_position", to + over, 0.2 / speed)
-	_form(d, 1.0, 0.0, 0.2, tw)
+	tw.tween_property(n, "global_position", to, dur / speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	_form(d, 1.0, 0.0, 0.2, tw).set_delay(dur * 0.85 / speed)
 	tw.chain().tween_callback(n.queue_free)
 	await wait(dur)
 
@@ -331,67 +442,139 @@ func magic_circle(pos: Vector3, pal: String, radius := 1.2, dur := 1.0) -> void:
 	tw.chain().tween_callback(d["node"].queue_free)
 
 
+## 光柱：中間的光從頭頂上方照下來，外圈的光帶繞著身體轉
 func pillar(pos: Vector3, pal: String, radius := 0.7, dur := 1.0, height := 12.0) -> void:
-	var d := thing("fx_pillar", pal, pos + Vector3(0, height * 0.6, 0))
+	var s = _who(pos)
+	if s == null:                                    # 腳下沒有人：縮到旁邊的人之間塞得下
+		for o in _solids():
+			if not o["rows"].is_empty():
+				radius = clampf(Vector2(pos.x - o["at"].x, pos.z - o["at"].z).length() - o["r"] * 0.7, 0.3, radius)
+	var cage := _cage(pos, 0.10, radius)
+	var wide := cage.scale
+	var foot := pos.y if s == null else float(s["top"]) + 0.12      # 光柱粗的那一根停在頭頂，不從身體中間穿過去
+	var d := thing("fx_pillar", pal, pos)
 	var n: Node3D = d["root"]
-	var sy := height / 8.0
-	n.scale = Vector3(radius * 0.4, sy, radius * 0.4)
+	n.reparent(cage, false)
+	n.position = Vector3(0, height * 0.6, 0)
+	n.scale = Vector3(0.4, height / 8.0, 0.4)
 	var tw := tween().set_parallel(true)
-	tw.tween_property(n, "global_position", pos, 0.16 / speed).set_ease(Tween.EASE_IN)
-	tw.tween_property(n, "scale", Vector3(radius, sy, radius), dur * 0.3 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.tween_property(n, "position:y", foot - pos.y, 0.16 / speed).set_ease(Tween.EASE_IN)
+	tw.tween_property(n, "scale", Vector3(1.0, height / 8.0, 1.0), dur * 0.3 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	tw.tween_property(n, "rotation:y", TAU * 0.8, dur / speed)
-	tw.tween_property(n, "scale", Vector3(0.02, sy, 0.02), dur * 0.35 / speed).set_delay(dur * 0.65 / speed).set_ease(Tween.EASE_IN)
-	tw.chain().tween_callback(n.queue_free)
+	tw.tween_property(n, "scale", Vector3(0.02, height / 8.0, 0.02), dur * 0.35 / speed).set_delay(dur * 0.65 / speed).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(cage.queue_free)
+	if s != null:
+		_ribbons(pos, pal, wide, foot - pos.y, dur)
 	burst(pos + Vector3(0, 0.3, 0), pal, 22, 3.2, 0.22, 1.1, Vector3(0, 2.0, 0), 45.0, Vector3.UP, radius)
 	flash_light(pos + Vector3(0, 2, 0), pal, 4.0, 6.0, dur)
 	shockwave(Vector3(pos.x, pos.y, pos.z), pal, radius * 2.4, 0.5)
 
 
-## 審判之劍從天而降；await 到插入的瞬間
-func sword_fall(pos: Vector3, pal := "holy", scale := 1.2) -> void:
-	var d := thing("fx_sword", pal, pos + Vector3(0, 7.0, 0), scale)
+## 繞著身體往上轉的光點（光柱照在人身上時）
+func _ribbons(pos: Vector3, pal: String, wide: Vector3, height: float, dur: float) -> void:
+	var cage := _cage(pos, 0.12, maxf(wide.x, wide.z))
+	for i in 6:
+		var d := ModelLib.make("fx_shard", pal, 1.6)
+		var n: Node3D = d["root"]
+		cage.add_child(n)
+		(d["mesh"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var a := TAU * i / 6.0
+		var k := Vector3(0.24 / cage.scale.x, 0.42, 0.24 / cage.scale.z)
+		n.scale = k
+		var tw := tween().set_parallel(true)
+		tw.tween_method(func(t: float): n.position = Vector3(cos(a + t * 5.0), t * height + 0.05, sin(a + t * 5.0)), 0.0, 1.0, dur / speed).set_delay(i * 0.03 / speed)
+		tw.tween_property(n, "scale", k * 0.1, 0.2 / speed).set_delay(dur * 0.85 / speed)
+	free_later(cage, dur + 0.25)
+
+
+## 審判之劍從天而降，插在目標跟前（劍身貼著表面，不從身體中間穿過去）；await 到插入的瞬間，回傳身體上被劈中的點
+func sword_fall(pos: Vector3, pal := "holy", scale := 1.2) -> Vector3:
+	var at := pos
+	var hit := pos + Vector3(0, 0.8, 0)
+	var yaw := randf_range(-0.6, 0.6)
+	var s = _who(pos)
+	if s != null:
+		var side := -1.0 if pos.x > 0.0 else 1.0
+		var out := Vector3(0, 0, -1).rotated(Vector3.UP, s["yaw"] + 0.75 * side)
+		var far := 0.0
+		for i in 12:
+			far = maxf(far, Space.width(s, pos.y + 0.1 + i * 0.3, Space.bearing(out)))
+		at = pos + out * (far + 0.22)
+		hit = Space.enter(s, at + Vector3(0, 0.9, 0), pos + Vector3(0, 0.9, 0))
+		yaw = atan2(out.x, out.z)
+	at.y = Space.floor_at(_solids(), at)
+	var d := thing("fx_sword", pal, at + Vector3(0, 7.0, 0), scale)
 	var n: Node3D = d["root"]
-	n.rotation = Vector3(0, randf_range(-0.6, 0.6), deg_to_rad(10))
+	n.rotation = Vector3(0, yaw, deg_to_rad(5))
 	var tw := tween()
 	tw.tween_interval(0.22 / speed)
-	tw.tween_property(n, "global_position", pos, 0.16 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(n, "global_position", at - Vector3(0, 0.12, 0), 0.16 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_interval(0.45 / speed)
 	_form(d, 1.0, 0.0, 0.4, tw)
 	tw.tween_callback(n.queue_free)
 	await wait(0.38)
+	burst(at + Vector3(0, 0.15, 0), "earth", 10, 3.0, 0.22, 0.6, Vector3(0, -7, 0), 60.0)
+	return hit
 
 
-## 影之手破土而出、握緊、縮回；await 到握緊
+## 影之手破土而出、從四周抓住目標、縮回地底；await 到握緊
 func shadow_hand(pos: Vector3, pal := "warlock", scale := 1.0) -> void:
-	var g := Vector3(pos.x, 0, pos.z)
+	var g := Vector3(pos.x, Space.floor_at(_solids(), pos), pos.z)
 	stain(g, "ink", 0.9 * scale, 2.0)
-	var d := thing("fx_hand", pal, g + Vector3(0, -1.6 * scale, 0), scale)
-	var n: Node3D = d["root"]
-	n.rotation.y = randf() * TAU
-	var tw := tween()
-	tw.tween_property(n, "global_position", g, 0.24 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tw.tween_property(n, "scale", Vector3(scale * 0.7, scale * 1.05, scale * 0.7), 0.12 / speed)
-	tw.tween_interval(0.15 / speed)
-	tw.tween_property(n, "global_position", g + Vector3(0, -1.7 * scale, 0), 0.35 / speed).set_ease(Tween.EASE_IN)
-	tw.tween_callback(n.queue_free)
+	var s = _who(pos)
+	var spots := []                                   # 每隻手：位置、手心朝向的方位、多大
+	if s == null:
+		var free := Space.free_spot(pos, 0.45 * scale, _solids(), arena_r)
+		spots.append([Vector3(free.x, g.y, free.z), randf() * TAU, scale])
+	else:
+		for i in 4:                                   # 前後左右斜角各一隻，隔壁的人站得近，手小一點
+			var b: float = -s["yaw"] + deg_to_rad([38, -38, 142, -142][i])
+			var out := Vector3(sin(b), 0, -cos(b))
+			var far := Space.reach(s, g.y, g.y + 1.0 * scale, b) + 0.30
+			if g.y > 0.0:                                 # 站在高台上：手從台面伸出來，不能長在台子外面
+				far = minf(far, 1.22)
+			spots.append([g + out * far, atan2(out.x, out.z) + PI, (0.62 if g.y <= 0.0 else 0.5) * scale])
+	for i in spots.size():
+		var at: Vector3 = spots[i][0]
+		var k: float = spots[i][2]
+		var d := thing("fx_hand", pal, at + Vector3(0, -1.6 * k, 0), k)
+		var n: Node3D = d["root"]
+		n.rotation.y = float(spots[i][1]) + PI          # 手指往前彎，朝著目標
+		var tw := tween()
+		tw.tween_interval(i * 0.03 / speed)
+		tw.tween_property(n, "global_position", at, 0.22 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		tw.tween_property(n, "scale", Vector3(k * 0.8, k * 1.08, k * 0.8), 0.10 / speed)
+		tw.tween_interval(0.18 / speed)
+		tw.tween_property(n, "global_position", at + Vector3(0, -1.75 * k, 0), 0.32 / speed).set_ease(Tween.EASE_IN)
+		tw.tween_callback(n.queue_free)
 	await wait(0.34)
 
 
 ## 藤蔓繞著目標長上來
 func vine(pos: Vector3, pal := "wood", height := 2.0, dur := 1.0) -> void:
-	var d := thing("fx_vine", pal, Vector3(pos.x, maxf(pos.y, 0.0), pos.z), 1.0, 0.0)
+	var cage := _cage(pos, 0.10, 0.75)
+	var d := thing("fx_vine", pal, pos, 1.0, 0.0)
 	var n: Node3D = d["root"]
-	n.scale = Vector3(1.05, height / 2.0, 1.05)
+	n.reparent(cage, false)
+	n.position = Vector3.ZERO
+	n.scale = Vector3(1.0 / 0.80, height / 2.0, 1.0 / 0.80)          # 模型的藤在半徑 0.72（底）～0.47（頂），葉子再往外一點
 	var tw := tween().set_parallel(true)
 	_form(d, 0.05, 1.0, dur * 0.5, tw)
 	tw.tween_property(n, "rotation:y", PI, dur * 1.3 / speed)
 	_form(d, 1.0, 0.0, dur * 0.35, tw).set_delay(dur * 0.95 / speed)
-	tw.chain().tween_callback(n.queue_free)
+	tw.chain().tween_callback(cage.queue_free)
 	burst(pos + Vector3(0, 0.4, 0), pal, 14, 1.4, 0.18, 1.2, Vector3(0, 0.8, 0), 60.0, Vector3.UP, 0.5)
 
 
-## 道具憑空出現、停一下、再化成墨點散掉（蛋糕、床、門、大眼睛……）。drop > 0 時從天上落下來
-func apparition(id: String, pal: String, pos: Vector3, scale := 1.4, dur := 1.2, yaw := PI, drop := 0.0, sway := 0.10) -> void:
+## 道具憑空出現、停一下、再化成墨點散掉（蛋糕、床、門、大眼睛……）。drop > 0 時從天上落下來。
+## 位置只是大概：會挪到附近放得下的空地；exact 才照給的位置放
+func apparition(id: String, pal: String, pos: Vector3, scale := 1.4, dur := 1.2, yaw := PI, drop := 0.0, sway := 0.10, exact := false) -> Vector3:
+	var box: AABB = ModelLib.box(id)
+	var mid := Vector3(box.get_center().x, 0, box.get_center().z).rotated(Vector3.UP, yaw) * scale       # 有些模型的中心不在原點
+	if not exact:
+		var spot := Space.free_spot(pos, maxf(box.size.x, box.size.z) * 0.5 * scale, _solids(), arena_r)
+		pos = Vector3(spot.x, pos.y, spot.z)
+	pos -= mid
 	var d := thing(id, pal, pos + Vector3(0, drop, 0), scale, 0.0)
 	var n: Node3D = d["root"]
 	n.rotation.y = yaw - sway
@@ -405,15 +588,23 @@ func apparition(id: String, pal: String, pos: Vector3, scale := 1.4, dur := 1.2,
 	_form(d, 1.0, 0.0, 0.32, tw).set_delay(maxf(dur - 0.32, 0.3) / speed)
 	tw.chain().tween_callback(n.queue_free)
 	burst(pos + Vector3(0, 0.5 * scale, 0), pal, 12, 2.0, 0.17, 0.7, Vector3(0, 0.6, 0), 180.0, Vector3.UP, 0.4 * scale)
+	return pos + mid
 
 
 ## 幾張牌在兩點之間灑開（詐術）
 func card_shower(pos: Vector3, pal := "trickster", count := 5, height := 2.0) -> void:
+	var s = _who(pos)
 	for i in count:
-		var d := thing("pl_card" if i % 2 == 0 else "pl_cardr", pal, pos + Vector3(0, 0.3, 0), 0.55)
-		var n: Node3D = d["root"]
 		var a := TAU * i / count + randf() * 0.5
-		var out := pos + Vector3(cos(a) * 1.2, height * randf_range(0.7, 1.0), sin(a) * 1.2)
+		for turn in 6:                               # 旁邊有別人的方向不要撒
+			var there := pos + Vector3(cos(a), 0, sin(a)) * 1.7
+			if _solids().any(func(o): return o["who"] is int and (s == null or o["who"] != s["who"]) and Vector2(there.x - o["at"].x, there.z - o["at"].z).length() < o["r"] + 0.35):
+				a += 0.7
+		var dir := Vector3(cos(a), 0, sin(a))
+		var near: float = 0.3 if s == null else Space.reach(s, pos.y - 0.3, pos.y + height + 0.6, Space.bearing(dir)) + 0.3      # 從身體外面撒出去
+		var d := thing("pl_card" if i % 2 == 0 else "pl_cardr", pal, pos + dir * near + Vector3(0, 0.3, 0), 0.55)
+		var n: Node3D = d["root"]
+		var out := pos + dir * maxf(1.2, near + 0.3) + Vector3(0, height * randf_range(0.7, 1.0), 0)
 		n.rotation = Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.6, 0.6))
 		var tw := tween().set_parallel(true)
 		tw.tween_property(n, "global_position", out, 0.32 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
@@ -424,6 +615,10 @@ func card_shower(pos: Vector3, pal := "trickster", count := 5, height := 2.0) ->
 
 
 func wings(pos: Vector3, pal := "holy", yaw := 0.0, scale := 1.0, dur := 1.0) -> void:
+	var s = _who(pos)
+	if s != null:                                    # 從背後（披風外面）長出來
+		pos += Vector3(0, 0, 1).rotated(Vector3.UP, yaw) * maxf(Space.reach(s, pos.y + 0.3, pos.y + 2.2, Space.bearing(Vector3(0, 0, 1).rotated(Vector3.UP, yaw))) + 0.02, 0.0)
+	pos.y += 0.32 * scale                            # 翅膀下緣不要插進台面
 	var d := thing("fx_wings", pal, pos, scale, 0.0)
 	var n: Node3D = d["root"]
 	n.rotation.y = yaw
@@ -452,6 +647,12 @@ func bubble(pos: Vector3, pal: String, radius := 1.0, dur := 0.9) -> void:
 	root.add_child(mi)
 	mi.global_position = pos
 	mi.scale = Vector3.ONE * radius
+	var s = _who(pos)
+	if s != null:                                    # 剛好包住身體：不露出頭尾，也不擠到旁邊的人
+		var w := Space.wrap(s, "egg")
+		mi.global_position = w["mid"]
+		mi.rotation.y = w["yaw"]
+		mi.scale = (w["semi"] as Vector3) * 1.05
 	var tw := tween()
 	tw.tween_method(func(v: float): m.set_shader_parameter("grow", v), 0.0, 1.0, dur * 0.35 / speed).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(dur * 0.3 / speed)
@@ -460,30 +661,50 @@ func bubble(pos: Vector3, pal: String, radius := 1.0, dur := 0.9) -> void:
 
 
 func tornado(pos: Vector3, pal: String, dur := 1.1, height := 3.0) -> void:
+	var s = _who(pos)
+	var cage := _cage(pos, 0.12, 0.95)
+	if s != null:
+		height = maxf(height, (float(s["top"]) - pos.y) * 1.25)
 	var d := thing("fx_tornado", pal, pos, 1.0, 0.0)
 	var n: Node3D = d["root"]
-	n.scale = Vector3(0.5, height / 3.0, 0.5)
+	n.reparent(cage, false)
+	# 漏斗底下很細，會跟腳交錯：有人在裡面時，放大到腰部以上包得住，底部沉到地面下
+	var k := 1.05 if s == null else 1.55
+	var sink := 0.0 if s == null else -height * 0.45
+	var tall := (height - sink) / 3.0
+	n.position = Vector3(0, sink, 0)
+	n.scale = Vector3(k * 0.5, tall, k * 0.5)
 	var p := ambient(n, pal, 20, 0.7, Vector3(0, 3.0, 0), 0.20, Vector3.ZERO, 0.8, STREAK)
 	p.speed_scale = speed
 	var q := ambient(n, "wood" if pal == "wind" else pal, 10, 0.8, Vector3(0, 2.4, 0), 0.16, Vector3.ZERO, 0.8, LEAF)
 	q.speed_scale = speed
 	var tw := tween().set_parallel(true)
 	_form(d, 0.1, 1.0, 0.25, tw)
-	tw.tween_property(n, "scale", Vector3(1, height / 3.0, 1), 0.35 / speed).set_ease(Tween.EASE_OUT)
+	tw.tween_property(n, "scale", Vector3(k, tall, k), 0.35 / speed).set_ease(Tween.EASE_OUT)
 	tw.tween_property(n, "rotation:y", -TAU * 3.0, (dur + 0.35) / speed)
 	_form(d, 1.0, 0.0, 0.35, tw).set_delay(dur / speed)
 	tw.chain().tween_callback(func():
 		p.emitting = false
 		q.emitting = false)
-	free_later(n, dur + 1.1)
+	free_later(cage, dur + 1.1)
 	await wait(dur * 0.6)
 
 
+## 落石：砸在身上的會彈開、滾到旁邊的地上，不會直接穿過身體
 func rock_fall(pos: Vector3, count := 4, spread := 0.7) -> void:
+	var who = _who(pos)
 	for i in count:
-		var s := randf_range(0.45, 0.85)
+		var s := randf_range(0.45, 0.85) if who == null else randf_range(0.42, 0.62)
 		var target := pos + Vector3(randf_range(-spread, spread), s * 0.35, randf_range(-spread, spread))
-		var d := thing("fx_rock", "earth", target + Vector3(randf_range(-1, 1), 7.0 + i * 0.7, randf_range(-1, 1)), s)
+		var rest := target
+		if who != null:
+			var a: float = -who["yaw"] + deg_to_rad([0, 180, 32, -148, -32][i % 5] + randf_range(-10, 10))     # 前後兩邊滾：左右站著別人
+			var out := Vector3(sin(a), 0, -cos(a))
+			var on := pos + out * Space.width(who, pos.y + 0.6, a) * 0.3
+			target = Vector3(on.x, maxf(Space.crest(who, on.x, on.z, s * 0.45), pos.y) + s * 0.42, on.z)
+			rest = pos + out * (Space.reach(who, pos.y, target.y, a) + s * 0.62)
+			rest.y = Space.floor_at(_solids(), rest) + s * 0.36
+		var d := thing("fx_rock", "earth", target + Vector3(randf_range(-0.5, 0.5), 7.0 + i * 0.7, randf_range(-1, 1)), s)
 		var rock: Node3D = d["root"]
 		(d["mesh"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		rock.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
@@ -492,9 +713,15 @@ func rock_fall(pos: Vector3, count := 4, spread := 0.7) -> void:
 		tw.tween_property(rock, "global_position", target, 0.38 / speed).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		tw.tween_callback(func():
 			burst(target, "earth", 9, 2.6, 0.42, 0.8, Vector3(0, -2, 0), 75.0)
-			shockwave(Vector3(target.x, 0.02, target.z), "earth", 1.1, 0.35)
+			shockwave(target, "earth", 1.1, 0.35)
 			shake(0.08))
-		tw.tween_interval(0.5 / speed)
+		if who != null:
+			var hop := Space.hop(target, rest, s * 0.42, who, 0.35)
+			tw.tween_method(func(t: float): rock.global_position = Space.along(hop, t), 0.0, 1.0, 0.26 / speed)
+			tw.parallel().tween_property(rock, "rotation", rock.rotation + Vector3(2.2, 0.6, 1.4), 0.26 / speed)
+			tw.tween_interval(0.28 / speed)
+		else:
+			tw.tween_interval(0.5 / speed)
 		_form(d, 1.0, 0.0, 0.35, tw)
 		tw.tween_callback(rock.queue_free)
 	await wait(0.38 + count * 0.07)
@@ -542,6 +769,13 @@ func cloud(pos: Vector3, pal: String, radius := 1.4, dur := 1.2, skull := false)
 	p.emitting = true
 	free_later(p, dur + 0.5)
 	if skull:
+		var s = _who(pos)
+		if s != null and s["at"].y > 0.1:            # 英雄：從身體前面（朝鏡頭那一側）浮起來
+			pos = _before(s, 0.6)
+		else:                                        # 召喚物排得密：從頭頂浮上去
+			for o in _solids():
+				if not o["rows"].is_empty() and Vector2(pos.x - o["at"].x, pos.z - o["at"].z).length() < o["r"] + 0.5:
+					pos.y = maxf(pos.y, o["top"] + 0.05)
 		var d := thing("fx_skull", pal, pos + Vector3(0, 0.1, 0), 0.6, 0.0)
 		var n: Node3D = d["root"]
 		n.rotation.y = PI                       # 面向鏡頭
@@ -555,15 +789,19 @@ func cloud(pos: Vector3, pal: String, radius := 1.4, dur := 1.2, skull := false)
 
 ## 光束：一道會抖動的折線，由粗變細
 func beam(from: Vector3, to: Vector3, pal: String, width := 0.12, dur := 0.5, jag := 0.18) -> void:
-	var length := from.distance_to(to)
+	var path := Space.route(from, to, width + jag, 0.0, _solids())     # 有人擋著就從上面彎過去，打到表面為止
+	from = path["start"]
+	to = path["stop"]
+	var length := from.distance_to(to) + float(path["rise"])
 	if length < 0.05:
 		return
 	var n := Node3D.new()
+	n.set_meta("fx", "beam")
 	root.add_child(n)
-	var steps := maxi(int(length / 0.8), 2)
+	var steps := maxi(int(length / 0.8), 2) if path["rise"] < 0.05 else maxi(int(length / 0.35), 6)
 	var pts := [from]
 	for i in range(1, steps):
-		pts.append(from.lerp(to, float(i) / steps) + Vector3(randf_range(-jag, jag), randf_range(-jag, jag), randf_range(-jag, jag)))
+		pts.append(Space.along(path, float(i) / steps) + Vector3(randf_range(-jag, jag), randf_range(-jag, jag), randf_range(-jag, jag)))
 	pts.append(to)
 	var m := Ink.mana(pal)
 	m.set_shader_parameter("raw_mesh", true)
@@ -600,9 +838,14 @@ func beam(from: Vector3, to: Vector3, pal: String, width := 0.12, dur := 0.5, ja
 
 ## 靈魂鎖鏈：一環一環從施法者伸到目標
 func chain(from: Vector3, to: Vector3, pal: String, dur := 0.9) -> void:
+	var path := Space.route(from, to, 0.15, 0.0, _solids())
+	from = path["start"]
+	to = path["stop"]
+	var sag := 0.35 if path["rise"] < 0.05 else 0.0
 	var n := Node3D.new()
+	n.set_meta("fx", "chain")
 	root.add_child(n)
-	var count := clampi(int(from.distance_to(to) / 0.24), 4, 40)
+	var count := clampi(int((from.distance_to(to) + path["rise"] * 1.6) / 0.24), 4, 56)
 	var mat := Ink.plain(Ink.PALETTES[pal][2], 1, 1.6)
 	var t := TorusMesh.new()
 	t.inner_radius = 0.075
@@ -616,8 +859,8 @@ func chain(from: Vector3, to: Vector3, pal: String, dur := 0.9) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(mi)
 		var k := float(i) / (count - 1)
-		mi.global_position = from.lerp(to, k) - Vector3(0, sin(k * PI) * 0.35, 0)
-		_aim(mi, to - from)
+		mi.global_position = Space.along(path, k) - Vector3(0, sin(k * PI) * sag, 0)
+		_aim(mi, Space.along(path, minf(k + 0.02, 1.0)) - Space.along(path, minf(k + 0.02, 1.0) - 0.02))
 		mi.rotate_object_local(Vector3(0, 0, 1), PI * 0.5 * (i % 2))
 		mi.scale = Vector3(0.001, 0.001, 0.001)
 		var tw := tween()
@@ -640,29 +883,33 @@ func soul_stream(from: Vector3, to: Vector3, pal: String, count := 6, dur := 0.7
 			await wait(0.06)
 
 
-## 三枚碎晶繞著目標旋上去
+## 三枚碎晶繞著目標旋上去，過了頭頂才收攏
 func spiral(pos: Vector3, pal: String, height := 2.2, dur := 1.0, radius := 0.7) -> void:
-	var n := Node3D.new()
-	root.add_child(n)
-	n.global_position = pos
+	var s = _who(pos)
+	var n := _cage(pos, 0.24, radius)
+	var wide := n.scale
+	if s != null:
+		height = maxf(float(s["top"]) - pos.y + 0.35, 1.2)
+	var spin := Node3D.new()
+	n.add_child(spin)
 	var trails := []
 	for i in 3:
 		var d := ModelLib.make("fx_shard", pal, 1.6)
-		var s: Node3D = d["root"]
-		n.add_child(s)
+		var c: Node3D = d["root"]
+		spin.add_child(c)
 		var a := TAU * i / 3.0
-		s.position = Vector3(cos(a) * radius, 0.1, sin(a) * radius)
-		s.scale = Vector3.ONE * 0.34
+		c.position = Vector3(cos(a), 0.1, sin(a))
+		c.scale = Vector3(0.34 / wide.x, 0.34, 0.34 / wide.z)
 		(d["mesh"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var tr := ambient(s, pal, 12, 0.45, Vector3.ZERO, 0.50, Vector3.ZERO, 0.1)
+		var tr := ambient(c, pal, 12, 0.45, Vector3.ZERO, 0.50, Vector3.ZERO, 0.1)
 		tr.local_coords = false
 		tr.speed_scale = speed
 		trails.append(tr)
 	magic_circle(pos, pal, 1.1, dur * 0.8)
 	var tw := tween().set_parallel(true)
-	tw.tween_property(n, "rotation:y", TAU * 1.6, dur / speed)
-	tw.tween_property(n, "position:y", pos.y + height, dur / speed).set_ease(Tween.EASE_OUT)
-	tw.tween_property(n, "scale", Vector3(0.15, 0.6, 0.15), dur * 0.5 / speed).set_ease(Tween.EASE_IN).set_delay(dur * 0.5 / speed)
+	tw.tween_property(spin, "rotation:y", TAU * 1.6, dur / speed)
+	tw.tween_property(n, "position:y", pos.y + height, dur * 0.8 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(spin, "scale", Vector3(0.15, 0.6, 0.15), dur * 0.3 / speed).set_ease(Tween.EASE_IN).set_delay(dur * 0.7 / speed)
 	tw.chain().tween_callback(func():
 		for tr in trails:
 			tr.emitting = false

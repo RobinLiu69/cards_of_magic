@@ -47,7 +47,7 @@ func _ready() -> void:
 			uid += 1
 			var c: Dictionary = CardDB.card(cs[k])
 			var n = view._spawn_unit({"uid": uid, "id": cs[k], "owner": s, "atk": int(c.get("attack", 1)), "hp": int(c.get("health", 1)), "max_hp": int(c.get("health", 1)),
-				"taunt": cs[k] in EngineScript.TAUNT, "shield": 2 if k == 1 else 0}, false)
+				"taunt": cs[k] in EngineScript.TAUNT, "shield": 2 if k == 1 else 0})
 			n.global_position = view.arena.slot_position(s, k, cs.size())
 			if s != me:
 				foe.append(uid)
@@ -70,8 +70,8 @@ func _ready() -> void:
 			"death":
 				view._ev_death({"uid": foe[0]})
 			"attack":
-				view._ev_attack({"src": foe[0] - 3, "dst": foe[0]})
-				get_tree().create_timer(0.3).timeout.connect(func(): view._ev_damage({"dst": foe[0], "amount": 6, "hp": 1, "shield": 0}))
+				view._ev_attack({"src": foe[0] - 3 + int(o.get("who", "0")), "dst": tg[0]})
+				get_tree().create_timer(0.42).timeout.connect(func(): view._ev_damage({"dst": tg[0], "amount": 6, "hp": 1, "shield": 0}))
 			"fall":
 				view._ev_eliminated({"seat": 1 - me})
 			"sacrifice":

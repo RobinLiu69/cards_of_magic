@@ -5,10 +5,20 @@ const Ink := preload("res://scripts/battle/ink.gd")
 const DIR := "res://assets/models/%s.glb"
 
 static var _scenes := {}
+static var _boxes := {}
 
 
 static func has(id: String) -> bool:
 	return ResourceLoader.exists(DIR % id)
+
+
+## 模型的外框（沒有動作時）
+static func box(id: String) -> AABB:
+	if not _boxes.has(id):
+		var d := make(id)
+		_boxes[id] = (d["mesh"] as MeshInstance3D).mesh.get_aabb()
+		(d["root"] as Node).free()
+	return _boxes[id]
 
 
 ## 傳回 {root, skeleton, mesh, mats, height, rig, floating}
