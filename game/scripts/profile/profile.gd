@@ -8,6 +8,7 @@ const SAVE_PATH := "user://profile.json"
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
 const HeroPool := preload("res://scripts/core/hero_pool.gd")
 const VERSION := 2                 # 2：英雄要抽才有
+const NOW_FREE := {"holy_sword": 30, "blessed_disciple": 30, "silent_disciple": 80}      # 改成開局就在場上的牌：每張換回多少粉塵
 const FIRST_FACTIONS := ["elemental", "warlock", "holy", "arcane", "plague"]      # 第一版就有的派系
 
 var data := {}
@@ -105,6 +106,15 @@ func _refresh_starters() -> void:
 					break
 
 
+## 聖劍和兩個信徒曾經是要抽、要放進牌組的牌，現在開局就在場上：收藏換成粉塵，牌組裡的拿掉
+func _retire_cards() -> void:
+	for cid in NOW_FREE:
+		data["dust"] = int(data["dust"]) + owned(cid) * int(NOW_FREE[cid])
+		data["collection"].erase(cid)
+		for d in data["decks"]:
+			d["cards"].erase(cid)
+
+
 static func _same_cards(a: Dictionary, b: Dictionary) -> bool:
 	if a.size() != b.size():
 		return false
@@ -130,6 +140,7 @@ func _normalize() -> void:
 		decks.append({"name": str(d.get("name", "牌組")), "hero": str(d.get("hero", "")), "cards": cards})
 	data["decks"] = decks
 	_refresh_starters()
+	_retire_cards()
 	data["gold"] = int(data["gold"])
 	data["dust"] = int(data["dust"])
 	data["selected_deck"] = clampi(int(data.get("selected_deck", 0)), 0, maxi(decks.size() - 1, 0))

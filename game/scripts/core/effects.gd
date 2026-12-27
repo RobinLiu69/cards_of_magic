@@ -131,9 +131,9 @@ func can_use_device(p, d) -> bool:
 		"refractor":
 			return E.other_alive_seats(p.seat).any(func(s): return not E.players[s].hand.is_empty())
 		"blessed_disciple":
-			return d.summoned_turn != E.turn_number and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
+			return p.turns_taken >= 2 and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
 		"silent_disciple":
-			return d.summoned_turn != E.turn_number and not E.hand_steal_seats(p.seat).is_empty()
+			return p.turns_taken >= 2 and not E.hand_steal_seats(p.seat).is_empty()
 		"holy_sword":
 			return not E.all_summons().is_empty()
 		"old_tome":
@@ -335,23 +335,16 @@ func on_summoned(p, c, from := "") -> void:
 				E.emit_ev({"t": "fx", "kind": "soul_songstress", "seat": p.seat, "src": c.uid, "targets": [fan.uid]})
 				E.note("%s 被亡魂歌姬魅惑，不能攻擊她" % E.unit_label(fan))
 		"twin_demon":
-			# 只要上場就觸發。被召回時，另一隻多半也在同一區，所以牌庫找不到就從那一區帶回來
-			var pool: Array = p.deck.duplicate()
-			var where := "牌庫"
+			# 只要上場就觸發。被召回時，另一隻多半也在同一區，所以牌庫和手上都沒有就從那一區帶回來
+			var pool: Array = p.deck + p.hand + p.stolen
 			if from == "sacrificed":
 				pool += p.sacrificed
 			elif from == "discard":
 				pool += p.discard
-			var twin = null
-			for d in pool:
-				if d.id == "twin_demon":
-					twin = d
-					break
-			if twin != null and p.board.size() < E.MAX_BOARD:
-				if twin.zone != "deck":
-					where = "獻祭區" if twin.zone == "sacrificed" else "棄牌區"
-				E.note("雙生惡魔：牽動%s中的另一個雙生惡魔" % where)
-				await E.summon_card(p, twin)
+			var twins := pool.filter(func(d): return d.id == "twin_demon")
+			if not twins.is_empty() and p.board.size() < E.MAX_BOARD:
+				E.note("雙生惡魔：牽動%s中的另一個雙生惡魔" % E.TWIN_FROM[twins[0].zone])
+				await E.summon_card(p, twins[0])
 
 
 # ================================================================ 元素法師

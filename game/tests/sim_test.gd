@@ -39,7 +39,7 @@ func _init() -> void:
 		var n := rng.randi_range(2, 4)
 		if args.size() > 3:
 			n = int(args[3])
-		var cfg := {"seed": seed0 + g, "players": []}
+		var cfg := {"seed": seed0 + g, "players": [], "teams": g % 2 == 0}      # 四人：一半 2 對 2，一半各自為戰
 		for i in n:
 			var faction: String = db.faction_ids[rng.randi_range(0, db.faction_ids.size() - 1)]
 			if i == 0 and args.size() > 2 and args[2] != "any":

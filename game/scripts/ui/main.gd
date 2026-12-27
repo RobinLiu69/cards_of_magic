@@ -31,7 +31,6 @@ var screen: Control = null
 var screen_name := ""
 var view = null                  # 對戰畫面
 var match_node = null            # 單人對戰的 Match
-var last_local_seats: Array = []
 var returning_box: Control = null      # 「正在重新連線」的視窗
 var fade: ColorRect
 
@@ -199,20 +198,19 @@ func _enter_battle() -> void:
 	add_child(view)
 
 
-## 單人對戰。seats：Match.start 的座位陣列（第 0 席是本機玩家）
-func start_local(seats: Array) -> void:
-	last_local_seats = seats
+## 單人對戰。seats：Match.start 的座位陣列（第 0 席是本機玩家）；teams：四人時分兩隊
+func start_local(seats: Array, teams := true) -> void:
 	_enter_battle()
 	match_node = MatchScript.new()
 	add_child(match_node)
 	match_node.events.connect(view.push_events)
 	match_node.request.connect(view.push_request)
-	match_node.start(seats)
+	match_node.start(seats, -1, {}, teams)
 	var m = match_node
 	view.setup(match_node.info(), match_node.answer, {
 		"concede": func(): m.concede(m.local_seat),
 		"leave": func(): show_screen("menu"),
-		"rematch": func(): start_local(last_local_seats),
+		"rematch": func(): start_local(seats, teams),
 		"record": Profile.record_game,
 	})
 	_fade_in(0.6)

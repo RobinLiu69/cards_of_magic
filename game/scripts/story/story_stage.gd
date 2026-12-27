@@ -858,7 +858,7 @@ func _set_dorm() -> void:
 func _set_arena() -> void:
 	arena = Arena.new()
 	world.add_child(arena)
-	arena.build(2, 0, 2)
+	arena.build(2, 0)
 	crowd = arena.crowd
 	Hall.wall(world, Vector3(0, 0, 17.0), 0.0, "BWBWBWBWB")            # 對戰時鏡頭那一側，平常看不到
 	for sx in [-1.0, 1.0]:

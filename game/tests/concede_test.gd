@@ -28,7 +28,7 @@ func _init() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = seed0 + g * 7919
 		var n := rng.randi_range(2, 4)
-		var cfg := {"seed": seed0 + g, "players": []}
+		var cfg := {"seed": seed0 + g, "players": [], "teams": g % 2 == 0}
 		for i in n:
 			var deck := DeckRules.random_deck(db, db.faction_ids[rng.randi_range(0, db.faction_ids.size() - 1)], rng)
 			cfg["players"].append({"name": "P%d" % i, "hero": deck["hero"], "deck": DeckRules.expand(deck)})
@@ -72,7 +72,7 @@ func _init() -> void:
 					check(E.game_over and box["done"], tag + " 應該馬上結束")
 					check(ts.count("game_over") == 1 and ts.count("eliminated") >= 1, tag + " 事件 %s" % str(ts))
 					check(ts.is_empty() or ts[-1] == "sync", tag + " 收尾還在送事件 %s" % str(ts))
-					check(not (who in E.winners) or n == 4, tag + " 投降的人不該贏")
+					check(not (who in E.winners) or E.teams_on(), tag + " 投降的人不該贏")
 				elif action or asked == who:                 # 牌打到一半又輪到別人選東西：等他選完才退場
 					check(not E.players[who].alive or (not action and int(E.asking.get("seat", who)) != who), tag + " 應該已經退場")
 					check(box["done"] or box["req"]["id"] != req["id"], tag + " 應該重新問")

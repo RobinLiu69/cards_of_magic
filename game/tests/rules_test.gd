@@ -673,30 +673,41 @@ func device_tests() -> void:
 	ok(a.dream_last == "sweet", "記得上一張是美夢")
 	await E.start_phase(a)
 	ok(not E.can_play_card(a, give(0, "sd_cake")) and E.can_play_card(a, give(0, "nm_pursuit")), "下個回合仍要接惡夢")
-	# 聖劍與信徒是一般裝置牌
-	fresh(["mule", "patty"])
-	a = E.players[0]
-	ok(a.devices.is_empty() or a.devices.all(func(d): return d.id != "holy_sword"), "聖劍不再免費附送")
-	a.devices.clear()
-	a.quests.clear()
-	var quest = give(0, "evangelism")
-	await play(0, quest)
-	ok(E.quest_stage(a, "evangelism") == 0 and a.devices.is_empty(), "佈道四方不會送信徒")
-	var d1 = give(0, "blessed_disciple")
-	var d2 = give(0, "silent_disciple")
-	await play(0, d1)
-	ok(E.quest_stage(a, "evangelism") == 0 and not E.fx.can_use_device(a, d1), "只有一個信徒還不算；首回合不能用")
-	var before: int = a.hand.size()
-	await play(0, d2)
-	ok(E.quest_stage(a, "evangelism") == 1 and a.hand.size() == before + 1, "兩個信徒都在場：抽兩張牌")
-	E.turn_number += 2
-	ok(E.fx.can_use_device(a, d1), "之後的回合可以使用信徒")
+	# 聖劍與兩個信徒常駐：開局就在場上，不佔牌組；不管帶哪個任務都有
+	for quest in ["evangelism", "cure_plague"]:
+		E = EngineScript.new()
+		E.setup(db, {"seed": 4, "players": [
+			{"name": "a", "hero": "mule", "deck": [quest] + ["heal", "hope", "manna", "guidance"] + ["light_wisp", "light_wisp", "heal", "sanctuary", "redemption"]},
+			{"name": "b", "hero": "patty", "deck": DeckRules.expand(DeckRules.starter(db, "elemental"))}]})
+		ctl = [Script_.new(), Script_.new()]
+		E.set_controller(0, ctl[0])
+		E.set_controller(1, ctl[1])
+		await E.pregame()
+		a = E.players[0]
+		ok(a.devices.map(func(d): return d.id) == ["holy_sword", "blessed_disciple", "silent_disciple"] and E.players[1].devices.is_empty(), "%s：聖劍和兩個信徒開局就在場上" % quest)
+		ok(a.quests.size() == 1 and a.quests[0].id == quest, "%s：任務開局就在場上" % quest)
+		ok(E.quest_stage(a, quest) == (1 if quest == "evangelism" else 0) and a.hand.size() == E.OPENING_HAND + (2 if quest == "evangelism" else 0), "%s：信徒都在場，只有佈道四方馬上抽兩張（手牌 %d）" % [quest, a.hand.size()])
+	E.current = 0
+	E.turn_number = 1
+	a.turns_taken = 1
+	var nun = a.devices[1]
+	ctl[0].answers = {"draw_other": 1}
+	ok(not E.fx.can_use_device(a, nun) and not E.fx.can_use_device(a, a.devices[2]), "信徒首回合不能用")
+	for turn in [2, 3, 4, 5, 6]:                          # 用再多次都還在
+		E.turn_number = turn * 2
+		a.turns_taken = turn
+		ok(E.fx.can_use_device(a, nun), "第 %d 回合可以使用信徒" % turn)
+		await E.perform(a, {"type": "device", "uid": nun.uid})
+		ok(not E.fx.can_use_device(a, nun), "一回合只能用一次")
+	ok(nun.zone == "device" and a.devices.size() == 3 and a.disciple_uses == 5, "信徒用了 5 次還在場上")
+	for id in E.FIXTURES["holy"]:
+		ok(not db.is_deckable(id), "「%s」不能放進牌組" % db.card_name(id))
 
 
 func twin_tests() -> void:
 	fresh(["lelaiye", "patty"])
 	var a = E.players[0]
-	var twins := func(): return a.board.filter(func(u): return u.id == "twin_demon").size()
+	var twins := func(): return E.players[0].board.filter(func(u): return u.id == "twin_demon").size()
 	a.deck.clear()
 	# 從手牌召喚：牽動牌庫
 	give(0, "twin_demon", "deck")
@@ -715,6 +726,29 @@ func twin_tests() -> void:
 		"revive": func(r): return r["cards"].filter(func(c): return c["id"] == "twin_demon").slice(0, 1).map(func(c): return c["uid"])}
 	await play(0, rd)
 	ok(twins.call() == 2, "死靈重現召回一隻，獻祭區的另一隻一起回來（場上 %d 隻）" % twins.call())
+	# 另一隻在手上：一起上場
+	fresh(["lelaiye", "patty"])
+	a = E.players[0]
+	a.deck.clear()
+	var held = give(0, "twin_demon")
+	await play(0, give(0, "twin_demon"))
+	ok(twins.call() == 2 and held.zone == "board" and not held in a.hand, "雙生惡魔：手牌中的另一隻也被拉上場")
+	# 場上只剩一格：上場的那隻佔滿，另一隻留在手上
+	fresh(["lelaiye", "patty"])
+	a = E.players[0]
+	a.deck.clear()
+	for i in 4:
+		give(0, "rabbit", "board")
+	held = give(0, "twin_demon")
+	await play(0, give(0, "twin_demon"))
+	ok(twins.call() == 1 and held.zone == "hand" and held in a.hand, "場上滿了，另一隻留在手上")
+	# 獻祭一隻：手上的另一隻也一起獻祭
+	fresh(["lelaiye", "patty"])
+	a = E.players[0]
+	a.deck.clear()
+	held = give(0, "twin_demon")
+	await E.sacrifice(give(0, "twin_demon"))
+	ok(held.zone == "sacrificed" and a.sacrificed.size() == 2 and a.hand.is_empty(), "獻祭一隻，手牌中的另一隻也一起獻祭")
 	# 召回時牌庫裡有，優先從牌庫牽動
 	fresh(["lelaiye", "patty"])
 	a = E.players[0]
@@ -729,7 +763,7 @@ func twin_tests() -> void:
 	a.deck.clear()
 	var gone = give(0, "twin_demon", "discard")
 	await play(0, give(0, "twin_demon"))
-	ok(gone.zone == "discard" and a.board.size() == 1, "從手牌召喚只看牌庫")
+	ok(gone.zone == "discard" and a.board.size() == 1, "從手牌召喚只看牌庫和手牌")
 
 
 func drain_tests() -> void:
@@ -865,6 +899,25 @@ func team_tests() -> void:
 	ctl[2].answers = {"rescue": 0}
 	await E.check_deaths()
 	ok(E.players[0].alive and "rescue" in ctl[2].asked and not ("rescue" in ctl[1].asked), "瀕死時先問隊友救不救")
+	# 四人也可以各自為戰
+	E = EngineScript.new()
+	E.setup(db, {"seed": 7, "teams": false, "players": ["patty", "ernest", "lelaiye", "sata"].map(func(h): return {"name": h, "hero": h, "deck": []})})
+	ctl = [Script_.new(), Script_.new(), Script_.new(), Script_.new()]
+	for i in 4:
+		E.set_controller(i, ctl[i])
+	E.current = 0
+	E.turn_number = 5
+	E.round_number = 2
+	ok(not E.teams_on() and E.foe_seats(0) == [1, 2, 3] and not E.allied(0, 2), "1v1v1v1：其他三人都是對手")
+	var claw = give(0, "imp", "board")
+	ok(E.players[2].hero in E.attack_targets(claw), "1v1v1v1：可以攻擊對面的玩家")
+	ok(E.plague_target(E.players[0]) == E.players[1], "1v1v1v1：瘟疫往右傳")
+	E.eliminate(E.players[1])
+	ok(E.plague_target(E.players[0]) == E.players[2], "1v1v1v1：右邊倒下就傳給再下一位")
+	E.eliminate(E.players[3])
+	ok(not E.game_over, "1v1v1v1：剩兩人還沒結束")
+	E.eliminate(E.players[0])
+	ok(E.game_over and E.winner == 2 and E.winners == [2], "1v1v1v1：最後一人獲勝")
 	# 三人仍是各自為戰
 	fresh(["patty", "patty", "patty"])
 	ok(not E.teams_on() and E.foe_seats(0) == [1, 2], "三人還是各自為戰")
@@ -897,6 +950,14 @@ func quest_tests() -> void:
 	ok(a.quests.size() == 1, "開局只布置一個任務（%d）" % a.quests.size())
 	var q = give(0, "evangelism" if a.quests[0].id == "cure_plague" else "cure_plague")
 	ok(not E.can_play_card(a, q), "場上已有任務時不能再打出另一個")
+	# 任務先布置才抽起手牌，所以不會被抽到手上
+	var missing := 0
+	for i in 40:
+		E = EngineScript.new()
+		E.setup(db, {"seed": i, "players": ["mule", "tewen"].map(func(h): return {"name": h, "hero": h, "deck": DeckRules.expand(deck)})})
+		await E.pregame()
+		missing += E.players.filter(func(p): return p.quests.size() != 1 or p.hand.size() != E.OPENING_HAND).size()
+	ok(missing == 0, "任務每一局開局都在場上（少了 %d 次）" % missing)
 
 
 ## 起手 4 張、每回合抽 2 張；夢境行者起手 5 張

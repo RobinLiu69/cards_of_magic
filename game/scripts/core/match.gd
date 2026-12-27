@@ -21,9 +21,10 @@ var _log: Array = []
 
 
 ## seat_list: [{"kind": "local"/"ai"/"remote", "name", "hero", "deck": [卡牌 id], "peer": int, "ai_level": int}]
-func start(seat_list: Array, seed_value := -1, scenario := {}) -> void:
+## teams：四人時分兩隊（2 對 2）；false 是各自為戰
+func start(seat_list: Array, seed_value := -1, scenario := {}, teams := true) -> void:
 	seats = seat_list
-	var cfg := {"seed": seed_value if seed_value >= 0 else randi(), "players": []}
+	var cfg := {"seed": seed_value if seed_value >= 0 else randi(), "players": [], "teams": teams}
 	for s in seat_list:
 		cfg["players"].append({"name": str(s["name"]), "hero": str(s["hero"]), "deck": (s["deck"] as Array).duplicate()})
 	if not scenario.is_empty():
@@ -40,6 +41,7 @@ func start(seat_list: Array, seed_value := -1, scenario := {}) -> void:
 				E.set_controller(i, local_ctl)
 			"remote":
 				var rc = RemoteController.new(int(s["peer"]), i)
+				rc.nobody_else = nobody_else.bind(i)
 				remotes[i] = rc
 				E.set_controller(i, rc)
 			_:
@@ -53,7 +55,7 @@ func info() -> Dictionary:
 	for i in seats.size():
 		var s: Dictionary = seats[i]
 		var hid := str(s["hero"])
-		plist.append({"seat": i, "team": EngineScript.team_of(i, seats.size()), "name": str(s["name"]), "hero": hid, "faction": str(CardDB.card(hid).get("faction", "")), "kind": str(s.get("kind", "ai"))})
+		plist.append({"seat": i, "team": E.players[i].team, "name": str(s["name"]), "hero": hid, "faction": str(CardDB.card(hid).get("faction", "")), "kind": str(s.get("kind", "ai"))})
 	return {"you": local_seat, "players": plist}
 
 
@@ -90,6 +92,14 @@ func concede(seat: int) -> void:
 	if E == null or E.game_over:
 		return
 	E.concede(seat)                    # 引擎自己會放掉正在等的詢問
+
+
+## 除了這個座位，場上已經沒有連著線的真人在打（都倒下、投降或斷線了）
+func nobody_else(seat: int) -> bool:
+	for p in E.alive_players():
+		if p.seat != seat and not (p.seat in E.conceded) and (p.seat == local_seat or remotes.has(p.seat) and remotes[p.seat].connected):
+			return false
+	return true
 
 
 func peer_dropped(peer_id: int) -> int:

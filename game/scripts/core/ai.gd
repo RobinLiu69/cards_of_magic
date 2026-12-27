@@ -963,8 +963,11 @@ func choose_cards(E, seat: int, req: Dictionary):
 				match c.id:
 					"wither":
 						v = -10.0
-					"twin_demon", "wraith":
+					"wraith":
 						v = -5.0
+					"twin_demon":                 # 只要獻祭一張時，手上的另一隻會被一起帶走
+						var twins := infos.filter(func(x): return x["id"] == c.id).size()
+						v = -5.0 if mx >= 2 or twins < 2 else 2.0
 					"rabbit":
 						v = -6.0 if E.hero_is(E.players[seat], "professor_elun") else 0.5
 			"revive":

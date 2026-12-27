@@ -25,7 +25,7 @@ const Discovery := preload("res://scripts/net/discovery.gd")
 const RoomCode := preload("res://scripts/net/room_code.gd")
 const Guard := preload("res://scripts/net/guard.gd")
 
-const PROTOCOL := 7
+const PROTOCOL := 8
 const DEFAULT_PORT := 24680
 const MAX_SEATS := 4
 const CHAT_MAX := 200
@@ -43,6 +43,7 @@ const GOODBYE := 0.3               # 主機關房後，連線多留這一下，�
 
 var mode := ""                      # "" / "host" / "client"
 var seats: Array = []               # 主機：完整資料；客戶端：公開資料
+var duo := true                     # 坐滿四人時要不要分兩隊（主機決定）
 var my_seat := -1                   # 房間席位
 var in_match := false
 var match_node = null               # 主機端的 Match
@@ -140,6 +141,7 @@ func host(listen_port: int, player: String, deck: Dictionary) -> String:
 	in_match = false
 	seats = [_human_seat("host", 1, player, deck)]
 	seats[0]["ready"] = true
+	duo = bool(Profile.setting("room_duo", true))
 	seats.append(_empty_seat("open"))
 	seats.append(_empty_seat("closed"))
 	seats.append(_empty_seat("closed"))
@@ -338,7 +340,16 @@ func _relay_chat(who: String, text: String) -> void:
 			_h_chat.rpc_id(int(s["peer"]), who, text)
 
 
-## 換位子：四人對戰時 1、3 號位一隊，2、4 號位一隊。主機可以對調任兩席（自己固定在 1 號位）；
+## 四人對戰的玩法：分兩隊（2 對 2），或各自為戰
+func set_duo(on: bool) -> void:
+	if not is_host() or in_match or on == duo:
+		return
+	duo = on
+	Profile.set_setting("room_duo", on)
+	_broadcast_lobby()
+
+
+## 換位子：2 對 2 時 1、3 號位一隊，2、4 號位一隊。主機可以對調任兩席（自己固定在 1 號位）；
 ## 客戶端只能把自己換到沒有真人的位子
 func swap_seats(a: int, b: int) -> void:
 	if not is_host() or in_match or a == b or mini(a, b) <= 0 or maxi(a, b) >= seats.size():
@@ -357,9 +368,9 @@ func move_to(index: int) -> void:
 		_c_move.rpc_id(1, index)
 
 
-## 坐滿四人就是 2v2
+## 現在開打的話是不是 2 對 2
 func teams_on() -> bool:
-	return seats.filter(func(s): return s["kind"] in ["host", "human", "ai"]).size() == 4
+	return duo and seats.filter(func(s): return s["kind"] in ["host", "human", "ai"]).size() == 4
 
 
 ## 不能開始的原因（空字串 = 可以開始）
@@ -384,7 +395,7 @@ func _broadcast_lobby() -> void:
 	var online := multiplayer.get_peers()
 	for i in seats.size():
 		if seats[i]["kind"] == "human" and int(seats[i]["peer"]) in online:
-			_h_lobby.rpc_id(int(seats[i]["peer"]), _public_seats(), i)
+			_h_lobby.rpc_id(int(seats[i]["peer"]), _public_seats(), i, duo)
 	lobby_changed.emit()
 
 
@@ -429,7 +440,7 @@ func start_match(seed_value := -1) -> String:
 	match_node.request.connect(func(r): request.emit(r))
 	match_node.ended.connect(func(_w): _on_match_ended())
 	in_match = true
-	match_node.start(list, seed_value)
+	match_node.start(list, seed_value, {}, duo)
 	for peer in match_seat_of_peer:
 		_h_start.rpc_id(peer, _info_for(match_seat_of_peer[peer]), tickets[match_seat_of_peer[peer]])
 	match_started.emit(match_node.info())
@@ -574,7 +585,7 @@ func _on_peer_disconnected(id: int) -> void:
 			seats[i]["peer"] = -1
 			seats[i]["away"] = true
 			_broadcast_lobby()
-			_relay_chat("系統", "%s 斷線了，先由電腦代打" % seats[i]["name"])
+			_relay_chat("系統", "%s 斷線了，%s" % [seats[i]["name"], "先等 45 秒，沒回來就由電腦代打" if match_node.nobody_else(seat) else "先由電腦代打"])
 			return
 	if i > 0:
 		seats[i] = _empty_seat("open")
@@ -706,8 +717,9 @@ func _c_concede() -> void:
 # ---------------------------------------------------------------- 主機 → 客戶端
 
 @rpc("authority", "call_remote", "reliable")
-func _h_lobby(public_seats: Array, you: int) -> void:
+func _h_lobby(public_seats: Array, you: int, in_duo: bool) -> void:
 	seats = public_seats
+	duo = in_duo
 	var first := my_seat < 0
 	my_seat = you
 	_connect_deadline = 0.0

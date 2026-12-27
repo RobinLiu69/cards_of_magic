@@ -39,7 +39,7 @@ func _ready() -> void:
 	match_node.events.connect(view.push_events)
 	match_node.request.connect(view.push_request)
 	match_node.ended.connect(func(w): print("ENDED winner=%d turns=%d" % [w, match_node.E.turn_number]))
-	match_node.start(seats, seed_value)
+	match_node.start(seats, seed_value, {}, opts.get("ffa", "0") != "1")
 	if opts.get("smart", "0") == "1":
 		match_node.E.set_controller(0, AIScript.new(seed_value))
 	var info: Dictionary = match_node.info()

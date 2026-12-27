@@ -66,7 +66,7 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 	_rng.randomize()
 	arena = Arena.new()
 	add_child(arena)
-	arena.build(players.size(), local_seat, players.size())
+	arena.build(players.size(), local_seat, teams_on())
 	camera = Camera3D.new()
 	add_child(camera)
 	var n := players.size()
@@ -108,15 +108,19 @@ func setup(info: Dictionary, send: Callable, cbs := {}) -> void:
 
 
 func seat_color(seat: int) -> Color:
-	return Arena.seat_color(seat, players.size())
+	return Arena.seat_color(seat, teams_on())
 
 
 func seat_palette(seat: int) -> String:
 	return "mate%d" % seat if teams_on() and seat >= 2 else "seat%d" % (seat % 4)
 
 
+## 有人同隊就是 2 對 2
 func teams_on() -> bool:
-	return players.size() == 4
+	var seen := {}
+	for p in players:
+		seen[int(p.get("team", p["seat"]))] = true
+	return seen.size() < players.size()
 
 
 func team_of(seat: int) -> int:

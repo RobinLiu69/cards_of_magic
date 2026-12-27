@@ -6,6 +6,7 @@ const Arena := preload("res://scripts/battle/arena.gd")
 const HOWTO := "同一個 Wi-Fi：房間會自動出現在「附近的房間」，點一下就能加入；沒出現的話，請主機念房號給你。\n不同網路：主機開房後按「開放外網」，成功就會多一組外網房號；路由器不支援時，大家一起使用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的房號加入。\n房號包含你的網路位址與這個房間的通行碼，只給認識的人。"
 
 var seats_box: VBoxContainer
+var mode_label: Label
 var chat_box: RichTextLabel
 var chat_edit: LineEdit
 var status_label: Label
@@ -270,11 +271,21 @@ func _build_lobby() -> void:
 		row.add_child(upnp_btn)
 	var seats_sec := section("席位")
 	left.add_child(seats_sec.get_meta("panel"))
-	seats_box = UiTheme.vbox(6)
+	seats_box = UiTheme.vbox(4)
 	seats_sec.add_child(seats_box)
+	var how := UiTheme.hbox(12)
+	seats_sec.add_child(how)
+	if Net.is_host():
+		how.add_child(_field_label("坐滿 4 人時"))
+		how.add_child(toggle_row(["2 對 2", "各自為戰"], 0 if Net.duo else 1, func(k): Net.set_duo(k == 0), 17, 96))
+	mode_label = dim_label("", 15)
+	mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mode_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	how.add_child(mode_label)
 	status_label = UiTheme.label("", 18, UiTheme.TEXT_DIM, 600)
 	left.add_child(status_label)
-	action_btn = UiTheme.button("", 26, 0, 66)
+	action_btn = UiTheme.button("", 26, 0, 58)
 	action_btn.pressed.connect(_on_action)
 	left.add_child(action_btn)
 
@@ -310,7 +321,10 @@ func _fill_seats() -> void:
 		c.queue_free()
 	for i in Net.seats.size():
 		seats_box.add_child(_seat_row(i, Net.seats[i]))
-	seats_box.add_child(dim_label("2 對 2：同色的兩位是隊友，輪流行動。" if Net.teams_on() else "坐滿 4 人就是 2 對 2（1、3 號位一隊，2、4 號位一隊），2～3 人各自為戰。", 15))
+	if Net.is_host():
+		mode_label.text = "同色的兩位是隊友，兩隊輪流行動。" if Net.teams_on() else ("1、3 號位一隊，2、4 號位一隊。" if Net.duo else "最後存活的英雄獲勝。")
+	else:
+		mode_label.text = "2 對 2：同色的兩位是隊友，兩隊輪流行動。" if Net.teams_on() else ("各自為戰，最後存活的英雄獲勝。%s" % ("坐滿 4 人時改為 2 對 2。" if Net.duo else ""))
 	if address_label != null and is_instance_valid(address_label):
 		var ips: Array = Net.lan_addresses()
 		_fill_codes()
@@ -359,7 +373,7 @@ func _seat_row(i: int, s: Dictionary) -> Control:
 	var mine: bool = i == Net.my_seat
 	p.add_theme_stylebox_override("panel", UiTheme.skin("ui_slip_on" if mine else "ui_slip"))
 	p.modulate = Color.WHITE if occupied else Color(1, 1, 1, 0.62)
-	p.custom_minimum_size = Vector2(0, 84)
+	p.custom_minimum_size = Vector2(0, 76)
 	var h := UiTheme.hbox(12)
 	p.add_child(h)
 	if occupied and Net.teams_on():

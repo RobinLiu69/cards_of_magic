@@ -2,7 +2,7 @@ extends Node
 ## 真人操作測試：用滑鼠事件從選入門牌組開始，經過主選單，一路點到對戰結束、返回。
 ## --hero=英雄（選他派系的入門牌組）或 --deck=第幾個派系
 ## --concede=N：第 N 題時打開選單按「投降」；--concede_wait=1 改成等到別人的回合才按
-## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1 --speed=3 --max=300 --shots=資料夾 [--lite=1]
+## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1（--opponents=3 --ffa=1 是四人混戰） --speed=3 --max=300 --shots=資料夾 [--lite=1]
 
 const Main := preload("res://scenes/main.tscn")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
@@ -43,7 +43,7 @@ func _ready() -> void:
 		Profile.data["decks"][0]["hero"] = opts["hero"]
 	await _press("單人對戰")
 	await _wait(0.5)
-	await _press(["1 對 1", "三人混戰", "2 對 2"][int(opts.get("opponents", "1")) - 1])
+	await _press("四人混戰" if opts.has("ffa") else ["1 對 1", "三人混戰", "2 對 2"][int(opts.get("opponents", "1")) - 1])
 	await _press("開始對戰")
 	await _wait(1.0)
 	if main.view == null:

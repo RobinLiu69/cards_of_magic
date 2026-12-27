@@ -3,7 +3,16 @@ extends "res://scripts/ui/screens/screen_base.gd"
 
 const NetScript := preload("res://scripts/net/network.gd")
 
+## 對戰方式：[名稱, 對手（含隊友）人數, 分兩隊, 說明]
+const MODES := [
+	["1 對 1", 1, false, "打倒對手就獲勝。"],
+	["三人混戰", 2, false, "各自為戰，最後存活的英雄獲勝。瘟疫會往右邊的玩家傳遞。"],
+	["四人混戰", 3, false, "1 對 1 對 1 對 1，各自為戰，最後存活的英雄獲勝。瘟疫會往右邊的玩家傳遞。"],
+	["2 對 2", 3, true, "兩隊輪流行動，對手兩人都倒下才算獲勝。自己先倒下，隊友打贏也算贏。"],
+]
+
 var opponents: Array = []        # [{"faction": "", "level": 1}]，依座位順序；2 對 2 時第二位是隊友
+var mode := 0
 var opp_box: VBoxContainer
 var start_btn: Button
 var error_label: Label
@@ -20,6 +29,7 @@ func open(_args := {}) -> void:
 			opponents.append({"faction": str(o.get("faction", "")), "level": clampi(int(o.get("level", lv)), 0, 1)})
 	if opponents.is_empty():
 		opponents = [{"faction": "", "level": lv}]
+	mode = [0, 1, 3 if bool(Profile.setting("solo_duo", true)) else 2][opponents.size() - 1]
 	var h := UiTheme.hbox(20)
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(h)
@@ -28,7 +38,7 @@ func open(_args := {}) -> void:
 	deck_picker(left, _refresh)
 	var right := section("對戰方式")
 	h.add_child(right.get_meta("panel"))
-	right.add_child(toggle_row(["1 對 1", "三人混戰", "2 對 2"], opponents.size() - 1, _set_count, 20, 130))
+	right.add_child(toggle_row(MODES.map(func(m): return m[0]), mode, _set_mode, 20, 118))
 	opp_box = UiTheme.vbox(12)
 	opp_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(opp_box)
@@ -44,10 +54,11 @@ func open(_args := {}) -> void:
 	_refresh()
 
 
-func _set_count(i: int) -> void:
-	while opponents.size() > i + 1:
+func _set_mode(i: int) -> void:
+	mode = i
+	while opponents.size() > MODES[i][1]:
 		opponents.pop_back()
-	while opponents.size() < i + 1:
+	while opponents.size() < MODES[i][1]:
 		opponents.append({"faction": "", "level": int(Profile.setting("ai_level", 1))})
 	_build_opponents()
 
@@ -56,9 +67,8 @@ func _build_opponents() -> void:
 	for c in opp_box.get_children():
 		opp_box.remove_child(c)
 		c.queue_free()
-	var duo := opponents.size() == 3
-	hint.text = ["打倒對手就獲勝。", "各自為戰，最後存活的英雄獲勝。瘟疫會往右邊的玩家傳遞。",
-		"兩隊輪流行動，對手兩人都倒下才算獲勝。自己先倒下，隊友打贏也算贏。"][opponents.size() - 1]
+	var duo: bool = MODES[mode][2]
+	hint.text = MODES[mode][3]
 	for i in ([1, 0, 2] if duo else range(opponents.size())):
 		var o: Dictionary = opponents[i]
 		var row := UiTheme.hbox(12)
@@ -87,6 +97,7 @@ func _refresh() -> void:
 
 
 func _start() -> void:
+	Profile.data["settings"]["solo_duo"] = mode != 2
 	Profile.set_setting("solo_opponents", opponents.duplicate(true))
 	var d: Dictionary = Profile.selected_deck()
 	var rng := RandomNumberGenerator.new()
@@ -94,4 +105,4 @@ func _start() -> void:
 	var seats := [{"kind": "local", "name": Profile.player_name(), "hero": d["hero"], "deck": DeckRules.expand(d)}]
 	for i in opponents.size():
 		seats.append(NetScript.ai_participant("電腦 %d" % (i + 1), str(opponents[i]["faction"]), int(opponents[i]["level"]), rng))
-	main.start_local(seats)
+	main.start_local(seats, MODES[mode][2])

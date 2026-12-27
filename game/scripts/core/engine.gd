@@ -36,6 +36,8 @@ const DEVICE_USES := {
 	"demon_gift": 3, "refractor": 3, "rally_horn": 3,
 }
 const DISCIPLES := ["blessed_disciple", "silent_disciple"]
+const FIXTURES := {"holy": ["holy_sword", "blessed_disciple", "silent_disciple"]}      # 常駐裝置：開局就在場上，不佔牌組
+const TWIN_FROM := {"deck": "牌庫", "hand": "手牌", "stolen": "盜竊區", "sacrificed": "獻祭區", "discard": "棄牌區"}
 const DREAM_HAND := 5              # 夢境行者：每回合補到五張
 const DREAM_SHIELD := 3            # 回合結束時，每用一張牌得到的護盾
 const DREAM_COST := {"nm_pursuit": 4, "nm_scorned": 5, "nm_shackle": 4, "nm_wall": 7, "nm_witness": 8, "nm_abyss": 7, "nm_fortune": 4}
@@ -87,7 +89,7 @@ class Card extends RefCounted:
 
 class Player extends RefCounted:
 	var seat := 0
-	var team := 0                  # 四人對戰是 2v2；其他人數時每個人自成一隊
+	var team := 0                  # 四人對戰可以分兩隊；其他時候每個人自成一隊
 	var name := ""
 	var hero_id := ""
 	var faction := ""
@@ -165,21 +167,24 @@ var asking := {}                   # 正在等誰回答：{"seat", "kind"}；沒
 var _recalled := false             # 有人投降，場面變了：收回這次「行動」詢問，重新問一次
 var _muted := false                # 有人投降而分出勝負：協程還要收尾，但不再送出事件
 var scenario = null             # 劇情對戰的規則（scenario.gd）；一般對戰是 null
+var duo := false                # 四人對戰分成兩隊（2 對 2）；false 是各自為戰
 
 
 # ---------------------------------------------------------------- 建立
 
-## config = {"seed": int, "players": [{"name", "hero", "deck": [card ids]}], "scenario": 劇情對戰資料（可省略）}
+## config = {"seed": int, "players": [{"name", "hero", "deck": [card ids]}], "teams": 四人時要不要分隊（預設要）,
+## "scenario": 劇情對戰資料（可省略）}
 func setup(card_db, config: Dictionary) -> void:
 	db = card_db
 	rng.seed = int(config.get("seed", randi()))
 	fx = EffectsScript.new(self)
 	var plist: Array = config["players"]
+	duo = bool(config.get("teams", true)) and plist.size() == 4
 	for i in plist.size():
 		var pc: Dictionary = plist[i]
 		var p := Player.new()
 		p.seat = i
-		p.team = team_of(i, plist.size())
+		p.team = team_of(i, duo)
 		p.name = str(pc.get("name", "玩家%d" % (i + 1)))
 		p.hero_id = str(pc["hero"])
 		p.faction = str(db.card(p.hero_id).get("faction", ""))
@@ -198,9 +203,9 @@ func setup(card_db, config: Dictionary) -> void:
 		scenario = ScenarioScript.new(self, config["scenario"])
 
 
-## 四人時座位 0、2 一隊，1、3 一隊，兩隊輪流行動；其他人數各自為戰
-static func team_of(seat: int, count: int) -> int:
-	return seat % 2 if count == 4 else seat
+## 2 對 2 時座位 0、2 一隊，1、3 一隊，兩隊輪流行動；其他時候各自為戰
+static func team_of(seat: int, in_duo: bool) -> int:
+	return seat % 2 if in_duo else seat
 
 
 func set_controller(seat: int, ctl) -> void:
@@ -528,7 +533,7 @@ func other_alive_seats(seat: int) -> Array:
 
 
 func teams_on() -> bool:
-	return players.size() == 4
+	return duo
 
 
 func allied(a: int, b: int) -> bool:
@@ -885,15 +890,19 @@ func pregame() -> void:
 		scenario.begin()
 		sync()
 		return
+	for p in players:                        # 常駐的先就位，才不會被抽到手上
+		for id in FIXTURES.get(p.faction, []):
+			var d := new_card(id, p.seat)
+			d.zone = "device"
+			p.devices.append(d)
+		var qs: Array = p.deck.filter(func(c): return ctype(c) == "quest")
+		if not qs.is_empty():                # 任務只能選一個（牌組規則已經擋掉兩個的情況）
+			await place_quest(p, qs[0])
 	for p in players:
 		if hand_locked(p):
 			refill_hand(p)
 		else:
 			draw(p, OPENING_HAND)
-	for p in players:
-		var qs: Array = p.deck.filter(func(c): return ctype(c) == "quest")
-		if not qs.is_empty():                # 任務只能選一個（牌組規則已經擋掉兩個的情況）
-			await place_quest(p, qs[0])
 	current = rng.randi_range(0, players.size() - 1)
 	first_seat = current
 	note("由 %s 先攻" % players[current].name)
@@ -1382,11 +1391,8 @@ func place_device(p: Player, c: Card) -> void:
 	c.used_turn = -100
 	c.turn_uses = 0
 	c.layers = 0
-	c.summoned_turn = turn_number
 	p.devices.append(c)
 	emit_ev({"t": "device_placed", "seat": p.seat, "device": device_info(c)})
-	if c.id in DISCIPLES:
-		check_preach_quest(p)
 
 
 # ---------------------------------------------------------------- 吹牛
@@ -2350,9 +2356,9 @@ func on_sacrificed(c: Card, no_chain: bool, user: int) -> void:
 					emit_ev({"t": "fx", "kind": "wither", "seat": p.seat, "targets": [t.uid]})
 					damage(p.hero, t, 3, "spell")
 		"twin_demon":
-			for d in players[c.owner].deck:
+			for d in players[c.owner].deck + players[c.owner].hand:
 				if d.id == "twin_demon":
-					note("雙生惡魔：牽動牌庫中的另一個雙生惡魔")
+					note("雙生惡魔：牽動%s中的另一個雙生惡魔" % TWIN_FROM[d.zone])
 					await sacrifice(d, no_chain)
 					break
 		"rabbit":

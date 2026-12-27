@@ -33,7 +33,7 @@ var _sick := 0.0
 var _murmur := 3.0
 
 
-func build(player_count: int, local_seat: int, seat_count: int) -> void:
+func build(player_count: int, local_seat: int, duo := false) -> void:
 	radius = 9.2 if player_count == 2 else 10.3
 	RenderingServer.global_shader_parameter_set("paper_fade", Vector2(radius + 4.5, radius + 13.0))
 	_build_environment()
@@ -42,7 +42,7 @@ func build(player_count: int, local_seat: int, seat_count: int) -> void:
 	crowd = h["crowd"]
 	lamps = h["lamps"]
 	_build_barrier()
-	_layout_zones(player_count, local_seat, seat_count)
+	_layout_zones(player_count, local_seat, duo)
 
 
 # ---------------------------------------------------------------- 環境
@@ -164,12 +164,12 @@ func cheer(n := 5) -> void:
 
 # ---------------------------------------------------------------- 區域
 
-static func seat_color(seat: int, count: int) -> Color:
-	return (TEAM_COLORS if count == 4 else SEAT_COLORS)[seat % 4]
+static func seat_color(seat: int, duo: bool) -> Color:
+	return (TEAM_COLORS if duo else SEAT_COLORS)[seat % 4]
 
 
 ## 依人數排列區域：本機玩家在下方（+Z，靠近鏡頭），其他人依座位順序逆時針。2v2 時隊友正好在對面
-func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
+func _layout_zones(n: int, local_seat: int, duo: bool) -> void:
 	zones.clear()
 	var anchor := maxi(local_seat, 0)
 	var angles := []
@@ -181,7 +181,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		_:
 			angles = [PI / 2, PI, -PI / 2, 0.0]
 	for k in n:
-		var seat := (anchor + k) % seat_count
+		var seat := (anchor + k) % n
 		var ang: float = angles[k]
 		var outward := Vector3(cos(ang), 0, sin(ang))
 		var forward := -outward
@@ -213,7 +213,7 @@ func _layout_zones(n: int, local_seat: int, seat_count: int) -> void:
 		var z := {
 			"seat": seat, "angle": ang, "outward": outward, "forward": forward, "right": right,
 			"hero_pos": hero_at + Vector3(0, dais, 0), "slots": slots, "gap": gap, "device_slots": devs,
-			"color": seat_color(seat, seat_count),
+			"color": seat_color(seat, duo),
 			"target": {}, "current": {}, "emitters": {},
 		}
 		for key in TERRAIN_KEYS:

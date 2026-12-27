@@ -27,7 +27,7 @@ func _ready() -> void:
 	var m = Main.instantiate()
 	add_child(m)
 	await _wait(1.0)
-	var plan := [["menu", {}], ["solo", {}], ["solo4", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
+	var plan := [["menu", {}], ["solo", {}], ["solo4", {}], ["solo4_ffa", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
 		["collection", {}], ["collection8", {"tab": 8}], ["collection2", {"tab": 2}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["summon", {}], ["starter", {}], ["settings", {}], ["help", {}]]
 	for p in plan:
 		var id: String = p[0]
@@ -38,9 +38,10 @@ func _ready() -> void:
 				var d = Net.Discovery.new()
 				add_child(d)
 				d.announce(func(): return {"id": r[0], "name": r[0], "port": r[1], "taken": r[2], "seats": r[3], "playing": r[4], "hash": Net.data_hash()})
-		if id == "solo4":
+		if id.begins_with("solo4"):
+			Profile.data["settings"]["solo_duo"] = id == "solo4"
 			Profile.data["settings"]["solo_opponents"] = [{"faction": "arcane", "level": 1}, {"faction": "fallen", "level": 1}, {"faction": "", "level": 0}]
-		m.show_screen(id.trim_suffix("8").trim_suffix("7").trim_suffix("6").trim_suffix("4").trim_suffix("2"), p[1])
+		m.show_screen(id.trim_suffix("_ffa").trim_suffix("8").trim_suffix("7").trim_suffix("6").trim_suffix("4").trim_suffix("2"), p[1])
 		await _wait(1.2)
 		var guard := 0
 		while Portraits.enabled and (Portraits.busy or not Portraits.queue.is_empty()) and guard < 400:
@@ -96,6 +97,9 @@ func _ready() -> void:
 			Net.set_seat_kind(3, "ai")
 			await _wait(0.5)
 			await _snap("lobby4")
+			m.screen.find_children("*", "Button", true, false).filter(func(b): return b.text == "各自為戰")[0].pressed.emit()
+			await _wait(0.5)
+			await _snap("lobby4_ffa")
 			Net.external_ip = "8.8.4.4"          # 最擠的情況：外網房號加上提醒
 			Net.upnp_status = "外網已開放，位址 8.8.4.4（這台路由器不支援期限，遊戲如果當掉，請再開一次外網並正常離開房間，轉發才會收回）"
 			Net.lobby_changed.emit()

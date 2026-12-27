@@ -14,6 +14,7 @@ extends Node
 ## --pass=AAAA  帶錯的通行碼（配合 --expect_closed=1）
 ## --rounds=2  打幾場
 ## --hold=6  主機從第幾回合起停下來想，不再回答；--concede=1 的客戶端這時候投降，對局要馬上結束（或換主機重新選）
+## --ffa=1  主機把四人對戰設成各自為戰
 ## --sit=2  客戶端先換到這個位子（0 起算；四人時 2 是主機的隊友）
 
 const Main := preload("res://scenes/main.tscn")
@@ -90,6 +91,7 @@ func _ready() -> void:
 			var humans := int(opts.get("humans", "1"))
 			var ais := int(opts.get("ai", "0"))
 			Net.set_seat_kind(i, "open" if i <= humans else ("ai" if i <= humans + ais else "closed"))
+		Net.set_duo(not opts.has("ffa"))
 		main.screen._build_lobby()
 	else:
 		await get_tree().create_timer(float(opts.get("delay", "1.0"))).timeout

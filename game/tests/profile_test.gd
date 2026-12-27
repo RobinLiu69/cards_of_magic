@@ -89,6 +89,20 @@ func _old_saves() -> void:
 	_write({"version": 1, "collection": {"rabbit": 4}, "decks": [DeckRules.starter(CardDB, "warlock")], "gold": 5})
 	Profile.load_profile()
 	_ok(Profile.data["heroes"].size() == 5 and Profile.decks().size() == 1 and Profile.owned("soul_shard") == 0 and not Profile.needs_starter(), "更早的存檔：不補發後來的派系")
+	# 聖劍和信徒改成常駐：收藏換成粉塵、牌組裡的拿掉；沒動過的入門牌組換成新的，自己組的缺幾張就補幾張
+	var old: Dictionary = CardDB.config["old_starter_decks"]["holy"].back()
+	var own: Dictionary = old["cards"].duplicate()
+	own.erase("cure_plague")
+	own["evangelism"] = 1
+	_write({"version": 2, "heroes": ["mule"], "starters": ["holy"], "dust": 10, "collection": {"blessed_disciple": 2, "silent_disciple": 1, "holy_sword": 1, "hope": 2},
+		"decks": [{"name": "聖光入門", "hero": "mule", "cards": old["cards"]}, {"name": "我的聖光", "hero": "mule", "cards": own}]})
+	Profile.load_profile()
+	_ok(Profile.data["dust"] == 10 + 60 + 80 + 30 and Profile.owned("blessed_disciple") == 0 and Profile.owned("hope") == 2, "改成常駐的牌換回粉塵")
+	_ok(Profile.decks()[0] == DeckRules.starter(CardDB, "holy") and Profile.valid_decks() == [0], "沒動過的聖光入門牌組換成新的，可以直接出戰")
+	_ok(DeckRules.count(Profile.decks()[1]) == 18 and not Profile.decks()[1]["cards"].has("silent_disciple") and Profile.decks()[1]["cards"].has("evangelism"), "自己組的牌組只拿掉信徒")
+	Profile.save_profile()
+	Profile.load_profile()
+	_ok(Profile.data["dust"] == 180, "粉塵只換一次")
 	_write({})
 	Profile.load_profile()
 	_ok(Profile.data["heroes"].size() == 5, "空的舊存檔不會壞掉")

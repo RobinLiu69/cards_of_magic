@@ -51,9 +51,6 @@
     "heal": "common",
     "manna": "rare",
     "divine_protection": "common",
-    "blessed_disciple": "common",
-    "silent_disciple": "rare",
-    "holy_sword": "common",
     "evangelism": "epic",
     "cure_plague": "epic",
     "arcane_cat": "common",
@@ -208,6 +205,27 @@
           "sanctuary": 1,
           "guidance": 1
         }
+      },
+      {
+        "hero": "mule",
+        "cards": {
+          "gate_of_light": 2,
+          "light_wisp": 2,
+          "light_aegis": 1,
+          "guardian_beast": 1,
+          "angel_statue": 1,
+          "judgment": 2,
+          "hope": 1,
+          "heal": 1,
+          "manna": 1,
+          "divine_protection": 2,
+          "cure_plague": 1,
+          "blessed_disciple": 1,
+          "silent_disciple": 1,
+          "redemption": 1,
+          "sanctuary": 1,
+          "guidance": 1
+        }
       }
     ],
     "arcane": [
@@ -275,17 +293,14 @@
         "gate_of_light": 2,
         "light_wisp": 2,
         "light_aegis": 1,
-        "guardian_beast": 1,
+        "guardian_beast": 2,
         "angel_statue": 1,
         "judgment": 2,
         "hope": 1,
-        "heal": 1,
-        "manna": 1,
+        "heal": 2,
+        "manna": 2,
         "divine_protection": 2,
         "cure_plague": 1,
-        "blessed_disciple": 1,
-        "silent_disciple": 1,
-        "redemption": 1,
         "sanctuary": 1,
         "guidance": 1
       }
