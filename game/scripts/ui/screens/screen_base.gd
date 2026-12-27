@@ -11,6 +11,7 @@ var main
 var back_to := "menu"
 var body: VBoxContainer
 var money_label: Label
+var back_button: Button
 
 
 func open(_args := {}) -> void:
@@ -44,6 +45,7 @@ func frame(title_text: String, dim := 0.62, show_money := false) -> void:
 	body.add_child(head)
 	var back := UiTheme.button("← 返回", 20, 120, 48)
 	back.pressed.connect(go_back)
+	back_button = back
 	head.add_child(back)
 	var tl := UiTheme.title(title_text, 38)
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -143,7 +145,7 @@ func selected_deck_error() -> String:
 	var d: Dictionary = Profile.selected_deck()
 	if d.is_empty():
 		return "還沒有牌組"
-	var errs: Array = DeckRules.validate(CardDB, d, Profile.collection_limit())
+	var errs: Array = Profile.deck_errors(d)
 	return "" if errs.is_empty() else str(errs[0])
 
 

@@ -54,7 +54,10 @@ func _ready() -> void:
 	if opts.has("hero"):
 		deck = deck.duplicate(true)
 		deck["hero"] = opts["hero"]
-	Profile.data["decks"][0] = deck
+	Profile.data["decks"] = [deck]
+	if not deck["hero"] in Profile.data["heroes"]:
+		Profile.data["heroes"].append(deck["hero"])
+	Profile.data["settings"]["free_build"] = true          # 測試只看連線，不看收藏
 	Profile.data["selected_deck"] = 0
 	if role == "host":
 		var err: String = Net.host(port, "主機", deck)

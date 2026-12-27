@@ -13,11 +13,22 @@ func _ready() -> void:
 			shots = a.substr(8)
 		elif a.begins_with("--only="):
 			only = Array(a.substr(7).split(","))
+	Profile.save_path = "user://screens_shot.json"      # 不碰玩家自己的存檔
+	Profile.data = Profile.default_data()
+	Profile.choose_starter("arcane")
+	for f in ["fallen", "holy"]:                         # 玩了一陣子的樣子：多兩副牌、幾位英雄
+		var d: Dictionary = Profile.DeckRules.starter(CardDB, f)
+		Profile.data["decks"].append(d)
+		Profile.data["heroes"].append(d["hero"])
+		Profile.data["collection"].merge(d["cards"])
+	Profile.data["heroes"].append("ernest")
+	Profile.data["gold"] = 1350
+	Profile.data["dust"] = 240
 	var m = Main.instantiate()
 	add_child(m)
 	await _wait(1.0)
 	var plan := [["menu", {}], ["solo", {}], ["solo4", {}], ["online", {}], ["decks", {}], ["builder", {"index": 0}],
-		["collection", {}], ["collection8", {"tab": 8}], ["collection2", {"tab": 2}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["settings", {}], ["help", {}]]
+		["collection", {}], ["collection8", {"tab": 8}], ["collection2", {"tab": 2}], ["collection7", {"tab": 7}], ["collection6", {"tab": 6}], ["shop", {}], ["summon", {}], ["starter", {}], ["settings", {}], ["help", {}]]
 	for p in plan:
 		var id: String = p[0]
 		if not only.is_empty() and not (id in only):
@@ -37,14 +48,34 @@ func _ready() -> void:
 			await get_tree().process_frame
 		await _snap(id)
 		if id == "shop":
-			Profile.data["gold"] = 1000
-			m.screen._buy()
-			await _wait(3.0)
+			var got := []
+			for c in ["arcane_energy", "arcane_jackal", "arcane_bear", "barrier", "old_tome"]:
+				got.append({"id": c, "rarity": CardDB.rarity(c), "new": got.size() > 2, "dust": 5 if got.is_empty() else 0})
+			m.screen.play_pack(got)
+			await _wait(0.4)
+			m.screen.advance()                       # 跳過開書的演出
+			await _wait(2.6)
 			await _snap("shop_backs")
-			for i in m.screen.card_nodes.size():
-				m.screen._flip(i, 0.0)
-			await _wait(1.5)
+			m.screen.flip_all()
+			for i in 2:                              # 史詩與傳說各自登場
+				await _wait(1.6)
+				m.screen.advance()
+				await _wait(1.4)
+				await _snap("shop_show%d" % i)
+				m.screen.advance()
+			await _wait(1.0)
 			await _snap("shop_open")
+		elif id == "summon":
+			m.screen.results = [["ernest", false], ["dora", true], ["mule", true], ["ubuntu", true], ["bell", true]].map(func(x): return {"id": x[0], "rarity": m.screen.HeroPool.rarity(CardDB, x[0]), "new": x[1], "dust": 0 if x[1] else 300})
+			m.screen._show_home(false)
+			m.screen._next()
+			await _wait(0.5)
+			m.screen.advance()
+			await _wait(1.4)
+			await _snap("summon_plate")
+			m.screen._finish()
+			await _wait(2.4)
+			await _snap("summon_group")
 		elif id == "online":
 			var edit: LineEdit = m.screen.find_children("*", "LineEdit", true, false).filter(func(e): return e.placeholder_text.begins_with("XXXX"))[0]
 			edit.text = "8.8.4.4"                # 用位址加入時多出連接埠與通行碼

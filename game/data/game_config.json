@@ -1,5 +1,5 @@
 {
-  "_說明": "遊戲端設定：稀有度、入門牌組、卡包與金幣。卡牌本身的設計資料在 cards.json。",
+  "_說明": "遊戲端設定：稀有度、入門牌組、卡包、角色池與金幣。卡牌本身的設計資料在 cards.json。",
   "deck_size": 20,
   "rarity": {
     "fire_spirit": "rare",
@@ -50,7 +50,10 @@
     "guidance": "common",
     "heal": "common",
     "manna": "rare",
-    "divine_protection": "common", "blessed_disciple": "common", "silent_disciple": "rare", "holy_sword": "common",
+    "divine_protection": "common",
+    "blessed_disciple": "common",
+    "silent_disciple": "rare",
+    "holy_sword": "common",
     "evangelism": "epic",
     "cure_plague": "epic",
     "arcane_cat": "common",
@@ -145,7 +148,89 @@
     "star_ruin": "legendary",
     "soul_songstress": "legendary"
   },
-  "old_starter_decks": {"warlock": [{"hero": "lelaiye", "cards": {"rabbit": 4, "imp": 2, "wraith": 2, "underworld_king": 1, "twin_demon": 2, "shadow_strike": 2, "soul_drain": 1, "wither": 2, "fel_overload": 1, "raise_dead": 1, "ritual_scepter": 1, "doom_necklace": 1}}], "holy": [{"hero": "mule", "cards": {"gate_of_light": 2, "light_wisp": 2, "light_aegis": 1, "guardian_beast": 2, "angel_statue": 1, "judgment": 2, "hope": 1, "heal": 2, "manna": 2, "divine_protection": 2, "evangelism": 1, "cure_plague": 1, "sanctuary": 1}}, {"hero": "mule", "cards": {"gate_of_light": 1, "light_wisp": 2, "light_aegis": 1, "guardian_beast": 1, "angel_statue": 1, "judgment": 2, "hope": 1, "heal": 1, "manna": 1, "divine_protection": 2, "evangelism": 1, "cure_plague": 1, "blessed_disciple": 1, "silent_disciple": 1, "redemption": 1, "sanctuary": 1, "guidance": 1}}], "arcane": [{"hero": "ernest", "cards": {"arcane_energy": 6, "arcane_cat": 2, "arcane_dog": 2, "arcane_pig": 1, "arcane_bear": 1, "arcane_stag": 1, "wisdom": 1, "arcane_charge": 1, "disrupt": 1, "arcane_cleave": 1, "arcane_missiles": 1, "arcane_gun": 1, "arcane_staff": 1}}]},
+  "old_starter_decks": {
+    "warlock": [
+      {
+        "hero": "lelaiye",
+        "cards": {
+          "rabbit": 4,
+          "imp": 2,
+          "wraith": 2,
+          "underworld_king": 1,
+          "twin_demon": 2,
+          "shadow_strike": 2,
+          "soul_drain": 1,
+          "wither": 2,
+          "fel_overload": 1,
+          "raise_dead": 1,
+          "ritual_scepter": 1,
+          "doom_necklace": 1
+        }
+      }
+    ],
+    "holy": [
+      {
+        "hero": "mule",
+        "cards": {
+          "gate_of_light": 2,
+          "light_wisp": 2,
+          "light_aegis": 1,
+          "guardian_beast": 2,
+          "angel_statue": 1,
+          "judgment": 2,
+          "hope": 1,
+          "heal": 2,
+          "manna": 2,
+          "divine_protection": 2,
+          "evangelism": 1,
+          "cure_plague": 1,
+          "sanctuary": 1
+        }
+      },
+      {
+        "hero": "mule",
+        "cards": {
+          "gate_of_light": 1,
+          "light_wisp": 2,
+          "light_aegis": 1,
+          "guardian_beast": 1,
+          "angel_statue": 1,
+          "judgment": 2,
+          "hope": 1,
+          "heal": 1,
+          "manna": 1,
+          "divine_protection": 2,
+          "evangelism": 1,
+          "cure_plague": 1,
+          "blessed_disciple": 1,
+          "silent_disciple": 1,
+          "redemption": 1,
+          "sanctuary": 1,
+          "guidance": 1
+        }
+      }
+    ],
+    "arcane": [
+      {
+        "hero": "ernest",
+        "cards": {
+          "arcane_energy": 6,
+          "arcane_cat": 2,
+          "arcane_dog": 2,
+          "arcane_pig": 1,
+          "arcane_bear": 1,
+          "arcane_stag": 1,
+          "wisdom": 1,
+          "arcane_charge": 1,
+          "disrupt": 1,
+          "arcane_cleave": 1,
+          "arcane_missiles": 1,
+          "arcane_gun": 1,
+          "arcane_staff": 1
+        }
+      }
+    ]
+  },
   "starter_decks": {
     "elemental": {
       "name": "元素入門",
@@ -327,6 +412,39 @@
       "rare": 80,
       "epic": 200,
       "legendary": 500
+    }
+  },
+  "hero_pool": {
+    "price": 200,
+    "multi": 5,
+    "odds": {
+      "rare": 0.68,
+      "epic": 0.25,
+      "legendary": 0.07
+    },
+    "dust_refund": {
+      "rare": 60,
+      "epic": 120,
+      "legendary": 300
+    },
+    "new_within": 5,
+    "legendary_within": 10,
+    "rarity": {
+      "patty": "rare",
+      "lelaiye": "rare",
+      "mule": "rare",
+      "rhine_maxwell": "rare",
+      "ubuntu": "rare",
+      "sata": "rare",
+      "laike": "rare",
+      "fallen_warrior": "rare",
+      "bell": "epic",
+      "professor_elun": "epic",
+      "tewen": "epic",
+      "dora": "epic",
+      "sadin": "epic",
+      "ernest": "legendary",
+      "nightmare": "legendary"
     }
   }
 }

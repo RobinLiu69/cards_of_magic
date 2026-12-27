@@ -1,13 +1,14 @@
 extends "res://scripts/ui/screens/screen_base.gd"
 ## 主選單。
 
-const NUM := ["一", "二", "三", "四", "五", "六", "七", "八"]
+const NUM := ["一", "二", "三", "四", "五", "六", "七", "八", "九"]
 const ITEMS := [
 	["故事模式", "story", "萊茵在魔法學院的日子"],
 	["單人對戰", "solo", "和一至三位電腦對手較量"],
 	["連線對戰", "online", "開房或加入朋友，二至四人"],
 	["牌組", "decks", "編寫自己的二十張咒文"],
 	["抽卡", "shop", "拆開一本封好的課本"],
+	["角色召喚", "summon", "請英雄從書頁裡走出來"],
 	["收藏與圖鑑", "collection", "所有卡牌與英雄的故事"],
 	["規則說明", "help", "回合流程與名詞解釋"],
 	["設定", "settings", "名稱、音量與動畫速度"],
@@ -76,7 +77,7 @@ func open(_args := {}) -> void:
 	pv.add_child(UiTheme.label(Profile.player_name(), 26, UiTheme.HEAD, 800, true))
 	pv.add_child(UiTheme.label("金幣 %d　　粉塵 %d" % [int(Profile.data["gold"]), int(Profile.data["dust"])], 18, UiTheme.TEXT, 600))
 	var st: Dictionary = Profile.data["stats"]
-	pv.add_child(dim_label("對戰 %d 場　勝利 %d 場" % [int(st.get("games", 0)), int(st.get("wins", 0))]))
+	pv.add_child(dim_label("對戰 %d 場　勝利 %d 場　英雄 %d 位" % [int(st.get("games", 0)), int(st.get("wins", 0)), (Profile.data["heroes"] as Array).size()]))
 	var d: Dictionary = Profile.selected_deck()
 	if not d.is_empty():
 		pv.add_child(UiTheme.spacer(0, 4))
@@ -103,7 +104,7 @@ func _rule() -> Control:
 func _entry(no: String, text: String, note: String, go: Callable) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(526, 53)
+	b.custom_minimum_size = Vector2(526, 50)
 	b.set_meta("title", text)
 	b.tooltip_text = note
 	b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())

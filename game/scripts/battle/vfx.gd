@@ -12,7 +12,7 @@ const WARD := preload("res://shaders/ward.gdshader")
 
 enum { BLOB, STAR, STREAK, LEAF, DROP, PUFF, FEATHER }
 const SHAPES := {"fire": BLOB, "water": DROP, "wood": LEAF, "wind": STREAK, "earth": PUFF, "holy": STAR, "arcane": STAR,
-	"warlock": BLOB, "plague": PUFF, "blood": DROP, "ink": BLOB, "paper": BLOB}
+	"warlock": BLOB, "epic": STAR, "plague": PUFF, "blood": DROP, "ink": BLOB, "paper": BLOB}
 
 static var _pig := {}
 static var _curve: CurveTexture

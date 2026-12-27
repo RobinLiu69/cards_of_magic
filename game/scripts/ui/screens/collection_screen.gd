@@ -1,6 +1,8 @@
 extends "res://scripts/ui/screens/screen_base.gd"
 ## 收藏與圖鑑：各派系卡牌、合成，以及英雄故事。
 
+const HeroPool := preload("res://scripts/core/hero_pool.gd")
+
 var content: VBoxContainer
 var tab := 0
 
@@ -97,7 +99,8 @@ func _detail(cid: String, source) -> void:
 
 func _fill_heroes() -> void:
 	var list := scroll_box(content, 12)
-	for hid in CardDB.hero_ids:
+	var ids: Array = CardDB.hero_ids.filter(func(x): return x in Profile.data["heroes"])      # 已經有的排前面
+	for hid in ids + CardDB.hero_ids.filter(func(x): return not x in ids):
 		var d: Dictionary = CardDB.heroes[hid]
 		var p := PanelContainer.new()
 		p.add_theme_stylebox_override("panel", UiTheme.skin("ui_slip"))
@@ -106,6 +109,9 @@ func _fill_heroes() -> void:
 		p.add_child(h)
 		var pv = PortraitView.new()
 		h.add_child(pv.setup(hid, Vector2(236, 150)))
+		var mine: bool = hid in Profile.data["heroes"]
+		if d.get("faction") != null:
+			pv.set_locked(not mine)
 		var v := UiTheme.vbox(6)
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -114,6 +120,11 @@ func _fill_heroes() -> void:
 		v.add_child(row)
 		row.add_child(UiTheme.label(str(d["name"]), 26, UiTheme.HEAD, 800, true))
 		row.add_child(UiTheme.label(CardDB.faction_name(str(d["faction"])) if d.get("faction") != null else "無派系", 17, CardDB.faction_color(d.get("faction")), 600))
+		if d.get("faction") != null:
+			var rar: String = HeroPool.rarity(CardDB, hid)
+			row.add_child(UiTheme.label(CardDB.RARITY_NAMES[rar], 17, CardDB.RARITY_COLORS[rar], 700))
+			if not mine:
+				row.add_child(dim_label("還沒有這位英雄", 16))
 		if str(d.get("lore", "")) != "":
 			v.add_child(UiTheme.label("「%s」" % str(d["lore"]), 18, UiTheme.TEXT, 500, true))
 		v.add_child(dim_label(str(d["ability"]) if d.get("ability") != null else "尚未參戰", 16))

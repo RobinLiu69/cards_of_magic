@@ -13,7 +13,9 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			o[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
+	Profile.save_path = "user://story_ui_test.json"
 	Profile.data = Profile.default_data()
+	Profile.choose_starter("arcane")
 	Profile.data["settings"]["anim_speed"] = float(o["speed"])
 	main = Main.instantiate()
 	add_child(main)

@@ -20,7 +20,7 @@ const TRIM := {
 	"plague": -11, "counter": -13, "turn": -13, "victory": -12, "defeat": -10, "pack_open": -12,
 	"reveal_rare": -14, "reveal_legendary": -12, "coin": -15, "sacrifice": -14, "plague_pass": -14,
 	"device": -14, "quest": -13, "rps": -11, "steal": -11, "bluff": -9, "dream": -13, "soul": -12, "crack": -9,
-	"march": -13,
+	"march": -13, "summon_rise": -12, "summon_land": -9,
 }
 const MUSIC_TRIM := {"menu": -6, "battle": -7}
 const CEILING_DB := -6.0             # 主輸出的上限，很多音效同時響也不會超過

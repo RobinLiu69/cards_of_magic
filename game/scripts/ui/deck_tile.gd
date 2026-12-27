@@ -35,7 +35,7 @@ func setup(deck: Dictionary, i: int, is_selected := false) -> Control:
 	name_l.clip_text = true
 	v.add_child(name_l)
 	v.add_child(UiTheme.label("%s　%s" % [CardDB.faction_name(faction), CardDB.hero_name(hid)], 15, color, 700))
-	var errs: Array = DeckRules.validate(CardDB, deck, Profile.collection_limit())
+	var errs: Array = Profile.deck_errors(deck)
 	var st := UiTheme.label("%d 張　可出戰" % DeckRules.count(deck) if errs.is_empty() else str(errs[0]), 14, UiTheme.GOOD if errs.is_empty() else UiTheme.DANGER, 600)
 	st.clip_text = true
 	v.add_child(st)

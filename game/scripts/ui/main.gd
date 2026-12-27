@@ -14,12 +14,14 @@ const SCREENS := {
 	"builder": preload("res://scripts/ui/screens/builder_screen.gd"),
 	"collection": preload("res://scripts/ui/screens/collection_screen.gd"),
 	"shop": preload("res://scripts/ui/screens/shop_screen.gd"),
+	"summon": preload("res://scripts/ui/screens/summon_screen.gd"),
+	"starter": preload("res://scripts/ui/screens/starter_screen.gd"),
 	"settings": preload("res://scripts/ui/screens/settings_screen.gd"),
 	"help": preload("res://scripts/ui/screens/help_screen.gd"),
 	"story": preload("res://scripts/ui/screens/story_screen.gd"),
 	"story_read": preload("res://scripts/ui/screens/story_read_screen.gd"),
 }
-const OWN_WORLD := ["story_read"]          # 自己有 3D 場景、不用穿堂當背景的畫面
+const OWN_WORLD := ["story_read", "summon", "shop"]          # 自己有 3D 場景、不用穿堂當背景的畫面
 
 var backdrop: Node3D = null
 var layer: CanvasLayer
@@ -56,7 +58,7 @@ func _ready() -> void:
 	apply_window_mode()
 	Net.match_started.connect(_on_net_match_started)
 	Net.closed.connect(_on_net_closed)
-	show_screen("menu")
+	show_screen("starter" if Profile.needs_starter() else "menu")
 
 
 func apply_window_mode() -> void:

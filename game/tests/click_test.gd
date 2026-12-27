@@ -1,8 +1,10 @@
 extends Node
-## 真人操作測試：用滑鼠事件從主選單開始，一路點到對戰結束、再來一場、返回。
+## 真人操作測試：用滑鼠事件從選入門牌組開始，經過主選單，一路點到對戰結束、返回。
+## --hero=英雄（選他派系的入門牌組）或 --deck=第幾個派系
 ## 需要有畫面（例如 xvfb-run）：godot --path game tests/click_test.tscn -- --opponents=1 --speed=3 --max=300 --shots=資料夾 [--lite=1]
 
 const Main := preload("res://scenes/main.tscn")
+const DeckRules := preload("res://scripts/core/deck_rules.gd")
 
 var opts := {}
 var main
@@ -17,19 +19,26 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			opts[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
+	Profile.save_path = "user://click_test.json"               # 不碰玩家自己的存檔
 	Profile.data = Profile.default_data()
-	Profile.data["selected_deck"] = int(opts.get("deck", "0"))
-	if opts.has("hero"):                                       # 指定英雄：把選中的牌組換成那個英雄的同派系入門牌組
-		for i in (Profile.data["decks"] as Array).size():
-			if str(Profile.data["decks"][i]["hero"]) in CardDB.heroes_of(CardDB.heroes[opts["hero"]]["faction"]):
-				Profile.data["decks"][i]["hero"] = opts["hero"]
-				Profile.data["selected_deck"] = i
+	var faction: String = CardDB.faction_ids[int(opts.get("deck", "0"))]
+	if opts.has("hero"):
+		faction = CardDB.heroes[opts["hero"]]["faction"]
 	Profile.data["settings"]["anim_speed"] = float(opts.get("speed", "3"))
 	main = Main.instantiate()
 	add_child(main)
 	if opts.has("lite") and main.backdrop != null:
 		main.backdrop.visible = false
 	await _wait(1.0)
+	await _press(CardDB.faction_name(faction))                 # 新的存檔：先選一副入門牌組
+	await _press("就選" + CardDB.faction_name(faction))
+	await _press("確定")
+	await _wait(0.6)
+	if main.screen_name != "menu" or Profile.decks().size() != 1 or DeckRules.faction_of(CardDB, Profile.selected_deck()) != faction:
+		print("FAIL 選入門牌組：", main.screen_name, Profile.decks())
+	if opts.has("hero") and str(Profile.selected_deck()["hero"]) != opts["hero"]:      # 不是入門英雄：當作已經抽到了
+		Profile.data["heroes"].append(opts["hero"])
+		Profile.data["decks"][0]["hero"] = opts["hero"]
 	await _press("單人對戰")
 	await _wait(0.5)
 	await _press(["1 對 1", "三人混戰", "2 對 2"][int(opts.get("opponents", "1")) - 1])

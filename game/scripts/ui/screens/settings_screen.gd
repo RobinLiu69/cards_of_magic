@@ -40,17 +40,16 @@ func open(_args := {}) -> void:
 	free.focus_mode = Control.FOCUS_NONE
 	free.button_pressed = Profile.free_build()
 	free.toggled.connect(func(on): Profile.set_setting("free_build", on))
-	v.add_child(_row("自由組牌（不限收藏）", free))
-	v.add_child(dim_label("開啟後可以直接使用所有卡牌組牌，適合只想跟朋友對戰的時候。", 15))
+	v.add_child(_row("自由組牌（不限收藏與英雄）", free))
+	v.add_child(dim_label("開啟後可以直接使用所有卡牌和英雄組牌，適合只想跟朋友對戰的時候。", 15))
 	var reset := UiTheme.button("重設存檔", 18, 180, 46)
 	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	reset.pressed.connect(func():
-		main.confirm("收藏、牌組、金幣和戰績都會回到初始狀態，要重設嗎？", func():
+		main.confirm("卡牌、英雄、牌組、金幣和戰績都會清空，重新選一副入門牌組。要重設嗎？", func():
 			Profile.data = Profile.default_data()
 			Profile.save_profile()
 			Sfx.apply_volumes()
-			main.show_screen("settings")
-			main.toast("存檔已重設"), "重設"))
+			main.show_screen("starter"), "重設"))
 	v.add_child(reset)
 
 

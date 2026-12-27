@@ -1,13 +1,17 @@
 extends Node
-## 玩家資料（自動載入單例 Profile）：收藏、牌組、金幣、設定、戰績。存在 user://profile.json。
+## 玩家資料（自動載入單例 Profile）：收藏、角色、牌組、金幣、設定、戰績。存在 user://profile.json。
+## 新玩家選一個學派，只領那一副入門牌組和它的英雄；其餘卡牌開卡包抽，其餘英雄從角色池抽。
 
 signal changed
 
 const SAVE_PATH := "user://profile.json"
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
+const HeroPool := preload("res://scripts/core/hero_pool.gd")
+const VERSION := 2                 # 2：英雄要抽才有
 const FIRST_FACTIONS := ["elemental", "warlock", "holy", "arcane", "plague"]      # 第一版就有的派系
 
 var data := {}
+var save_path := SAVE_PATH
 var rng := RandomNumberGenerator.new()
 
 
@@ -16,56 +20,72 @@ func _ready() -> void:
 	load_profile()
 
 
+## 全新的存檔。還沒選學派：沒有卡、沒有英雄、沒有牌組
 func default_data() -> Dictionary:
-	var db = CardDB
-	var econ: Dictionary = db.config.get("economy", {})
-	var collection := {}
-	var decks := []
-	for f in db.faction_ids:
-		var s: Dictionary = DeckRules.starter(db, f)
-		for cid in s["cards"]:
-			collection[cid] = maxi(int(collection.get(cid, 0)), int(s["cards"][cid]))
-		decks.append(s)
 	return {
-		"version": 1,
+		"version": VERSION,
 		"name": "法師",
-		"gold": int(econ.get("start_gold", 1000)),
+		"gold": int(CardDB.config.get("economy", {}).get("start_gold", 1000)),
 		"dust": 0,
-		"collection": collection,
-		"decks": decks,
-		"starters": Array(db.faction_ids).duplicate(),      # 已經發過入門牌組的派系
+		"collection": {},
+		"heroes": [],                                       # 擁有的英雄
+		"hero_pity": {"new": 0, "legendary": 0},            # 角色池連續幾抽沒有新角色／傳說
+		"decks": [],
+		"starters": [],                                     # 領過入門牌組的派系
 		"selected_deck": 0,
 		"settings": {
 			"music": 0.55, "sfx": 0.8, "anim_speed": 1.0, "free_build": false,
 			"fullscreen": false, "ai_level": 1, "port": 24680,
 		},
-		"stats": {"games": 0, "wins": 0, "packs": 0},
+		"stats": {"games": 0, "wins": 0, "packs": 0, "heroes": 0},
 		"story": {},                                        # 章 → {page, done}；won：打贏過的劇情對戰
 	}
 
 
+func needs_starter() -> bool:
+	return (data["starters"] as Array).is_empty()
+
+
+## 開局：領一個派系的入門牌組，連同它用到的卡和英雄
+func choose_starter(faction: String) -> void:
+	if not needs_starter() or not faction in CardDB.faction_ids:
+		return
+	var s: Dictionary = DeckRules.starter(CardDB, faction)
+	for cid in s["cards"]:
+		data["collection"][cid] = maxi(owned(cid), int(s["cards"][cid]))
+	data["starters"] = [faction]
+	data["heroes"] = [str(s["hero"])]
+	data["decks"] = [s]
+	data["selected_deck"] = 0
+	save_profile()
+
+
 func load_profile() -> void:
 	data = default_data()
-	if FileAccess.file_exists(SAVE_PATH):
-		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if FileAccess.file_exists(save_path):
+		var f := FileAccess.open(save_path, FileAccess.READ)
 		var v = JSON.parse_string(f.get_as_text())
 		if typeof(v) == TYPE_DICTIONARY:
-			var had: Array = v.get("starters", FIRST_FACTIONS)
 			for k in v:
 				if typeof(data.get(k)) == TYPE_DICTIONARY and typeof(v[k]) == TYPE_DICTIONARY:
 					data[k].merge(v[k], true)
 				else:
 					data[k] = v[k]
-			_grant_starters(had)
+			if int(v.get("version", 1)) < 2:
+				_upgrade_heroes(v.get("starters", FIRST_FACTIONS))
 	_normalize()
 
 
-## 遊戲後來才加入的派系：舊存檔也補發一副入門牌組（卡片在合併收藏時就補上了）
-func _grant_starters(had: Array) -> void:
-	for f in CardDB.faction_ids:
-		if not f in had:
-			(data["decks"] as Array).append(DeckRules.starter(CardDB, f))
-	data["starters"] = Array(CardDB.faction_ids).duplicate()
+## 英雄以前是全部免費的。舊存檔的卡和牌組都留著，入門牌組的英雄和牌組正在用的英雄也留著，其他的改成要抽
+func _upgrade_heroes(starters: Array) -> void:
+	data["starters"] = starters
+	var keep := []
+	for f in starters:
+		keep.append(str(DeckRules.starter(CardDB, str(f))["hero"]))
+	for d in data["decks"]:
+		keep.append(str(d.get("hero", "")))
+	data["heroes"] = CardDB.hero_ids.filter(func(h): return h in keep)
+	data["version"] = VERSION
 
 
 ## 入門牌組調整過配法：存檔裡還是舊配法、沒動過的那幾副換成新的；玩家改過的不碰
@@ -99,6 +119,9 @@ func _normalize() -> void:
 	for k in data["collection"]:
 		col[str(k)] = int(data["collection"][k])
 	data["collection"] = col
+	data["heroes"] = CardDB.hero_ids.filter(func(h): return h in data["heroes"])
+	for k in data["hero_pity"]:
+		data["hero_pity"][k] = int(data["hero_pity"][k])
 	var decks := []
 	for d in data["decks"]:
 		var cards := {}
@@ -113,7 +136,7 @@ func _normalize() -> void:
 
 
 func save_profile() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(data, "\t"))
 	changed.emit()
@@ -166,9 +189,27 @@ func free_build() -> bool:
 	return bool(setting("free_build", false))
 
 
-## 組牌檢查用：自由組牌時回傳 null（不檢查收藏）
-func collection_limit():
-	return null if free_build() else data["collection"]
+func has_hero(hid: String) -> bool:
+	return free_build() or hid in data["heroes"]
+
+
+## 這個派系目前能用的第一位英雄；沒有就回傳空字串
+func hero_of(faction: String) -> String:
+	for h in CardDB.heroes_of(faction):
+		if has_hero(h):
+			return h
+	return ""
+
+
+## 這副牌不能出戰的原因（空陣列＝可以出戰）。自由組牌時不檢查收藏與英雄
+func deck_errors(deck: Dictionary) -> Array:
+	if free_build():
+		return DeckRules.validate(CardDB, deck)
+	var errs: Array = DeckRules.validate(CardDB, deck, data["collection"])
+	var hid := str(deck.get("hero", ""))
+	if CardDB.heroes.has(hid) and not has_hero(hid):
+		errs.push_front("還沒有英雄「%s」" % CardDB.hero_name(hid))
+	return errs
 
 
 func decks() -> Array:
@@ -186,7 +227,7 @@ func valid_decks() -> Array:
 	var out := []
 	for i in data["decks"].size():
 		var d: Dictionary = data["decks"][i]
-		if DeckRules.validate(CardDB, d, collection_limit()).is_empty():
+		if deck_errors(d).is_empty():
 			out.append(i)
 	return out
 
@@ -228,15 +269,16 @@ func roll_rarity(min_rare := false) -> String:
 	return "rare" if min_rare else "common"
 
 
-## 開一包卡：回傳 [{"id", "rarity", "new": bool, "dust": int}]；金幣不足回傳空陣列
-func open_pack() -> Array:
+## 開一包卡：回傳 [{"id", "rarity", "new": bool, "dust": int}]；金幣不足回傳空陣列。
+## faction 留空＝全派系；指定派系就只會開出那個派系的卡，價格與機率相同
+func open_pack(faction := "") -> Array:
 	if int(data["gold"]) < pack_price():
 		return []
 	data["gold"] = int(data["gold"]) - pack_price()
 	var db = CardDB
 	var by_rarity := {}
 	for cid in db.card_ids:
-		if not db.is_deckable(cid):
+		if not db.is_deckable(cid) or (faction != "" and db.cards[cid].get("faction") != faction):
 			continue
 		var r: String = db.rarity(cid)
 		if not by_rarity.has(r):
@@ -260,6 +302,38 @@ func open_pack() -> Array:
 			data["collection"][cid] = have + 1
 		out.append(entry)
 	data["stats"]["packs"] = int(data["stats"].get("packs", 0)) + 1
+	save_profile()
+	return out
+
+
+# ---------------------------------------------------------------- 角色池
+
+func hero_price(count := 1) -> int:
+	return HeroPool.price(CardDB) * count
+
+
+func heroes_missing() -> Array:
+	return HeroPool.missing(CardDB, data["heroes"])
+
+
+## 從角色池抽 count 次：回傳 [{"id", "rarity", "new": bool, "dust": int}]。金幣不夠或已經全部到齊就回傳空陣列
+func draw_heroes(count := 1) -> Array:
+	if int(data["gold"]) < hero_price(count) or heroes_missing().is_empty():
+		return []
+	var out := []
+	for i in count:
+		if heroes_missing().is_empty():                     # 中途就到齊了：剩下的不抽、也不收錢
+			break
+		data["gold"] = int(data["gold"]) - hero_price()
+		var r: Dictionary = HeroPool.draw(CardDB, data["heroes"], data["hero_pity"], rng)
+		r["dust"] = 0
+		if r["new"]:
+			data["heroes"].append(r["id"])
+		else:
+			r["dust"] = HeroPool.dust(CardDB, r["rarity"])
+			data["dust"] = int(data["dust"]) + int(r["dust"])
+		out.append(r)
+	data["stats"]["heroes"] = int(data["stats"].get("heroes", 0)) + out.size()
 	save_profile()
 	return out
 

@@ -671,6 +671,47 @@ def sfx_march():
     return fade(norm(reverb(x, 0.5, 0.35, 0.9), 0.78))
 
 
+def sfx_summon_rise():
+    """召喚蓄力：書頁越翻越快，豎琴一路往上爬，和聲漸漸漲滿"""
+    r = np.random.default_rng(31)
+    d = 2.0
+    n = int(SR * d)
+    x = np.zeros(n)
+    st = 0.0
+    while st < d - 0.12:                                   # 翻頁聲
+        k = st / d
+        w = 0.075 - 0.035 * k
+        c = bandpass(r.uniform(-1, 1, int(SR * w)), 900 + 1400 * k, 5200) * env(int(SR * w), w * 0.5, w * 0.4, 0.0, 0.01)
+        add_at(x, c * (0.30 + 0.35 * k), int(SR * st))
+        st += 0.15 - 0.105 * k
+    scale = (57, 60, 64, 67, 69, 72, 76, 79, 81, 84, 88, 91)
+    for i, m in enumerate(scale):
+        t0 = d * 0.92 * (i / len(scale)) ** 0.82
+        l = 0.7
+        add_at(x, (sine(note_freq(m), l) + 0.35 * sine(note_freq(m) * 2.0, l)) * exp_env(int(SR * l), 0.20) * (0.16 + 0.018 * i), int(SR * t0))
+    swell = np.linspace(0, 1, n) ** 2.2
+    x += sum(lowpass_fast(saw(note_freq(m) * (1 + 0.003 * j), d), 1500) for j, m in enumerate((45, 52, 57, 64))) / 4 * swell * 0.55
+    x += bandpass(r.uniform(-1, 1, n), 1200, 7000) * swell ** 1.6 * 0.22
+    return fade(norm(reverb(x, 0.6, 0.35, 0.8), 0.78))
+
+
+def sfx_summon_land():
+    """召喚降臨：重重一擊砸進書頁，鐘聲與碎光散開"""
+    r = np.random.default_rng(32)
+    d = 2.2
+    n = int(SR * d)
+    t = t_axis(d)
+    x = sine(46 + 90 * np.exp(-t * 16), d) * exp_env(n, 0.34) * 1.0
+    x += lowpass_fast(r.uniform(-1, 1, n), 900) * exp_env(n, 0.09) * 0.8
+    for m, g in ((57, 0.5), (64, 0.38), (69, 0.34), (76, 0.24)):          # 鐘：帶一點不諧和的泛音
+        f = note_freq(m)
+        x += (sine(f, d) + 0.5 * sine(f * 2.76, d) * exp_env(n, 0.25) + 0.25 * sine(f * 5.4, d) * exp_env(n, 0.10)) * exp_env(n, 0.75) * g * 0.5
+    for i in range(16):
+        l = 0.35
+        add_at(x, sine(note_freq(r.choice((81, 84, 88, 91, 93, 96))), l) * exp_env(int(SR * l), 0.07) * 0.10, int(SR * r.uniform(0.08, 1.2)))
+    return fade(norm(reverb(x, 0.8, 0.40, 1.2), 0.85))
+
+
 SFX = {
     "ui_click": sfx_ui_click, "ui_hover": sfx_ui_hover, "ui_back": sfx_ui_back, "error": sfx_error,
     "card_draw": sfx_card_draw, "card_play": sfx_card_play, "summon": sfx_summon,
@@ -683,6 +724,7 @@ SFX = {
     "sacrifice": sfx_sacrifice, "plague_pass": sfx_plague_pass, "device": sfx_device,
     "quest": sfx_quest, "rps": sfx_rps, "steal": sfx_steal, "bluff": sfx_bluff, "dream": sfx_dream,
     "soul": sfx_soul, "crack": sfx_crack, "march": sfx_march,
+    "summon_rise": sfx_summon_rise, "summon_land": sfx_summon_land,
 }
 
 

@@ -27,7 +27,8 @@ func open(args := {}) -> void:
 		faction = DeckRules.faction_of(CardDB, deck)
 	else:
 		faction = str(args.get("faction", CardDB.faction_ids[0]))
-		deck = {"name": "新%s牌組" % CardDB.faction_name(faction), "hero": CardDB.heroes_of(faction)[0], "cards": {}}
+		var first: String = Profile.hero_of(faction)
+		deck = {"name": "新%s牌組" % CardDB.faction_name(faction), "hero": first if first != "" else CardDB.heroes_of(faction)[0], "cards": {}}
 		dirty = true
 	frame("編輯牌組：%s" % CardDB.faction_name(faction), 0.72)
 	var h := UiTheme.hbox(18)
@@ -50,6 +51,7 @@ func open(args := {}) -> void:
 	free.add_theme_font_size_override("font_size", 16)
 	free.toggled.connect(func(on):
 		Profile.set_setting("free_build", on)
+		_fill_heroes()
 		_refresh())
 	bar.add_child(free)
 	var scroll := ScrollContainer.new()
@@ -126,14 +128,21 @@ func _fill_heroes() -> void:
 		pv.setup(hid, Vector2(84, 53))
 		pv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(pv)
+		var mine: bool = Profile.has_hero(hid)
+		pv.set_locked(not mine)
 		var l := UiTheme.label(CardDB.hero_name(hid), 14, UiTheme.TEXT if on else UiTheme.TEXT_DIM, 700)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(l)
 		var target: String = hid
 		b.pressed.connect(func():
+			if not mine:
+				main.toast("還沒有「%s」，到「角色召喚」抽看看" % CardDB.hero_name(target))
+				Sfx.play("error", -6.0)
+				return
 			deck["hero"] = target
 			dirty = true
-			_fill_heroes())
+			_fill_heroes()
+			_refresh())
 		hero_row.add_child(b)
 	hero_text.text = UiTheme.wrap_cjk(str(CardDB.card(deck["hero"]).get("ability", "")), UiTheme.font(500), 14, 350)
 
@@ -230,7 +239,7 @@ func _refresh() -> void:
 	var total := DeckRules.count(deck)
 	count_label.text = "%d / %d 張" % [total, DeckRules.DECK_SIZE]
 	count_label.add_theme_color_override("font_color", UiTheme.GOOD if total == DeckRules.DECK_SIZE else UiTheme.HEAD)
-	var errs: Array = DeckRules.validate(CardDB, deck, Profile.collection_limit())
+	var errs: Array = Profile.deck_errors(deck)
 	error_label.text = "" if errs.is_empty() else UiTheme.wrap_cjk(str(errs[0]), UiTheme.font(600), 15, 350)
 
 
@@ -258,6 +267,6 @@ func _save() -> void:
 	var idx: int = Profile.save_deck(index, deck)
 	index = idx
 	dirty = false
-	var errs: Array = DeckRules.validate(CardDB, deck, Profile.collection_limit())
+	var errs: Array = Profile.deck_errors(deck)
 	main.show_screen("decks", {"index": idx})
 	main.toast("已儲存" if errs.is_empty() else "已儲存，但還不能出戰：%s" % errs[0], UiTheme.HEAD if errs.is_empty() else UiTheme.DANGER)

@@ -39,6 +39,16 @@ func setup(id: String, px: Vector2, border := Color("4a3a2c")) -> Control:
 	return self
 
 
+## 還沒有的英雄：褪成一張淡淡的鉛筆底稿
+func set_locked(on: bool) -> void:
+	tex.material = null
+	if not on:
+		return
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/unmet.gdshader")
+	tex.material = m
+
+
 func _apply(id: String, t: Texture2D) -> void:
 	if id == card_id:
 		tex.texture = t

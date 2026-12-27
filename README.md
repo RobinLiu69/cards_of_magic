@@ -6,12 +6,17 @@
 
 - 故事模式：萊茵在魔法學院的三章故事，每一段都有 3D 場景，途中的四場對決可以親自打
 - 1 對 1、三人混戰或 2 對 2：單人打電腦，或開房跟朋友連線（空位可以放電腦，房間裡可以換隊）
-- 組牌組、抽卡包、用粉塵合成、圖鑑與英雄故事
+- 開局只有一副自選的入門牌組：其他卡牌靠拆課本抽，其他英雄到獨立的「角色召喚」抽，兩邊都有完整的 3D 演出
+- 組牌組、用粉塵合成、圖鑑與英雄故事
 - 卡牌內容見 [卡牌設計總表](docs/cards.md)，規則與每張卡的判定見 [規則](docs/rules.md)，畫風與素材製作見 [美術設定](docs/art_direction.md)
 
 | 2 對 2 | 主選單 | 卡牌 |
 | --- | --- | --- |
 | ![2 對 2](docs/images/battle.jpg) | ![主選單](docs/images/menu.jpg) | ![卡牌](docs/images/cards.jpg) |
+
+| 角色召喚 | 抽卡 | 傳說卡登場 |
+| --- | --- | --- |
+| ![角色召喚](docs/images/summon.jpg) | ![抽卡](docs/images/packs.jpg) | ![傳說卡登場](docs/images/pack_legendary.jpg) |
 
 | 隕落戰士 | 詐術術師對夢境行者 | 連線房間 |
 | --- | --- | --- |
@@ -63,6 +68,23 @@ godot --path game
 - 房號可以換算回主機的 IP 位址，請只給認識的人。連線內容沒有加密，聊天時不要輸入密碼。
 - 用虛擬區網時，對方可能也連得到你電腦上其他開著的服務（例如檔案分享），請只跟信任的人用。
 
+## 收集
+
+新的存檔先從八個派系選一副入門牌組，拿到那 20 張卡、它的英雄和 1000 金幣。其他的都要抽：
+
+| | 抽卡 | 角色召喚 |
+| --- | --- | --- |
+| 內容 | 每包 5 張卡，可以選全派系或指定一個派系 | 15 位英雄 |
+| 價格 | 100 金幣 | 一次 200、五次 1000 金幣 |
+| 機率 | 普通 62%、稀有 26%、史詩 9%、傳說 3%；最後一張至少稀有 | 稀有 68%、史詩 25%、傳說 7% |
+| 保底 | 沒有 | 5 次以內一定有新的角色，10 次以內一定有還沒有的傳說角色 |
+| 重複 | 超過收藏上限的變成粉塵 | 變成粉塵（60／120／300） |
+
+- 對戰贏了得 150 金幣，輸了得 60。粉塵可以在圖鑑裡合成卡牌。
+- 舊存檔的卡牌、牌組和金幣都會保留；英雄留下入門牌組和自己牌組用到的，其他的要重新抽。
+- 「設定」裡打開「自由組牌」就不看收藏，所有卡牌和英雄都能用。電腦對手、故事模式和連線檢查也不看收藏。
+- 價格、機率、保底和英雄的稀有度都在 `game/data/game_config.json`。
+
 ## 操作
 
 | 操作 | 效果 |
@@ -80,13 +102,14 @@ godot --path game
 | 路徑 | 說明 |
 | --- | --- |
 | `game/data/cards.json` | 卡牌資料，遊戲與總表共用 |
-| `game/data/game_config.json` | 稀有度、張數例外、入門牌組、抽卡價格與機率 |
+| `game/data/game_config.json` | 稀有度、張數例外、入門牌組、抽卡與角色池的價格、機率、保底 |
 | `game/data/story.json` | 故事模式的章節文字、劇情對戰的開場與目標 |
 | `game/scripts/story/` | 故事模式的分鏡、3D 場景與文字框 |
 | `game/scripts/core/` | 規則引擎、卡牌效果、電腦對手 |
 | `game/scripts/net/` | 房間與連線 |
 | `game/scripts/battle/` | 3D 戰場、怪物模型、法術特效、對戰介面 |
 | `game/scripts/ui/` | 選單、組牌、抽卡、圖鑑 |
+| `game/scripts/summon/` | 角色召喚與抽卡的 3D 舞台 |
 | `game/tests/` | 自動測試 |
 | `game/tools/` | 拍攝卡牌插圖的工具 |
 | `docs/rules.md` | 規則與判定 |
@@ -152,6 +175,13 @@ godot --headless --path game -s tests/room_test.gd
 
 ```bash
 godot --headless --path game --fixed-fps 12 tests/click_test.tscn -- --hero=sadin --opponents=1 --speed=6
+```
+
+檢查存檔、入門牌組、卡包與角色池的機率和保底，或讓程式用滑鼠走一遍抽卡與角色召喚：
+
+```bash
+godot --headless --path game tests/profile_test.tscn
+godot --headless --path game --fixed-fps 12 tests/gacha_ui_test.tscn -- --faction=dream
 ```
 
 檢查故事資料與每一場劇情對戰，或讓程式用滑鼠把一章從頭點到尾（`--chapter` 從 0 起算）：

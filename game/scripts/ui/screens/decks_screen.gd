@@ -41,7 +41,15 @@ func open(args := {}) -> void:
 			b.add_theme_color_override(k, CardDB.faction_color(f))
 		b.add_theme_constant_override("outline_size", 0)
 		var fid: String = f
-		b.pressed.connect(func(): main.show_screen("builder", {"index": -1, "faction": fid}))
+		if Profile.hero_of(fid) == "":                     # 這個派系還沒有英雄
+			b.modulate.a = 0.45
+			b.tooltip_text = "還沒有%s的英雄" % CardDB.faction_name(fid)
+		b.pressed.connect(func():
+			if Profile.hero_of(fid) == "":
+				main.toast("還沒有%s的英雄，到「角色召喚」抽看看" % CardDB.faction_name(fid))
+				Sfx.play("error", -6.0)
+				return
+			main.show_screen("builder", {"index": -1, "faction": fid}))
 		row.add_child(b)
 	detail = section("")
 	h.add_child(detail.get_meta("panel"))

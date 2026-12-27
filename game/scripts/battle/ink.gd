@@ -23,6 +23,7 @@ const PALETTES := {
 	"trickster": [Color("2c0b18"), Color("9c2340"), Color("ffb648"), Color("fff0c8")],
 	"dream": [Color("191a4c"), Color("5a5fc0"), Color("c3b8ff"), Color("fff4fb")],
 	"fallen": [Color("07231f"), Color("1f7a70"), Color("7cf2d0"), Color("f4fff2")],
+	"epic": [Color("23093f"), Color("6d30b4"), Color("c98dff"), Color("faf0ff")],
 	"seat0": [Color("10284a"), Color("2f6fb8"), Color("9fd0ff"), Color("f0faff")],
 	"seat1": [Color("48120c"), Color("b83a2c"), Color("ff9a7a"), Color("fff2ea")],
 	"seat2": [Color("163a14"), Color("3f8a3c"), Color("a6e08a"), Color("f4ffe8")],

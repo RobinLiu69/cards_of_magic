@@ -14,7 +14,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = os.path.join(HERE, "..", "game", "assets", "models")
-MODULES = ["beasts", "people", "crowd", "spirits", "holy", "warlock", "devices", "effects", "plates", "props", "trickster", "dream", "fallen", "story"]
+MODULES = ["beasts", "people", "crowd", "spirits", "holy", "warlock", "devices", "effects", "plates", "props", "trickster", "dream", "fallen", "story", "summon"]
 
 
 def catalog():
