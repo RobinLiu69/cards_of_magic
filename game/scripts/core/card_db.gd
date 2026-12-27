@@ -13,7 +13,7 @@ const MOD_TEXT := {
 	"power": "傷害再 +2",
 	"shield": "使用時自己獲得 2 點護盾",
 	"again": "每回合可以多用一次",
-	"burst": "斬殺時，該陣營所有單位受到 2 點傷害",
+	"burst": "斬殺時，該陣營所有單位受到 1 點傷害",
 	"guard": "持有時減傷 1（包含代價）",
 }
 const MOD_SHORT := {"power": "強擊", "shield": "護盾", "again": "連用", "burst": "爆裂", "guard": "減傷"}

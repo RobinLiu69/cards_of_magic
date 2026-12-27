@@ -5,6 +5,7 @@ extends RefCounted
 ##   a_<id>(ctx)           結算效果
 ## 裝置：d_c_<id>(ctx) -> bool、d_a_<id>(ctx)
 
+const CLEAVE := 4                  # 奧能劈斬：每張能量的傷害
 const ELEM_NAMES := {"fire": "火", "water": "水", "wood": "木", "wind": "風", "earth": "土"}
 
 var E
@@ -123,6 +124,8 @@ func can_use_device(p, d) -> bool:
 		return d.used_turn != E.turn_number or d.turn_uses < (2 if "again" in d.mods else 1)
 	if d.used_turn == E.turn_number or d.uses_left == 0:
 		return false
+	if d.id in E.DISCIPLES and p.devices.any(func(o): return o != d and o.id in E.DISCIPLES and o.used_turn == E.turn_number):
+		return false                         # 兩名信徒每回合只有一名能行動
 	match d.id:
 		"elemental_staff", "ritual_scepter", "arcane_staff", "crow_doctor_mask", "trade_guide", "lost_crystal":
 			return false
@@ -134,6 +137,8 @@ func can_use_device(p, d) -> bool:
 			return p.turns_taken >= 2 and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
 		"silent_disciple":
 			return p.turns_taken >= 2 and not E.hand_steal_seats(p.seat).is_empty()
+		"silver_spear":
+			return p.turns_taken >= 2
 		"holy_sword":
 			return not E.all_summons().is_empty()
 		"old_tome":
@@ -293,17 +298,17 @@ func on_summoned(p, c, from := "") -> void:
 			var plagued: Array = E.alive_seats().filter(func(s): return E.players[s].plague > 0)
 			var idx := 0
 			if not plagued.is_empty():
-				idx = await E.choose_option(p.seat, ["為一個單位恢復 5 點血量", "淨化一名玩家三層瘟疫"], "光靈：選擇效果", false, "wisp")
+				idx = await E.choose_option(p.seat, ["為一個單位恢復 5 點血量", "淨化一名玩家全部瘟疫"], "光靈：選擇效果", false, "wisp")
 			if idx == 0:
 				var t = await E.choose_unit(p.seat, E.all_units(), "光靈：選擇恢復 5 點血量的單位", false, "heal", 5)
 				if t != null:
 					E.emit_ev({"t": "fx", "kind": "light_wisp", "seat": p.seat, "src": c.uid, "targets": [t.uid]})
 					E.heal(p.seat, t, 5)
 			else:
-				var s: int = await E.choose_player(p.seat, plagued, "光靈：選擇要淨化瘟疫的玩家", false, "cleanse", 3)
+				var s: int = await E.choose_player(p.seat, plagued, "光靈：選擇要淨化瘟疫的玩家", false, "cleanse", 99)
 				if s >= 0:
 					E.emit_ev({"t": "fx", "kind": "cleanse", "seat": p.seat, "src": c.uid, "targets": [E.players[s].hero.uid]})
-					E.cleanse(p.seat, E.players[s], 3)
+					E.cleanse(p.seat, E.players[s], E.players[s].plague)
 		"stealing_hand":
 			var seats: Array = E.hand_steal_seats(p.seat)
 			if not seats.is_empty():
@@ -591,6 +596,7 @@ func a_soul_drain(ctx: Dictionary) -> void:
 	else:
 		await E.sacrifice(t)
 	E.draw(P(ctx), 2 if own else 1)
+	E.heal(ctx["seat"], me(ctx), 4)
 
 
 func c_soul_chain(ctx: Dictionary) -> bool:
@@ -622,7 +628,7 @@ func a_wither(ctx: Dictionary) -> void:
 
 func a_fel_overload(ctx: Dictionary) -> void:
 	var p = P(ctx)
-	E.lose_hp(p.hero, 2, "fel_overload")
+	E.lose_hp(p.hero, 1, "fel_overload")
 	var drawn: Array = E.draw(p, 2).filter(func(c): return c.zone == "hand")
 	if drawn.is_empty():
 		return
@@ -728,6 +734,14 @@ func a_judgment(ctx: Dictionary) -> void:
 	if t != null and E.on_field(t):
 		E.destroy(t)
 	var p = P(ctx)
+	sharpen(p)
+
+
+## 聖劍強化一級，最高 SWORD_MAX
+func sharpen(p) -> void:
+	if p.sword_dmg >= E.SWORD_MAX:
+		E.note("聖劍已經強化到最高（%d/%d）" % [p.sword_dmg, p.sword_shield])
+		return
 	p.sword_dmg += 1
 	p.sword_shield += 1
 	E.emit_ev({"t": "sword", "seat": p.seat, "dmg": p.sword_dmg, "shield": p.sword_shield})
@@ -765,21 +779,21 @@ func c_heal(ctx: Dictionary) -> bool:
 	var plagued: Array = E.alive_seats().filter(func(s): return E.players[s].plague > 0)
 	var idx := 0
 	if not plagued.is_empty():
-		idx = await E.choose_option(ctx["seat"], ["恢復 5 點血量（非己方英雄）", "淨化三層瘟疫"], "治療：選擇效果", ctx["cancellable"], "heal_mode")
+		idx = await E.choose_option(ctx["seat"], ["恢復 5 點血量（非己方英雄）", "淨化全部瘟疫"], "治療：選擇效果", ctx["cancellable"], "heal_mode")
 		if idx < 0:
 			return false
 	ctx["mode"] = idx
 	if idx == 0:
 		var cands: Array = E.all_units().filter(func(u): return u != p.hero)
 		return await pick_unit(ctx, "t", cands, "治療：選擇恢復 5 點血量的單位（不能是自己的英雄）", "heal", 5)
-	return await pick_player(ctx, "tp", plagued, "治療：選擇要淨化三層瘟疫的玩家", "cleanse", 3)
+	return await pick_player(ctx, "tp", plagued, "治療：選擇要淨化全部瘟疫的玩家", "cleanse", 99)
 
 
 func a_heal(ctx: Dictionary) -> void:
 	if ctx["mode"] == 0:
 		E.heal(ctx["seat"], ctx["t"], 5)
 	else:
-		E.cleanse(ctx["seat"], E.players[ctx["tp"]], 3)
+		E.cleanse(ctx["seat"], E.players[ctx["tp"]], E.players[ctx["tp"]].plague)
 
 
 func c_manna(ctx: Dictionary) -> bool:
@@ -803,10 +817,7 @@ func a_manna(ctx: Dictionary) -> void:
 		0:
 			E.heal(ctx["seat"], ctx["t"], 3)
 		1:
-			p.sword_dmg += 1
-			p.sword_shield += 1
-			E.emit_ev({"t": "sword", "seat": p.seat, "dmg": p.sword_dmg, "shield": p.sword_shield})
-			E.note("聖劍強化：傷害 %d、護盾 %d" % [p.sword_dmg, p.sword_shield])
+			sharpen(p)
 		2:
 			for u in p.board.duplicate():
 				E.heal(ctx["seat"], u, 1)
@@ -819,7 +830,7 @@ func c_divine_protection(ctx: Dictionary) -> bool:
 
 func a_divine_protection(ctx: Dictionary) -> void:
 	var h = me(ctx)
-	E.add_shield(h, 6 if h.shield == 0 else 3)
+	E.add_shield(h, 5 if h.shield == 0 else 3)
 
 
 # --- 聖光裝置
@@ -865,12 +876,12 @@ func a_wisdom(ctx: Dictionary) -> void:
 	E.draw(p, 1)
 	if p.battery > 0:
 		p.battery -= 1
-		E.note("奧術電池：智慧不需棄置，再抽一張")
-		E.draw(p, 1)
+		E.note("奧術電池：智慧不需棄置，再抽兩張")
+		E.draw(p, 2)
 	elif E.energy_in_hand(p) > 0:
-		if await E.ask_yesno(ctx["seat"], "智慧：是否棄置一張奧術能量再抽一張？", "wisdom_discard"):
+		if await E.ask_yesno(ctx["seat"], "智慧：是否棄置一張奧術能量，再抽兩張？", "wisdom_discard"):
 			E.discard_energy(p, 1)
-			E.draw(p, 1)
+			E.draw(p, 2)
 
 
 func c_barrier(ctx: Dictionary) -> bool:
@@ -955,9 +966,9 @@ func c_arcane_cleave(ctx: Dictionary) -> bool:
 			return false
 		var n := mx
 		if mx > 1:
-			n = await E.choose_number(ctx["seat"], 1, mx, "奧能劈斬：棄置幾張奧術能量？（每張 3 點傷害）", "energy")
+			n = await E.choose_number(ctx["seat"], 1, mx, "奧能劈斬：棄置幾張奧術能量？（每張 %d 點傷害）" % CLEAVE, "energy")
 		ctx["n"] = n
-	var dmg: int = int(ctx["n"]) * 3
+	var dmg: int = int(ctx["n"]) * CLEAVE
 	return await pick_unit(ctx, "t", E.all_units(), "奧能劈斬：選擇目標（%d 點傷害）" % dmg, "damage", dmg)
 
 
@@ -966,7 +977,7 @@ func p_arcane_cleave(ctx: Dictionary) -> void:
 
 
 func a_arcane_cleave(ctx: Dictionary) -> void:
-	sdmg(ctx, ctx["t"], int(ctx["n"]) * 3)
+	sdmg(ctx, ctx["t"], int(ctx["n"]) * CLEAVE)
 
 
 func c_arcane_energy(ctx: Dictionary) -> bool:
@@ -1171,12 +1182,12 @@ func d_a_terminal_care(ctx: Dictionary) -> void:
 
 func d_c_gas_device(ctx: Dictionary) -> bool:
 	var seats: Array = E.alive_seats().filter(func(s): return E.players[s].plague > 0)
-	return await pick_player(ctx, "tp", seats, "毒氣裝置：選擇強制結算全部瘟疫的玩家（最多 5 層）", "gas")
+	return await pick_player(ctx, "tp", seats, "毒氣裝置：選擇強制結算全部瘟疫的玩家（最多 %d 層）" % E.GAS_MAX, "gas")
 
 
 func d_a_gas_device(ctx: Dictionary) -> void:
 	var q = E.players[ctx["tp"]]
-	await E.resolve_plague(q, mini(q.plague, 5), false)
+	await E.resolve_plague(q, mini(q.plague, E.GAS_MAX), false)
 
 
 # ================================================================ 詐術術師
@@ -1490,6 +1501,8 @@ func a_sd_tech(ctx: Dictionary) -> void:
 	var d = E.new_card("morph_device", p.seat)
 	d.token = true
 	d.mods = mods
+	for old in p.devices.filter(func(o): return o.id == "morph_device"):      # 同時只能有一個，新的取代舊的
+		E.remove_device(old)
 	E.place_device(p, d)
 
 
@@ -1526,9 +1539,9 @@ func d_a_morph_device(ctx: Dictionary) -> void:
 		E.add_shield(me(ctx), 2)
 	await E.check_deaths()
 	if "burst" in d.mods and not E.on_field(t) and not E.game_over:
-		E.note("千變裝置：斬殺！%s 的所有單位受到 2 點傷害" % side.name)
+		E.note("千變裝置：斬殺！%s 的所有單位受到 1 點傷害" % side.name)
 		for u in E.units_of(side):
-			E.damage(me(ctx), u, 2, "effect", true)
+			E.damage(me(ctx), u, 1, "effect", true)
 
 
 # ================================================================ 隕落戰士

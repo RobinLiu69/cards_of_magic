@@ -1167,13 +1167,13 @@ func turn_banner(text: String, color: Color) -> void:
 	tw.chain().tween_property(banner, "modulate:a", 0.0, 0.35)
 
 
-func popup_center(text: String, color: Color, size := 40) -> void:
+func popup_center(text: String, color: Color, size := 40, height := 0.36) -> void:
 	var l := UiTheme.title(text, size)
 	l.add_theme_color_override("font_color", UiTheme.inked(color))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.size = Vector2(1000, 80)
 	var ss := screen_size()
-	l.position = Vector2(ss.x * 0.5 - 500, ss.y * 0.36)
+	l.position = Vector2(ss.x * 0.5 - 500, ss.y * height)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	reveal_holder.add_child(l)
 	var tw: Tween = l.create_tween()

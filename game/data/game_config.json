@@ -163,6 +163,21 @@
           "ritual_scepter": 1,
           "doom_necklace": 1
         }
+      },
+      {
+        "hero": "lelaiye",
+        "cards": {
+          "rabbit": 4,
+          "imp": 2,
+          "wraith": 2,
+          "twin_demon": 2,
+          "underworld_king": 1,
+          "shadow_strike": 2,
+          "soul_drain": 2,
+          "fel_overload": 2,
+          "ritual_scepter": 1,
+          "doom_necklace": 2
+        }
       }
     ],
     "holy": [
@@ -246,6 +261,65 @@
           "arcane_gun": 1,
           "arcane_staff": 1
         }
+      },
+      {
+        "hero": "rhine_maxwell",
+        "cards": {
+          "arcane_energy": 5,
+          "arcane_bear": 1,
+          "arcane_cat": 1,
+          "arcane_dog": 1,
+          "arcane_pig": 1,
+          "arcane_charge": 2,
+          "foresight": 1,
+          "wisdom": 2,
+          "arcane_battery": 2,
+          "arcane_gun": 1,
+          "arcane_staff": 1,
+          "old_tome": 2
+        }
+      }
+    ],
+    "plague": [
+      {
+        "hero": "ubuntu",
+        "cards": {
+          "crow": 2,
+          "plague_rat": 2,
+          "filth_pig": 2,
+          "stray_cat": 2,
+          "sudden_death": 2,
+          "pestilence": 1,
+          "sick_leave": 2,
+          "bestow": 1,
+          "pandemic": 1,
+          "mutation": 1,
+          "gas_device": 1,
+          "quack_luggage": 1,
+          "crow_doctor_mask": 1,
+          "plague_reversal": 1
+        }
+      }
+    ],
+    "fallen": [
+      {
+        "hero": "fallen_warrior",
+        "cards": {
+          "soul_shard": 4,
+          "soul_footman": 2,
+          "soul_archer": 2,
+          "soul_shieldman": 2,
+          "soul_warhorse": 1,
+          "centurion": 1,
+          "dread_knight": 1,
+          "devourer": 1,
+          "star_ruin": 1,
+          "onslaught": 1,
+          "shadow_raid": 1,
+          "dusk": 1,
+          "silver_spear": 1,
+          "lost_crystal": 1
+        }
       }
     ]
   },
@@ -277,13 +351,13 @@
         "rabbit": 4,
         "imp": 2,
         "wraith": 2,
+        "underworld_king": 2,
         "twin_demon": 2,
-        "underworld_king": 1,
         "shadow_strike": 2,
         "soul_drain": 2,
+        "wither": 1,
         "fel_overload": 2,
-        "ritual_scepter": 1,
-        "doom_necklace": 2
+        "ritual_scepter": 1
       }
     },
     "holy": {
@@ -309,38 +383,35 @@
       "name": "奧術入門",
       "hero": "rhine_maxwell",
       "cards": {
-        "arcane_energy": 5,
-        "arcane_bear": 1,
-        "arcane_cat": 1,
+        "arcane_cat": 2,
         "arcane_dog": 1,
-        "arcane_pig": 1,
-        "arcane_charge": 2,
-        "foresight": 1,
+        "arcane_pig": 2,
+        "arcane_bear": 2,
         "wisdom": 2,
-        "arcane_battery": 2,
+        "arcane_charge": 2,
+        "arcane_cleave": 1,
+        "arcane_energy": 6,
         "arcane_gun": 1,
-        "arcane_staff": 1,
-        "old_tome": 2
+        "arcane_staff": 1
       }
     },
     "plague": {
       "name": "瘟疫入門",
       "hero": "ubuntu",
       "cards": {
-        "crow": 2,
+        "crow": 1,
         "plague_rat": 2,
         "filth_pig": 2,
         "stray_cat": 2,
         "sudden_death": 2,
         "pestilence": 1,
         "sick_leave": 2,
-        "bestow": 1,
+        "bestow": 2,
         "pandemic": 1,
         "mutation": 1,
-        "gas_device": 1,
         "quack_luggage": 1,
-        "crow_doctor_mask": 1,
-        "plague_reversal": 1
+        "gas_device": 2,
+        "crow_doctor_mask": 1
       }
     },
     "trickster": {
@@ -385,20 +456,18 @@
       "name": "亡魂入門",
       "hero": "fallen_warrior",
       "cards": {
-        "soul_shard": 4,
+        "soul_shard": 5,
         "soul_footman": 2,
         "soul_archer": 2,
         "soul_shieldman": 2,
         "soul_warhorse": 1,
         "centurion": 1,
-        "dread_knight": 1,
+        "dread_knight": 2,
         "devourer": 1,
         "star_ruin": 1,
-        "onslaught": 1,
-        "shadow_raid": 1,
         "dusk": 1,
-        "silver_spear": 1,
-        "lost_crystal": 1
+        "lost_crystal": 1,
+        "silver_spear": 1
       }
     }
   },

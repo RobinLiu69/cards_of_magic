@@ -95,6 +95,7 @@ func _init() -> void:
 	await drain_tests()
 	await quest_tests()
 	await opening_tests()
+	await balance_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -244,7 +245,7 @@ func trick_tests() -> void:
 	ok(a.covert and a.end_turn_flag, "秘密行動：結束回合")
 	E.damage(b.hero, u, 5, "spell")
 	E.damage(b.hero, a.hero, 5, "attack")
-	ok(u.hp == 2 and a.hero.hp == 20, "秘密行動：單位不受傷害")
+	ok(u.hp == u.max_hp and a.hero.hp == 20, "秘密行動：單位不受傷害")
 	# 空手套白狼
 	fresh(["sadin", "patty"])
 	a = E.players[0]
@@ -412,7 +413,7 @@ func dream_tests() -> void:
 	a.dream_last = ""
 	ctl[2].answers = {"bear_cost": false}
 	await play(0, give(0, "nm_wall"))
-	ok(a.hero.hp == 13 and E.players[2].hero.hp == 13, "對方拒絕就自己承受")
+	ok(a.hero.hp == 16 and E.players[2].hero.hp == 10, "對方拒絕：他損失 3 點血量，夢魘的代價減半（7 → 4）")
 	# 情人之吻、宴席
 	a.dream_last = ""
 	a.hero.hp = 10
@@ -479,7 +480,7 @@ func fallen_tests() -> void:
 	ctl[0].answers = {"soul_offer": first}
 	await play(0, boss)
 	ok(boss.zone == "board" and a.soul == 3 and foot.zone == "discard" and horse.zone == "discard", "犧牲兩個一般亡魂召喚百夫長")
-	ok(boss.hp == 9 and boss.atk == 6, "戰馬犧牲讓新召喚物 +2/+2")
+	ok(boss.hp == 9 and boss.atk == 7, "戰馬犧牲讓新召喚物 +2/+2")
 	var ruin = give(0, "star_ruin")
 	ok(not E.can_play_card(a, ruin), "終極亡魂：少了一般亡魂就不能犧牲召喚")
 	var shard = give(0, "soul_shard", "board")
@@ -556,12 +557,15 @@ func fallen_tests() -> void:
 	# 銀槍、水晶、號角
 	var spear = give(0, "silver_spear", "device")
 	ctl[0].answers = {"damage": b.hero.uid}
+	a.turns_taken = 1
+	ok(not E.fx.can_use_device(a, spear), "銀槍首回合不能用")
+	a.turns_taken = 2
 	await E.perform(a, {"type": "device", "uid": spear.uid})
 	ok(b.hero.hp == 17 and E.has_temp(b.hero, "exposed") and not E.fx.can_use_device(a, spear), "銀槍：3 點傷害、露出破綻、每回合一次")
 	give(0, "lost_crystal", "device")
 	a.soul = 0
 	await E.start_phase(a)
-	ok(a.soul == 2, "遺落水晶：每回合 2 點靈能")
+	ok(a.soul == 3, "遺落水晶：每回合 3 點靈能")
 	var horn = give(0, "rally_horn", "device")
 	horn.uses_left = 3
 	a.deck.clear()
@@ -570,7 +574,7 @@ func fallen_tests() -> void:
 	var ar = give(0, "soul_archer", "deck")
 	ctl[0].answers = {"rally": [ar.uid]}
 	await E.perform(a, {"type": "device", "uid": horn.uid})
-	ok(ar.zone == "board" and a.soul == 0 and horn.uses_left == 2, "集結號角：2 點靈能，從牌堆召喚一般亡魂")
+	ok(ar.zone == "board" and a.soul == 1 and horn.uses_left == 2, "集結號角：2 點靈能，從牌堆召喚一般亡魂")
 	# 裝甲鍍層
 	a.soul = 6
 	await play(0, give(0, "armor_plating"))
@@ -643,7 +647,7 @@ func fallen_tests() -> void:
 	ok(not E.can_play_card(a, st), "沒有靈能的人用不了偷來的百夫長")
 	give(0, "lost_crystal", "device")
 	await E.start_phase(a)
-	ok(a.soul == 2, "偷來的水晶也能給別人靈能")
+	ok(a.soul == 3, "偷來的水晶也能給別人靈能")
 
 
 ## 四人對戰：座位 0、2 對 1、3
@@ -795,9 +799,11 @@ func drain_tests() -> void:
 	ok(two.zone == "sacrificed" and a.hand.size() == n + 1, "獻祭血量 2 的敵方單位，抽一張")
 	var mine = give(0, "rabbit", "board")
 	n = a.hand.size()
+	a.hero.hp = 10
 	ctl[0].answers = {"kill": mine.uid}
 	await play(0, give(0, "soul_drain"))
 	ok(mine.zone == "sacrificed" and a.hand.size() == n + 2, "獻祭自己的滿血兔子（2 血），抽兩張")
+	ok(a.hero.hp == 14, "靈魂汲取：恢復 4 點血量")
 
 
 func team_tests() -> void:
@@ -982,3 +988,169 @@ func opening_tests() -> void:
 	await E.pregame()
 	ok(E.players.map(func(p): return p.hand.size()) == [4, 4, 5], "起手 4 張，夢境行者 5 張 %s" % str(E.players.map(func(p): return p.hand.size())))
 	ok(E.players[1].deck.size() == 16 and E.DRAW_PER_TURN == 2, "起手牌從牌庫抽走，每回合仍抽 2 張")
+
+
+## 平衡調整（docs/balance.md）改過的規則與數值，一條一條守著
+func balance_tests() -> void:
+	# 先攻第一回合只抽一張
+	fresh(["patty", "patty"])
+	E.turn_number = 1
+	var a = E.players[0]
+	var b = E.players[1]
+	await E.start_phase(a)
+	ok(a.hand.size() == 1, "先攻的第一個回合只抽 1 張")
+	E.turn_number = 2
+	await E.start_phase(b)
+	ok(b.hand.size() == 2, "後攻照樣抽 2 張")
+	# 每回合最多把棄牌區洗回去一次
+	fresh(["patty", "patty"])
+	a = E.players[0]
+	a.deck.clear()
+	for i in 3:
+		give(0, "fireball", "discard")
+	E.draw(a, 3)
+	for c in a.hand.duplicate():
+		E.discard_from_hand(a, c)
+	E.draw(a, 3)
+	ok(a.hand.is_empty() and a.discard.size() == 3, "同一回合不會再洗第二次")
+	E.turn_number += 1
+	E.draw(a, 2)
+	ok(a.hand.size() == 2, "下一回合又能洗")
+	# 護盾上限
+	E.add_shield(a.hero, 30)
+	ok(a.hero.shield == 10, "護盾最多 10 點")
+	var dog = give(0, "arcane_dog", "board")
+	E.add_shield(dog, 30)
+	ok(dog.shield == 5, "召喚物的護盾不超過自己的血量上限")
+	# 決鬥拖太久
+	fresh(["patty", "patty"])
+	a = E.players[0]
+	E.round_number = 15
+	await E.start_phase(a)
+	ok(a.hero.hp == 20, "第 15 輪還沒事")
+	E.round_number = 18
+	await E.start_phase(a)
+	ok(a.hero.hp == 17, "第 18 輪損失 3 點血量")
+	# 貝爾
+	fresh(["bell", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	a.turns_taken = 1
+	a.spells_played = 1
+	ok(not E.legal_actions(a)["hero_power"], "貝爾首回合不能用")
+	a.turns_taken = 2
+	ok(E.legal_actions(a)["hero_power"], "第二回合起，打過一張法術就能用")
+	a.spells_played = 0
+	ok(not E.legal_actions(a)["hero_power"], "還沒打過法術就不能用")
+	a.spells_played = 1
+	await E.perform(a, {"type": "hero_power"})
+	b.hero.max_hp = 60
+	b.hero.hp = 60
+	var s1 = give(0, "spirit_amalgam", "board")
+	var s2 = give(0, "spirit_amalgam", "board")
+	ctl[0].answers = {"damage": b.hero.uid, "spirit_cost": func(req): return req["targets"][0]}
+	await play(0, give(0, "greater_fireball"))
+	ok((s1.zone == "board") != (s2.zone == "board") and b.hero.hp == 40, "大火球術觸發兩次，只棄置一隻精靈（剩 %d）" % b.hero.hp)
+	await play(0, give(0, "fireball"))
+	ok(b.hero.hp == 36, "一回合只有一張法術觸發兩次")
+	# 邪靈
+	fresh(["lelaiye", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	var king = give(0, "underworld_king", "board")
+	for i in 5:
+		give(1, "rabbit", "board")
+		await E.sacrifice(b.board.back())
+	ok(not E.can_attack(king), "全場獻祭 5 張，冥王還不能動")
+	give(1, "rabbit", "board")
+	await E.sacrifice(b.board.back())
+	ok(E.can_attack(king), "滿 6 張就能動")
+	var hp0: int = a.hero.hp
+	await play(0, give(0, "fel_overload"))
+	ok(a.hero.hp == hp0 - 1, "邪能超載：損失 1 點血量")
+	var ghost = give(0, "wraith", "board")
+	await E.sacrifice(ghost)
+	hp0 = a.hero.hp
+	await E.perform(a, {"type": "revive", "uid": ghost.uid})
+	ok(ghost.zone == "board" and a.hero.hp == hp0 - 1, "怨魂歸來：英雄受到 1 點傷害")
+	# 聖光
+	fresh(["mule", "dora"])
+	a = E.players[0]
+	b = E.players[1]
+	for i in 7:
+		E.fx.sharpen(a)
+	ok(a.sword_dmg == 5 and a.sword_shield == 5, "聖劍最多強化到 5/5")
+	E.damage(a.hero, b.hero, 1, "spell")
+	ok(a.hero.shield == 2, "姆勒：本回合第一次造成傷害，獲得 2 點護盾")
+	a.hero.shield = 0
+	await play(0, give(0, "divine_protection"))
+	ok(a.hero.shield == 5, "加護：沒有護盾時 5 點")
+	a.turns_taken = 3
+	var bless = give(0, "blessed_disciple", "device")
+	var mute = give(0, "silent_disciple", "device")
+	give(1, "crow")
+	ctl[0].answers = {"draw_other": 1}
+	ok(E.fx.can_use_device(a, bless) and E.fx.can_use_device(a, mute), "兩名信徒都可以選")
+	await E.perform(a, {"type": "device", "uid": bless.uid})
+	ok(not E.fx.can_use_device(a, mute), "用了祝福的信徒，沉默的信徒這回合就不能用")
+	E.turn_number += 2
+	ok(E.fx.can_use_device(a, mute), "下個回合可以換人")
+	a.plague = 7
+	ctl[0].answers = {"heal_mode": 1, "cleanse": 0}
+	await play(0, give(0, "heal"))
+	ok(a.plague == 0, "治療：淨化全部瘟疫")
+	a.plague = 6
+	ctl[0].answers = {"wisp": 1, "cleanse": 0}
+	await play(0, give(0, "light_wisp"))
+	ok(a.plague == 0, "光靈：淨化全部瘟疫")
+	var beast = give(0, "guardian_beast", "board")
+	E.add_temp(beast, "taunt", 0)
+	E.add_temp(beast, "undying", 0)
+	E.damage(b.hero, beast, 4, "spell")
+	ok(beast.hp == 3 and E.has_taunt(beast), "祐獸受傷但還撐得住：仍有嘲諷")
+	E.damage(b.hero, beast, 9, "spell")
+	ok(beast.hp == 1 and beast.zone == "board" and not E.has_taunt(beast), "祐獸剩 1 點血：不會死，但暫時失去嘲諷")
+	# 奧術
+	fresh(["rhine_maxwell", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	a.deck = a.deck.filter(func(c): return c.id != "arcane_energy")
+	await E.start_phase(a)
+	ok(a.battery == 1, "萊茵：每回合第一次棄置能量少一張")
+	a.hand.clear()
+	give(0, "arcane_energy")
+	ctl[0].answers = {"energy": 2, "damage": b.hero.uid}
+	await play(0, give(0, "arcane_cleave"))
+	ok(b.hero.hp == 12 and a.hand.is_empty(), "一張能量加上萊茵的折扣，奧能劈斬造成 8 點傷害（剩 %d）" % b.hero.hp)
+	a.battery = 0
+	give(0, "arcane_energy")
+	ctl[0].answers = {"wisdom_discard": true}
+	await play(0, give(0, "wisdom"))
+	ok(a.hand.size() == 3, "智慧：棄置一張能量，總共抽 3 張")
+	# 污毒
+	fresh(["dora", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	ctl[0].answers = {"plague_add": 1}
+	await E.start_phase(a)
+	ok(b.plague == 2 and a.hand.size() == 2, "朵拉：分配兩層瘟疫，不再多抽牌")
+	var gas = give(0, "gas_device")
+	await play(0, gas)
+	b.plague = 8
+	ctl[0].answers = {"gas": 1}
+	await E.perform(a, {"type": "device", "uid": gas.uid})
+	ok(b.hero.hp == 17 and gas.uses_left == 1, "毒氣裝置：一次最多結算 3 層，共可用兩次")
+	# 詐術
+	fresh(["sata", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	for i in 7:
+		E.steal_from_deck(a, b)
+	ok(a.stolen.size() == 7 and a.hand.size() == 5, "薩塔：每回合最多靠偷竊抽 5 張")
+	# 夢境
+	fresh(["laike", "patty"])
+	a = E.players[0]
+	await play(0, give(0, "sd_tech"))
+	a.dream_last = ""
+	await play(0, give(0, "sd_tech"))
+	ok(a.devices.filter(func(d): return d.id == "morph_device").size() == 1, "千變裝置同時只有一個")

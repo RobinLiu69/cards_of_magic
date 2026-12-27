@@ -462,10 +462,7 @@ func _spawn_device(d: Dictionary, animate: bool):
 	add_child(node)
 	node.setup(d, "device", seat_color(seat), z.get("forward", Vector3.FORWARD))
 	node.scale = Vector3.ONE * unit_scale
-	var idx := 0
-	for p in state.get("players", []):
-		if int(p["seat"]) == seat:
-			idx = (p["devices"] as Array).size()
+	var idx := devices.values().filter(func(o): return o.owner_seat == seat).size()
 	if not z.is_empty():
 		node.global_position = _device_slot(z, idx)
 	devices[int(d["uid"])] = node
@@ -768,6 +765,10 @@ func _ev_lose_hp(ev: Dictionary) -> void:
 		return
 	var reason := str(ev.get("reason", ""))
 	var col := Color(0.66, 0.92, 0.28) if reason == "plague" else Color(0.80, 0.55, 1.0)
+	if reason == "late":                           # 決鬥拖太久：學院的鐘聲
+		col = Color(1.0, 0.78, 0.36)
+		hud.popup_center("鐘聲響起：損失 %d 點血量" % amount, col, 34, 0.52)      # 排在「誰的回合」下面
+		Sfx.play("turn", 0.0, 0.6)
 	n.hit_react(vfx.speed, col)
 	vfx.floating_text(n.top_position(), "-%d" % amount, col, 66)
 	Sfx.play("hit", -4.0, 0.8)

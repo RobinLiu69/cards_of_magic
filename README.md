@@ -123,6 +123,7 @@ godot --path game
 | `game/tests/` | 自動測試 |
 | `game/tools/` | 拍攝卡牌插圖的工具 |
 | `docs/rules.md` | 規則與判定 |
+| `docs/balance.md` | 平衡調整：每派的玩法與連招、改了什麼、原因與前後數據 |
 | `docs/cards.md` | 卡牌總表，由腳本產生 |
 | `docs/art_direction.md` | 畫風、色彩與素材重製方法 |
 | `scripts/build_docs.py` | 檢查卡牌資料並重新產生總表 |

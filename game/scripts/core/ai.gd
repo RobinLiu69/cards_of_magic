@@ -321,7 +321,7 @@ func score_card(E, p, c) -> float:
 			var s := 40.0 + float(d.get("attack", 0)) * 2.0 + float(d.get("health", 0))
 			match c.id:
 				"underworld_king":
-					s += 25.0 if E.sac_total() > 8 else 0.0
+					s += 25.0 if E.sac_total() >= E.KING_WAKE else 0.0
 				"imp":
 					s += mini(E.sac_total(), 8) * 2.0
 				"light_wisp":
@@ -488,7 +488,7 @@ func score_spell(E, p, c) -> float:
 			return 8.0 + p.energy_discarded * 5.0
 		"arcane_cleave":
 			var e: int = mini(3, E.energy_available(p))
-			return best_damage(E, seat, e * 3) * 0.8 - e
+			return best_damage(E, seat, e * E.fx.CLEAVE) * 0.8 - e
 		"arcane_energy":
 			for hc in p.hand:
 				if E.ENERGY_COST.has(hc.id) or hc.id == "arcane_cleave":
@@ -578,7 +578,7 @@ func score_spell(E, p, c) -> float:
 			return 6.0 + incoming(E, seat) - nightmare_fear(E, p, c.id)
 		"nm_fortune":
 			for hc in p.hand:
-				if hc.id in ["sd_flowers", "sd_tech", "sd_cake", "sd_kiss"]:
+				if hc.id in ["sd_flowers", "sd_cake", "sd_kiss"]:
 					return 24.0 - nightmare_fear(E, p, c.id)
 			return -1.0
 		"sd_cake":
@@ -591,7 +591,10 @@ func score_spell(E, p, c) -> float:
 			return 18.0 + incoming(E, seat) * 0.8
 		"sd_feast":
 			return 14.0 if E.side_of(p).any(func(q): return q != p and not E.hand_locked(q)) else 1.5      # 隊友能抽四張
-		"sd_tech":
+		"sd_tech":                            # 同時只能有一個千變裝置：舊的先用掉再換新的
+			for dv in p.devices:
+				if dv.id == "morph_device":
+					return 6.0 if E.fx.can_use_device(p, dv) else 30.0
 			return 46.0
 		"sd_sorrow":
 			for hc in p.hand:
@@ -704,7 +707,7 @@ func score_device(E, p, d) -> float:
 			var gp := 0
 			for s in E.foe_seats(seat):
 				gp = maxi(gp, E.players[s].plague)
-			return 15.0 + 4.0 * mini(gp, 5) if gp >= 2 else -1.0
+			return 15.0 + 4.0 * mini(gp, E.GAS_MAX) if gp >= 2 else -1.0
 		"holy_sword":
 			var sb := -1.0
 			for u in E.all_summons():
@@ -828,7 +831,7 @@ func choose_player(E, seat: int, req: Dictionary) -> int:
 					v = q.hero.hp * 0.5 + q.board.size() * 2.0
 					if intent == "mutation" or intent == "gas":
 						v += q.plague * 5.0
-					if intent == "gas" and q.hero.hp <= mini(q.plague, 5) * 2:
+					if intent == "gas" and q.hero.hp <= mini(q.plague, E.GAS_MAX) * 2:
 						v += 60.0
 					if intent == "bio_spread":
 						v += E.units_of(q).size() * 4.0

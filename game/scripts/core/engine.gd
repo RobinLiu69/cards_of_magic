@@ -17,8 +17,17 @@ const MAX_BOARD := 5
 const HAND_LIMIT := 10
 const OPENING_HAND := 4
 const DRAW_PER_TURN := 2
+const FIRST_DRAW := 1             # 先攻的第一個回合只抽一張，抵掉先手的便宜
 const TURN_CAP := 240
+const LATE_ROUND := 15            # 過了第十五輪，每個人回合開始都要流血，而且一輪比一輪多，僵局才會結束（設成 0 就關掉）
 const MAX_ACTIONS_PER_TURN := 150
+const KING_WAKE := 6               # 全場獻祭滿六張，冥王才會動
+const STEAL_DRAWS := 5             # 薩塔每回合最多靠偷竊抽五張
+const SHIELD_CAP := 10             # 護盾再怎麼疊都不超過十點（也不超過自己的血量上限）
+const MULE_SHIELD := 2
+const SWORD_MAX := 5               # 聖劍最多強化到五點傷害、五點護盾
+const GAS_MAX := 3                 # 毒氣裝置一次最多結算三層
+const REFUSE_PAIN := 3             # 拒絕替夢魘承受代價的人損失的血量
 const PLAGUE_CAP := 999            # 避免僵局時層數無限翻倍
 
 const TAUNT := ["clay_spirit_king", "wraith", "light_aegis", "arcane_dog", "arcane_jackal", "arcane_bear", "filth_pig",
@@ -32,7 +41,7 @@ const ENERGY_COST := {"arcane_jackal": 1, "arcane_pig": 1, "arcane_bear": 2, "ar
 const DEVICE_USES := {
 	"flame_totem": 3, "stream_totem": 3, "moss_totem": 3, "hurricane_totem": 3, "rockslide_totem": 3,
 	"doom_necklace": 3, "arcane_battery": 3, "old_tome": 3, "arcane_gun": 3,
-	"quack_luggage": 3, "terminal_care": 3, "gas_device": 3,
+	"quack_luggage": 3, "terminal_care": 3, "gas_device": 2,
 	"demon_gift": 3, "refractor": 3, "rally_horn": 3,
 }
 const DISCIPLES := ["blessed_disciple", "silent_disciple"]
@@ -49,7 +58,7 @@ const SOUL_COST := {"onslaught": 6, "armor_plating": 6, "soul_harvest": 6, "shad
 const OFFERING := {2: [1, 1], 3: [2, 1]}         # 高級、終極亡魂：可以改用犧牲召喚，要犧牲哪些級數
 const SOUL_REFUND := ["soul_footman", "soul_archer", "soul_shieldman", "soul_warhorse"]
 const HORN_COST := 2
-const CRYSTAL_GAIN := 2
+const CRYSTAL_GAIN := 3
 const CHARM_WHOLE_SIDE := false    # 魅惑保護的範圍：false 只有歌姬自己；true 歌姬那一方全部
 const REACTIONS := ["disrupt", "plagiarism"]
 const HEAL_SPELLS := ["heal", "hope", "manna", "absorb"]
@@ -125,6 +134,7 @@ class Player extends RefCounted:
 	var spells_played := 0
 	var arcane_played := 0
 	var ernest_draws := 0
+	var steal_draws := 0
 	var energy_discarded := 0
 	var mule_done := false
 	var bell_used := false
@@ -140,6 +150,7 @@ class Player extends RefCounted:
 	var spread_fear := false
 	var dora_turns := 0
 	var end_turn_flag := false
+	var reshuffled_turn := -1      # 上次把棄牌區洗回牌庫是第幾回合：每回合最多一次，抽牌法術才不會無限循環
 	var stats := {"damage": 0, "healed": 0, "summoned": 0, "spells": 0, "kills": 0, "stolen": 0}
 
 
@@ -866,17 +877,22 @@ func run() -> void:
 	await pregame()
 	while not game_over:
 		await take_turn(current)
-		if game_over:
-			break
-		tick_temps(current, "end")
-		if turn_jump >= 0 and players[turn_jump].alive:
-			current = turn_jump
-		else:
-			current = next_alive(current, 1)
-		turn_jump = -1
+		pass_turn()
 		if turn_number >= TURN_CAP:
 			finish_by_cap()
 	sync()
+
+
+## 輪到下一位
+func pass_turn() -> void:
+	if game_over:
+		return
+	tick_temps(current, "end")
+	if turn_jump >= 0 and players[turn_jump].alive:
+		current = turn_jump
+	else:
+		current = next_alive(current, 1)
+	turn_jump = -1
 
 
 func pregame() -> void:
@@ -934,6 +950,12 @@ func take_turn(seat: int) -> void:
 	await check_deaths()
 	_free_dream(p)
 	sync()
+	await resume_turn(seat)
+
+
+## 自由行動到回合結束（平衡測試也從這裡接手打到一半的回合）
+func resume_turn(seat: int) -> void:
+	var p: Player = players[seat]
 	var n := 0
 	while n < MAX_ACTIONS_PER_TURN:
 		n += 1
@@ -983,6 +1005,7 @@ func begin_turn_reset(p: Player) -> void:
 	p.spells_played = 0
 	p.arcane_played = 0
 	p.ernest_draws = 0
+	p.steal_draws = 0
 	p.energy_discarded = 0
 	p.mule_done = false
 	p.bell_used = false
@@ -992,8 +1015,18 @@ func begin_turn_reset(p: Player) -> void:
 		u.attacks_made = 0
 
 
+## 拖太久的決鬥：第十六輪損失 1 點血量，之後每輪再多 1 點
+func late_pain() -> int:
+	if LATE_ROUND <= 0 or scenario != null:
+		return 0
+	return maxi(round_number - LATE_ROUND, 0)
+
+
 func start_phase(p: Player) -> void:
-	var drawn := refill_hand(p) if hand_locked(p) else draw(p, DRAW_PER_TURN)
+	if late_pain() > 0:
+		note("鐘聲響起：決鬥已經超過 %d 輪，%s 損失 %d 點血量" % [LATE_ROUND, p.name, late_pain()])
+		lose_hp(p.hero, late_pain(), "late")
+	var drawn := refill_hand(p) if hand_locked(p) else draw(p, FIRST_DRAW if turn_number == 1 else DRAW_PER_TURN)
 	if hero_is(p, "rhine_maxwell"):
 		for c in drawn:
 			if c.id == "arcane_energy":
@@ -1015,11 +1048,12 @@ func start_phase(p: Player) -> void:
 			emit_ev({"t": "device", "seat": p.seat, "uid": d.uid, "id": d.id})
 			note("遺落水晶：獲得 %d 點靈能" % CRYSTAL_GAIN)
 			gain_soul(p, CRYSTAL_GAIN, "crystal")
+	if hero_is(p, "rhine_maxwell"):             # 每回合第一次棄置能量時少棄一張（用電池的規則）
+		p.battery = maxi(p.battery, 1)
 	if hero_is(p, "dora") and p.dora_turns < 3:
 		p.dora_turns += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
-		note("朵拉：多抽一張牌，並分配兩層瘟疫（%d/3）" % p.dora_turns)
-		draw(p, 1)
+		note("朵拉：分配兩層瘟疫（%d/3）" % p.dora_turns)
 		for i in 2:
 			var s := await choose_player(p.seat, alive_seats(), "朵拉：選擇要施加 1 層瘟疫的玩家（第 %d/2 層）" % (i + 1), false, "plague_add", 1)
 			if s >= 0:
@@ -1140,7 +1174,7 @@ func legal_actions(p: Player) -> Dictionary:
 
 func hero_power_ready(p: Player) -> bool:
 	if hero_is(p, "bell"):
-		return p.spells_played >= 2 and not p.bell_used
+		return p.turns_taken >= 2 and p.spells_played >= 1 and not p.bell_used
 	if hero_is(p, "laike"):
 		return not p.power_used and not p.hand.is_empty()
 	if hero_is(p, "fallen_warrior"):
@@ -1193,7 +1227,7 @@ func can_attack(u: Card) -> bool:
 		return false
 	if u.summoned_turn == turn_number and not has_charge(u):
 		return false
-	if u.id == "underworld_king" and sac_total() <= 8:
+	if u.id == "underworld_king" and sac_total() < KING_WAKE:
 		return false
 	if u.id == "angel_statue" and p.hero.hp < p.hero.max_hp:
 		return false
@@ -1257,9 +1291,9 @@ func perform(p: Player, act: Dictionary) -> void:
 			var c2: Card = units[int(act["uid"])]
 			if c2.zone == "sacrificed" and c2.id == "wraith" and p.board.size() < MAX_BOARD:
 				p.acted = true
-				note("怨魂從獻祭區歸來，英雄受到 2 點傷害")
+				note("怨魂從獻祭區歸來，英雄受到 1 點傷害")
 				await summon_card(p, c2)
-				damage(p.hero, p.hero, 2, "effect")
+				damage(p.hero, p.hero, 1, "effect")
 
 
 ## 隕落戰士：血量與靈能互換
@@ -1529,7 +1563,8 @@ func steal(p: Player, c: Card, src: String) -> void:
 
 
 func _on_steal(p: Player) -> void:
-	if hero_is(p, "sata"):
+	if hero_is(p, "sata") and p.steal_draws < STEAL_DRAWS:
+		p.steal_draws += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 		note("竊賊薩塔：偷竊成功，抽一張牌")
 		draw(p, 1)
@@ -1601,14 +1636,18 @@ func pay_dream_cost(p: Player, id: String) -> void:
 		var s := await choose_player(p.seat, seats, "夢魘：要請誰替你承受代價（損失 %d 點血量）？取消就自己承受" % dream_cost(p, id), true, "bear_ask", dream_cost(p, id))
 		if s >= 0:
 			var n := dream_cost(players[s], id)
-			var yes := await ask_yesno(s, "%s（夢魘）想用「%s」，請你替他承受代價：損失 %d 點血量。你願意嗎？" % [p.name, cname(id), n],
+			var yes := await ask_yesno(s, "%s（夢魘）想用「%s」，請你替他承受代價：損失 %d 點血量。你願意嗎？（拒絕：你損失 %d 點血量，他的代價減半）" % [p.name, cname(id), n, REFUSE_PAIN],
 				"bear_cost", {"spell": id, "caster": p.seat, "amount": n})
 			if yes:
 				emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 				note("夢魘：%s 替 %s 承受了代價" % [players[s].name, p.name])
 				lose_hp(players[s].hero, n, "dream_cost")
 				return
-			note("%s 拒絕替夢魘承受代價" % players[s].name)
+			emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
+			note("%s 拒絕替夢魘承受代價：損失 %d 點血量，夢魘的代價減半" % [players[s].name, REFUSE_PAIN])
+			lose_hp(players[s].hero, REFUSE_PAIN, "dream_cost")
+			lose_hp(p.hero, ceili(dream_cost(p, id) / 2.0), "dream_cost")
+			return
 	lose_hp(p.hero, dream_cost(p, id), "dream_cost")
 
 
@@ -2001,7 +2040,7 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 	if rest > 0:
 		target.hp -= rest
 		if _cannot_die(target) and eff_hp(target) < 1:
-			target.hp += 1 - eff_hp(target)
+			cling(target)
 	target.last_src = src.uid if src != null else -1
 	target.last_tag = tag
 	emit_ev({"t": "damage", "dst": target.uid, "amount": amount, "absorbed": absorbed,
@@ -2013,8 +2052,8 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		if hero_is(sp, "mule") and current == sp.seat and not sp.mule_done and sp.alive:
 			sp.mule_done = true
 			emit_ev({"t": "hero_power", "seat": sp.seat, "hero": sp.hero_id})
-			note("被拯救者姆勒：本回合首次造成傷害，獲得 4 點護盾")
-			add_shield(sp.hero, 4)
+			note("被拯救者姆勒：本回合首次造成傷害，獲得 %d 點護盾" % MULE_SHIELD)
+			add_shield(sp.hero, MULE_SHIELD)
 		var es := count_board(sp, "earth_spirit")
 		if es > 0 and on_field(src):
 			add_shield(src, es)
@@ -2032,6 +2071,14 @@ func _cannot_die(u: Card) -> bool:
 	return has_temp(u, "undying") or has_temp(u, "chained")
 
 
+## 不會死的單位撐在 1 點血；祐獸被打到這個地步就擋不住人了
+func cling(u: Card) -> void:
+	u.hp += 1 - eff_hp(u)
+	if u.id == "guardian_beast" and not u.is_hero and not has_temp(u, "no_taunt"):
+		add_temp(u, "no_taunt", u.owner)
+		note("祐獸只剩一口氣，暫時沒有嘲諷")
+
+
 func lose_hp(u: Card, n: int, reason := "") -> void:
 	if n <= 0 or not on_field(u):
 		return
@@ -2040,7 +2087,7 @@ func lose_hp(u: Card, n: int, reason := "") -> void:
 		return
 	u.hp -= n
 	if _cannot_die(u) and eff_hp(u) < 1:
-		u.hp += 1 - eff_hp(u)
+		cling(u)
 	emit_ev({"t": "lose_hp", "dst": u.uid, "amount": n, "reason": reason, "hp": eff_hp(u)})
 
 
@@ -2126,7 +2173,7 @@ func grow(u: Card, hp: int, atk: int) -> void:
 func add_shield(u: Card, n: int) -> void:
 	if n <= 0 or not on_field(u):
 		return
-	var cap := u.max_hp
+	var cap := mini(u.max_hp, SHIELD_CAP)
 	var before := u.shield
 	u.shield = mini(u.shield + n, cap)
 	if u.shield > before:
@@ -2187,12 +2234,13 @@ func refill_hand(p: Player) -> Array:
 	return _draw_cards(p, DREAM_HAND - p.hand.size())
 
 
-## 牌庫空了就把棄牌區洗回去
+## 牌庫空了就把棄牌區洗回去（每回合最多一次）
 func _ensure_deck(p: Player) -> void:
-	if not p.deck.is_empty() or p.discard.is_empty():
+	if not p.deck.is_empty() or p.discard.is_empty() or p.reshuffled_turn == turn_number:
 		return
 	if scenario != null and not scenario.recycles(p.seat):
 		return
+	p.reshuffled_turn = turn_number
 	for c in p.discard:
 		c.zone = "deck"
 	p.deck = p.discard
