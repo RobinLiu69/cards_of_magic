@@ -175,7 +175,7 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	if elapsed > max_time:
 		var v = main.view
-		print("%s TIMEOUT started=%d queue=%s lobby=%s" % [role, started, str(v.queue.size()) if v != null else "-", str(Net.start_blocker()) if role == "host" else "-"])
+		print("%s TIMEOUT started=%d turn=%d requests=%d queue=%s lobby=%s" % [role, started, int(v.state.get("turn", 0)) if v != null else 0, requests, str(v.queue.size()) if v != null else "-", str(Net.start_blocker()) if role == "host" else "-"])
 		_done(2)
 		return
 	if role == "client" and Net.my_seat >= 0 and main.view == null and Net.my_seat < Net.seats.size():

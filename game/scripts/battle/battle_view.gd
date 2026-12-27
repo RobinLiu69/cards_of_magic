@@ -1511,6 +1511,29 @@ func ui_hand_clicked(uid: int) -> void:
 		_answer({"type": "play", "uid": uid})
 	else:
 		Sfx.play("error", -6.0)
+		if mode in ["action", "attack_select"]:
+			var why := _why_not(uid)
+			if why != "":
+				hud.popup_center(why, Color(1.0, 0.85, 0.6), 30)
+
+
+## 這張手牌現在為什麼打不出去；說不準的就不說
+func _why_not(uid: int) -> String:
+	var me: Dictionary = hud._me(state)
+	for c in me.get("hand", []):
+		if int(c["uid"]) != uid:
+			continue
+		var d: Dictionary = CardDB.card(str(c["id"]))
+		var kind := str(d.get("dream", ""))
+		if me.get("silenced", false) and str(d.get("type", "")) == "spell":
+			return "這回合不能施放法術"
+		if kind != "" and kind == str(me.get("dream_last", "")):
+			return "上一張是%s，接下來要用%s" % (["惡夢", "美夢"] if kind == "nightmare" else ["美夢", "惡夢"])
+		if (me.get("board", []) as Array).size() >= 5 and (str(d.get("type", "")) == "summon" or str(c["id"]) in ["sd_flowers", "nm_scorned"]):
+			return "場上已經滿了"
+		if kind == "nightmare":
+			return "血量不夠付代價"
+	return ""
 
 
 func ui_end_turn() -> void:

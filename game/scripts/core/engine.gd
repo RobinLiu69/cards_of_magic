@@ -932,6 +932,7 @@ func take_turn(seat: int) -> void:
 	if scenario != null:
 		scenario.on_turn(p)
 	await check_deaths()
+	_free_dream(p)
 	sync()
 	var n := 0
 	while n < MAX_ACTIONS_PER_TURN:
@@ -1162,11 +1163,24 @@ func can_play_card(p: Player, c: Card) -> bool:
 	return true
 
 
-## 夢境行者：惡夢與美夢只能交替使用（每回合重新開始）
+## 夢境行者：惡夢與美夢只能交替使用（跨回合也算，見 _free_dream）
 func dream_allows(p: Player, c: Card) -> bool:
 	if p.faction != "dream" or p.dream_last == "":
 		return true
 	return str(cdef(c.id).get("dream", "")) != p.dream_last
+
+
+## 手牌是補到五張，所以輪到自己時沒有一張接得下去就永遠抽不到新牌：這時交替重新開始
+func _free_dream(p: Player) -> void:
+	var playable := func(c): return can_play_card(p, c)
+	if p.dream_last == "" or p.hand.any(playable):
+		return
+	var last := p.dream_last
+	p.dream_last = ""
+	if p.hand.any(playable):
+		note("%s 手上沒有牌接得下去，惡夢與美夢重新開始交替" % p.name)
+	else:
+		p.dream_last = last
 
 
 func can_attack(u: Card) -> bool:

@@ -298,6 +298,18 @@ func dream_tests() -> void:
 	E.damage(b.hero, a.hero, 2, "attack")
 	E.begin_turn_reset(a)
 	ok(a.hero.shield == 0, "下回合解除護盾")
+	# 沒有一張接得下去：下回合重新開始交替，不會永遠卡死
+	ctl[0].answers = {"action": {"type": "end_turn"}}
+	for t in [["nm_wall", "nm_wall", 20, true], ["sd_cake", "nm_wall", 20, false], ["nm_wall", "nm_wall", 3, false]]:
+		a.hand = []
+		for i in 4:
+			give(0, t[1])
+		give(0, t[0])
+		a.dream_last = "nightmare"
+		a.hero.hp = t[2]
+		await E.take_turn(0)
+		ok((a.dream_last == "") == t[3] and a.hand.any(func(c): return E.can_play_card(a, c)) == (t[2] == 20), "交替卡住時的處理：%s" % [t])
+	E.begin_turn_reset(a)
 	# 代價與被唾棄者
 	a.dream_last = ""
 	a.hand = []
