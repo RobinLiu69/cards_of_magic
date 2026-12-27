@@ -181,7 +181,7 @@ func _name_plate(r: Dictionary) -> void:
 	tag.add_child(UiTheme.label("新的角色加入了" if r["new"] else "已經有了，化為 %d 粉塵" % int(r["dust"]), 22, UiTheme.TEXT, 700))
 	v.add_child(tag)
 	if r["new"] and not CardDB.cards_of(fac).any(func(c): return Profile.owned(c) > 0):
-		v.add_child(pale(UiTheme.wrap_cjk("還沒有%s的卡牌：到「抽卡」選這個派系的課本就能收集。" % CardDB.faction_name(fac), UiTheme.font(500), 18, width), 18, SOFT, 500))
+		v.add_child(pale(UiTheme.wrap_cjk("還沒有%s的卡牌：到「抽卡」拆課本就能收集。" % CardDB.faction_name(fac), UiTheme.font(500), 18, width), 18, SOFT, 500))
 	for i in v.get_child_count():
 		enter(v.get_child(i), i)
 	hint_line(plate, "點一下看下一位（%d／%d）" % [at, results.size()] if results.size() > 1 else "點一下繼續", 0.765)

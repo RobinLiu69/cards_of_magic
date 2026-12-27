@@ -1,5 +1,5 @@
 extends "res://scripts/ui/screens/stage_screen.gd"
-## 抽卡：花金幣拆一本封好的課本，五張卡飛出來，逐張翻開。可以拆全派系的，也可以指定一個派系。
+## 抽卡：花金幣拆一本封好的課本，五張卡飛出來，逐張翻開。卡包只有一種，八個派系的卡都在裡面。
 ## 後面的 3D 舞台在 pack_stage.gd；翻到史詩、傳說時，那張卡會單獨登場。
 ## 買的當下就已經存檔，之後都只是演出：隨時可以點一下跳過。
 
@@ -10,9 +10,7 @@ const GAP := 26.0
 const ROW_Y := 0.475                 # 五張卡的中線在畫面高度的幾成
 const PAD := Vector2(190, 190)       # 光暈比卡牌多出來的範圍
 
-var faction := ""                    # 空字串＝全派系
 var home: Control
-var tabs: HBoxContainer
 var kinds_label: Label
 var buy_btn: Button
 var table: Control                   # 五張卡
@@ -26,16 +24,10 @@ var opening := false                 # 從按下購買到五張卡排好
 var showing := -1                    # 正在單獨登場的那一張
 var queue: Array = []                # 「全部翻開」時，等著登場的史詩與傳說
 
-static var last_faction := "?"       # 這次遊戲裡上一次選的課本
-
 
 func open(_args := {}) -> void:
-	if last_faction == "?":                              # 第一次進來：先翻到出戰牌組的派系
-		var d: Dictionary = Profile.selected_deck()
-		last_faction = DeckRules.faction_of(CardDB, d) if not d.is_empty() else ""
-	faction = last_faction
 	set_stage(Stage.new())
-	stage.choose(faction, true)
+	stage.fill_book()
 	stage.burst_out.connect(_deal)
 	stage.arrived.connect(func():
 		if showing >= 0:
@@ -47,22 +39,21 @@ func open(_args := {}) -> void:
 	_build_home()
 	_build_bar()
 	build_head("抽卡")
-	catch_clicks(true)                                   # 大廳裡直接點課本也能選
+	catch_clicks(true)                                   # 直接點課本也能拆
 	catcher.gui_input.connect(_point)
 	_refresh()
 
 
-## 滑鼠指到哪一本課本
+## 滑鼠指到課本
 func _point(ev: InputEvent) -> void:
 	if not ev is InputEventMouseMotion:
 		return
-	var at_home := card_nodes.is_empty() and not opening
-	var f = stage.tome_at(ev.global_position) if at_home else null
-	if f != null and f != stage.hovered:
+	var on: bool = card_nodes.is_empty() and not opening and not buy_btn.disabled and stage.on_tome(ev.global_position)
+	if on and not stage.hovered:
 		Sfx.play("ui_hover")
-	stage.hovered = f
+	stage.hovered = on
 	stage.look = (ev.global_position / size - Vector2(0.5, 0.45)) * 2.0
-	catcher.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if f != null else Control.CURSOR_ARROW
+	catcher.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if on else Control.CURSOR_ARROW
 
 
 func _build_home() -> void:
@@ -70,15 +61,10 @@ func _build_home() -> void:
 	home.set_anchors_preset(Control.PRESET_FULL_RECT)
 	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(home)
-	var v := bottom_box(home, 240, 12)
+	var v := bottom_box(home, 180, 12)
 	kinds_label = pale("", 21, GILT, 700)
 	kinds_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(kinds_label)
-	var ids := _ids()
-	tabs = toggle_row(ids.map(func(f): return "全派系" if f == "" else CardDB.faction_name(f)), ids.find(faction), func(i): pick(ids[i]), 18, 136)
-	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(tabs)
 	var row := center_row()
 	v.add_child(row)
 	buy_btn = UiTheme.brass(UiTheme.button("", 24, 340, 66), true)
@@ -113,20 +99,6 @@ func _build_bar() -> void:
 		row.add_child(b)
 
 
-static func _ids() -> Array:
-	return [""] + CardDB.faction_ids
-
-
-func pick(f: String) -> void:
-	faction = f
-	last_faction = f
-	stage.choose(f)
-	var ids := _ids()
-	for i in tabs.get_child_count():
-		(tabs.get_child(i) as Button).button_pressed = ids[i] == f
-	_refresh()
-
-
 func _refresh() -> void:
 	refresh_money()
 	var poor: bool = int(Profile.data["gold"]) < Profile.pack_price()
@@ -134,8 +106,8 @@ func _refresh() -> void:
 	buy_btn.disabled = opening or poor
 	again_btn.text = "再開一包（%d 金幣）" % Profile.pack_price()
 	again_btn.disabled = opening or poor
-	var all: Array = CardDB.card_ids.filter(func(c): return CardDB.is_deckable(c) and (faction == "" or CardDB.cards[c]["faction"] == faction))
-	kinds_label.text = "%s　已收集 %d／%d 種" % ["八個派系的卡都會開出來" if faction == "" else "只會開出%s的卡" % CardDB.faction_name(faction), all.filter(func(c): return Profile.owned(c) > 0).size(), all.size()]
+	var all: Array = CardDB.card_ids.filter(func(c): return CardDB.is_deckable(c))
+	kinds_label.text = "八個派系的卡都在裡面　已收集 %d／%d 種" % [all.filter(func(c): return Profile.owned(c) > 0).size(), all.size()]
 	var all_open: bool = card_nodes.all(func(c): return c["open"])
 	flip_btn.visible = not all_open
 	again_btn.visible = all_open
@@ -147,7 +119,7 @@ func _refresh() -> void:
 func _buy() -> void:
 	if opening or stage.playing or showing >= 0 or (not card_nodes.is_empty() and not card_nodes.all(func(c): return c["open"])):
 		return
-	var got: Array = Profile.open_pack(faction)
+	var got: Array = Profile.open_pack()
 	if got.is_empty():
 		main.toast("金幣不足，去對戰賺一點吧")
 		Sfx.play("error")
@@ -218,7 +190,7 @@ func _to_home() -> void:
 	_refresh()
 
 
-## 點在空白處：演出中就跳過；登場結束就收卡；大廳裡點到課本就選它
+## 點在空白處：演出中就跳過；登場結束就收卡；大廳裡點課本就拆一包
 func advance(at := Vector2.ZERO) -> void:
 	if stage.playing:
 		stage.skip()
@@ -226,15 +198,8 @@ func advance(at := Vector2.ZERO) -> void:
 		if plate != null:
 			Sfx.play("ui_click", -4.0)
 			_end_show()
-	elif card_nodes.is_empty() and not opening:
-		var f = stage.tome_at(at)
-		if f == null:
-			return
-		if f == faction:
-			_buy()
-		else:
-			Sfx.play("ui_click")
-			pick(f)
+	elif card_nodes.is_empty() and not opening and stage.on_tome(at):
+		_buy()
 
 
 # ---------------------------------------------------------------- 五張卡

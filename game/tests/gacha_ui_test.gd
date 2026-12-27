@@ -1,5 +1,5 @@
 extends "res://tests/click_test.gd"
-## 抽獎的操作測試：新存檔選牌組 → 抽卡（換課本、拆書、翻牌、全部翻開、跳過、再開一包）→ 角色召喚（單抽、五抽、跳過、抽到齊）→ 重設存檔。
+## 抽獎的操作測試：新存檔選牌組 → 抽卡（拆書、翻牌、全部翻開、跳過、再開一包）→ 角色召喚（單抽、五抽、跳過、抽到齊）→ 重設存檔。
 ## 用法：godot --headless --path game --fixed-fps 12 tests/gacha_ui_test.tscn -- --faction=dream
 
 const HeroPool := preload("res://scripts/core/hero_pool.gd")
@@ -77,24 +77,18 @@ func _packs() -> void:
 	await _press("抽卡")
 	await _wait(1.0)
 	var s = main.screen
-	_ok(s.faction == DeckRules.faction_of(CardDB, Profile.selected_deck()), "一開始翻到自己派系的課本")
-	await _press("聖光法師")
-	_ok(s.faction == "holy", "按鈕換課本")
-	await _wait(1.2)
-	var at: Vector2 = s.stage.cam.unproject_position(s.stage.tomes["plague"]["root"].position)
-	await _click(at)
-	_ok(s.faction == "plague" and s.buy_btn.visible, "直接點課本也能換")
-	await _wait(1.2)
-	var fell: Vector2 = s.stage.cam.unproject_position(s.stage.tomes["fallen"]["root"].position)
-	await _hover(fell)
-	_ok(s.stage.hovered == "fallen" and s.faction == "plague", "滑鼠指到課本會有反應，但不會選下去")
+	_ok(_find_button(s, "派系") == null and _find_button(s, "法師") == null, "卡包只有一種，沒有派系可以選")
+	var at: Vector2 = s.stage.tome_on_screen()
+	await _hover(at)
+	_ok(s.stage.hovered and int(Profile.data["gold"]) == 1000, "滑鼠指到課本會有反應，但不會買下去")
 	await _hover(_empty())
-	_ok(s.stage.hovered == null, "移開就放回去")
+	_ok(not s.stage.hovered, "移開就放回去")
+	await _click(_empty())
+	_ok(int(Profile.data["gold"]) == 1000 and not s.opening, "點空白處不會買")
 	# 第一包：完整看完，一張一張翻
-	await _press("開一包")
-	_ok(int(Profile.data["gold"]) == 900 and s.results.size() == 5, "扣一百金幣")
+	await _click(at)
+	_ok(int(Profile.data["gold"]) == 900 and s.results.size() == 5, "直接點課本就拆，扣一百金幣")
 	await _until(func(): return not s.opening, 12.0, "五張卡排好")
-	_ok(s.results.all(func(r): return CardDB.cards[r["id"]]["faction"] == "plague"), "只開出選的派系")
 	for i in 5:
 		await _click(s.card_nodes[i]["node"].get_global_rect().get_center())
 		if s.showing >= 0:

@@ -1,9 +1,9 @@
 extends Node
-## 開發用：抽卡的演出，逐段截圖。--shots=資料夾 --cards=id,id,… --faction=holy --at=0.8,1.6 --show=0:0.8/2.0,3:1.5 --all=1
+## 開發用：抽卡的演出，逐段截圖。--shots=資料夾 --cards=id,id,… --at=0.8,1.6 --show=0:0.8/2.0,3:1.5 --all=1
 
 const Main := preload("res://scenes/main.tscn")
 
-var o := {"shots": "", "cards": "rabbit,imp,wraith,soul_drain,underworld_king", "faction": "warlock", "at": "0.9,1.7,2.2,2.6,3.0", "show": "", "home": "1"}
+var o := {"shots": "", "cards": "rabbit,imp,wraith,soul_drain,underworld_king", "at": "0.9,1.7,2.2,2.6,3.0", "show": "", "home": "1"}
 
 
 func _ready() -> void:
@@ -12,7 +12,7 @@ func _ready() -> void:
 			o[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
 	Profile.data = Profile.default_data()
 	Profile.save_path = "user://pack_shot.json"
-	Profile.choose_starter(o["faction"])
+	Profile.choose_starter("warlock")
 	var main = Main.instantiate()
 	add_child(main)
 	main.show_screen("shop")
@@ -26,11 +26,11 @@ func _ready() -> void:
 			await _snap("cam_" + c)
 	if o["home"] == "1":
 		await _snap("home")
-		s.stage.hovered = "arcane"                             # 滑鼠指著一本課本的樣子
+		s.stage.hovered = true                                 # 滑鼠指著課本的樣子
 		s.stage.look = Vector2(-0.4, -0.7)
 		await get_tree().create_timer(0.6).timeout
 		await _snap("hover")
-		s.stage.hovered = null
+		s.stage.hovered = false
 	var got := []
 	for id in o["cards"].split(","):
 		got.append({"id": id, "rarity": CardDB.rarity(id), "new": got.size() % 2 == 0, "dust": 0})

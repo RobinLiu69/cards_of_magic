@@ -1,9 +1,9 @@
 extends Node
-## 開發用：近看大課本翻頁。配合 --write-movie 逐格輸出。--faction=holy --cam=x,y,z --look=x,y,z --whirl=1 --spread=underworld_king
+## 開發用：近看大課本翻頁。配合 --write-movie 逐格輸出。--cam=x,y,z --look=x,y,z --whirl=1 --spread=underworld_king
 
 const Stage := preload("res://scripts/summon/pack_stage.gd")
 
-var o := {"faction": "elemental", "cam": "0,3.0,5.6", "look": "0,1.1,0.2", "whirl": "0", "spread": "", "sec": "2.2"}
+var o := {"cam": "0,3.0,5.6", "look": "0,1.1,0.2", "whirl": "0", "spread": "", "sec": "2.2"}
 
 
 func _ready() -> void:
@@ -12,12 +12,11 @@ func _ready() -> void:
 			o[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
 	Profile.data = Profile.default_data()
 	Profile.save_path = "user://book_shot.json"
-	Profile.choose_starter(o["faction"])
+	Profile.choose_starter("elemental")
 	var s := Stage.new()
 	add_child(s)
-	s.choose(o["faction"], true)
-	for f in s.tomes:
-		s.tomes[f]["root"].visible = false
+	s.fill_book()
+	s.tome["root"].visible = false
 	var v := func(t: String) -> Vector3:
 		var p := t.split_floats(",")
 		return Vector3(p[0], p[1], p[2])

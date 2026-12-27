@@ -270,15 +270,15 @@ func roll_rarity(min_rare := false) -> String:
 
 
 ## 開一包卡：回傳 [{"id", "rarity", "new": bool, "dust": int}]；金幣不足回傳空陣列。
-## faction 留空＝全派系；指定派系就只會開出那個派系的卡，價格與機率相同
-func open_pack(faction := "") -> Array:
+## 卡包只有一種：先抽稀有度，再從八個派系所有同稀有度的卡裡抽一張
+func open_pack() -> Array:
 	if int(data["gold"]) < pack_price():
 		return []
 	data["gold"] = int(data["gold"]) - pack_price()
 	var db = CardDB
 	var by_rarity := {}
 	for cid in db.card_ids:
-		if not db.is_deckable(cid) or (faction != "" and db.cards[cid].get("faction") != faction):
+		if not db.is_deckable(cid):
 			continue
 		var r: String = db.rarity(cid)
 		if not by_rarity.has(r):

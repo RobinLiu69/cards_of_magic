@@ -109,19 +109,19 @@ func _heroes_gate_decks() -> void:
 
 func _packs() -> void:
 	_start("holy")
-	for f in [""] + CardDB.faction_ids:
-		Profile.data["gold"] = 4000
-		var seen := {}
-		var last_ok := true
-		for i in 40:
-			var got: Array = Profile.open_pack(f)
-			last_ok = last_ok and got.size() == 5 and str(got[4]["rarity"]) != "common"
-			for c in got:
-				seen[CardDB.cards[c["id"]]["faction"]] = true
-				last_ok = last_ok and CardDB.is_deckable(c["id"]) and c["rarity"] == CardDB.rarity(c["id"])
-		_ok(last_ok and Profile.data["gold"] == 0, "%s：每包五張、最後一張至少稀有、稀有度正確、扣一百" % (f if f != "" else "全派系"))
-		_ok(seen.keys() == [f] if f != "" else seen.size() == CardDB.faction_ids.size(), "%s：開出的派系" % (f if f != "" else "全派系"))
-	_ok(Profile.open_pack("holy").is_empty(), "金幣不足不能開")
+	Profile.data["gold"] = 40000
+	var seen := {}
+	var fine := true
+	for i in 400:
+		var got: Array = Profile.open_pack()
+		fine = fine and got.size() == 5 and str(got[4]["rarity"]) != "common"
+		for c in got:
+			seen[c["id"]] = true
+			fine = fine and CardDB.is_deckable(c["id"]) and c["rarity"] == CardDB.rarity(c["id"])
+	_ok(fine and Profile.data["gold"] == 0, "每包五張、最後一張至少稀有、稀有度正確、扣一百")
+	for f in CardDB.faction_ids:
+		_ok(CardDB.cards_of(f).any(func(c): return seen.has(c)), "同一種卡包開得出%s的卡" % CardDB.faction_name(f))
+	_ok(Profile.open_pack().is_empty(), "金幣不足不能開")
 	for cid in Profile.data["collection"]:
 		if Profile.owned(cid) > maxi(Profile.own_cap(cid), 0):
 			_ok(false, "%s 超過收藏上限" % cid)
@@ -189,7 +189,7 @@ func _pool_odds() -> void:
 	_ok(is_equal_approx(float(odds["rare"]) + float(odds["epic"]) + float(odds["legendary"]), 1.0), "機率加起來是一")
 
 
-## 參考用：抽到新派系的英雄之後，要開幾包那個派系的課本才湊得出一副合法的牌
+## 參考用：抽到新派系的英雄之後，要開幾包才湊得出一副合法的牌（重複的卡化成粉塵拿去合成）
 func _economy() -> void:
 	for f in CardDB.faction_ids:
 		var need := []
@@ -200,13 +200,13 @@ func _economy() -> void:
 			var n := 0
 			while _room(f) < DeckRules.DECK_SIZE:
 				Profile.data["gold"] = 100
-				Profile.open_pack(f)
+				Profile.open_pack()
 				n += 1
 				_craft(f)
 			need.append(n)
 		need.sort()
 		print("%s：開 %d 包（最少 %d，最多 %d）湊得出一副牌" % [CardDB.faction_name(f), need[30], need[0], need[59]])
-		_ok(need[59] <= 20, "%s：不會卡住組不出牌" % f)
+		_ok(need[59] <= 90, "%s：不會卡住組不出牌" % f)          # 八個派系混在同一種卡包裡，約 25～50 包
 
 
 ## 粉塵夠就從最便宜的缺卡開始合成
