@@ -11,7 +11,7 @@ const STRIKE_DEFAULT := 0.42
 
 const WIDEST := {"bird": 0.66, "spirit": 0.80, "object": 0.95}      # 兩側伸超過這麼寬、又有翅膀的，平時把翅膀往後收
 
-static var _cache := {}              # card_id -> {"idle": 輪廓, "strike": 輪廓, "fold": 翅膀收多少}
+static var _cache := {}              # card_id -> {"idle": 輪廓, "strike": 出手時的輪廓, "rush": 衝刺途中的輪廓, "fold": 翅膀收多少}
 
 
 ## 輪廓：{"rows": [PackedFloat32Array(16)], "top": 最高點, "r": 各方向最遠, "side"/"front"/"back": 往兩側、前、後各伸多遠,
@@ -28,27 +28,44 @@ static func of(id: String, d: Dictionary, anim: Node) -> Dictionary:
 		anim.fold += 0.15
 		idle = _idle(d, anim)
 	var strike := {}                                 # 出手前後的幾個瞬間合起來看
+	var beat := _beat(anim)
 	for off in [-0.08, 0.0, 0.12]:
-		anim.play("attack", 1.0)
-		anim.act_t = strike_at(anim.rig) + off
-		anim._process(0.0)
-		strike = _merge(strike, _measure(d))
+		for i in 2:                                      # 翅膀搧上去和搧下來的樣子都要算
+			anim.t = beat * (0.25 + 0.5 * i)
+			anim.play("attack", 1.0)
+			anim.act_t = strike_at(anim.rig) + off
+			anim._process(0.0)
+			strike = _merge(strike, _measure(d, SAMPLES / 2))
+	var rush := _merge(idle.duplicate(true), strike)  # 衝過去的一路上：站著、出手、四條腿跑起來的樣子全部合起來
+	if anim.rig == "quad":
+		for i in 4:
+			anim.play("attack", 1.0)
+			anim.act_t = 0.6
+			anim.gait = 1.0
+			anim.t = TAU / 15.0 * i / 4
+			anim._process(0.0)
+			rush = _merge(rush, _measure(d, SAMPLES / 4))
 	for k in saved:
 		anim.set(k, saved[k])
 	anim._process(0.0)
-	_cache[id] = {"idle": idle, "strike": strike, "fold": anim.fold}
+	_cache[id] = {"idle": idle, "strike": strike, "rush": rush, "fold": anim.fold}
 	return _cache[id]
 
 
-## 待機的輪廓；鳥一直在拍翅膀，拍一輪的樣子都算進去
+## 呼吸或搧翅膀一輪要多久（配合 creature_anim.gd）
+static func _beat(anim: Node) -> float:
+	return TAU / (9.0 if anim.rig == "bird" else 2.0)
+
+
+## 待機的輪廓；身體一直在呼吸、搧翅膀，一輪的樣子都算進去，才不會剛好量到最瘦的那一刻
 static func _idle(d: Dictionary, anim: Node) -> Dictionary:
 	var out := {}
-	var beats := 4 if anim.rig == "bird" else 1
+	var beat := _beat(anim)
+	var beats := 4 if anim.has("wing1_r") else 2
 	for i in beats:
-		if beats > 1:
-			anim.t = TAU / 9.0 * i / beats
+		anim.t = beat * (float(i) / beats + 0.25)
 		anim._process(0.0)
-		out = _merge(out, _measure(d, SAMPLES / (beats * 2) if beats > 1 else SAMPLES))
+		out = _merge(out, _measure(d, SAMPLES / beats))
 	return out
 
 
@@ -58,7 +75,7 @@ static func _merge(a: Dictionary, b: Dictionary) -> Dictionary:
 	var rows: Array = a["rows"]
 	for i in b["rows"].size():
 		if i >= rows.size():
-			rows.append(b["rows"][i])
+			rows.append((b["rows"][i] as PackedFloat32Array).duplicate())
 			continue
 		var row: PackedFloat32Array = rows[i]
 		for k in DIRS:

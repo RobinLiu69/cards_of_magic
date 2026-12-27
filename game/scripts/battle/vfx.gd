@@ -302,10 +302,26 @@ func explosion(pos: Vector3, pal: String, scale := 1.0) -> void:
 		var out: Vector3 = skin["out"]
 		var at: Vector3 = skin["s"]["at"]
 		var tall := minf(1.1 * scale, 1.45)
-		var far := minf(Space.reach(skin["s"], pos.y - tall * 0.4, pos.y + tall * 0.7, Space.bearing(out)), Vector2(pos.x - at.x, pos.z - at.z).length() + 0.5)
-		n.global_position = Vector3(at.x, pos.y - 0.3 * tall, at.z) + out * (far + 0.30)
-		n.rotation.y = atan2(out.x, out.z)
-		wide = Vector3(minf(wide.x, 1.05), tall, 0.36)
+		var near := _around(at, skin["s"], 2.6)
+		var deep := Vector2(pos.x - at.x, pos.z - at.z).length() + 0.5
+		var least := INF
+		var face := out
+		for go in [[0.0, 1.0], [0.0, 0.8], [0.5, 1.0], [-0.5, 1.0], [0.0, 0.6], [0.5, 0.7], [-0.5, 0.7], [1.0, 0.8], [-1.0, 0.8], [1.6, 0.8], [-1.6, 0.8], [2.3, 0.9], [-2.3, 0.9]]:      # 旁邊站得擠，就轉一點、縮小一點
+			var o := out.rotated(Vector3.UP, go[0])
+			var w: float = minf(1.25 * scale, 1.05) * go[1]
+			var mid := Vector3(at.x, pos.y - 0.3 * tall, at.z) + o * (minf(Space.face(skin["s"], pos.y - tall * 0.4, pos.y + tall * 0.7, Space.bearing(o), 0.65 * w), deep) + 0.30)
+			var hit := 0.0
+			for k in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+				for h in [-0.1, 0.2, 0.5, 0.8]:
+					hit += _crowd(mid + o.cross(Vector3.UP) * k * w + Vector3(0, h * tall, 0), near)
+			if hit < least - 0.02:
+				least = hit
+				face = o
+				wide = Vector3(w, tall, 0.36)
+				n.global_position = mid
+			if hit <= 0.0:
+				break
+		n.rotation.y = atan2(face.x, face.z)
 		n.scale = wide * 0.3
 	var tw := tween().set_parallel(true)
 	tw.tween_property(n, "scale", wide, 0.26 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
@@ -325,7 +341,7 @@ func explosion(pos: Vector3, pal: String, scale := 1.0) -> void:
 
 ## 從 from 飛到 to；await 直到抵達，回傳命中的點。size 為半徑。to 在誰身上就停在誰的表面，途中擋路的從上面飛過去
 func projectile(from: Vector3, to: Vector3, pal: String, size := 0.24, dur := 0.45, arc := 0.8, id := "fx_comet") -> Vector3:
-	var path := Space.route(from, to, size * 0.9, arc, _solids(), size * (1.0 if id == "fx_comet" else 1.3), size * 0.8)
+	var path := Space.route(from, to, size * 0.9, arc, _solids(), size * (1.0 if id == "fx_comet" else 1.3), size * 0.8, size * 0.8)
 	dur *= 1.0 + maxf(path["rise"] - arc, 0.0) * 0.07
 	var d := thing(id, pal, path["start"], size * 0.3)
 	var n: Node3D = d["root"]
@@ -341,7 +357,7 @@ func projectile(from: Vector3, to: Vector3, pal: String, size := 0.24, dur := 0.
 			n.global_position = p
 			_aim(n, Space.along(path, minf(t + 0.03, 1.0)) - Space.along(path, minf(t + 0.03, 1.0) - 0.03))
 			var big := size * minf(0.3 + t * 3.0, 1.0)
-			n.scale = Vector3(big, big, minf(big, (p.distance_to(path["start"]) + 0.12) / tail)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)      # 尾巴只拖到出手的地方，不穿回施法者身體裡
+			n.scale = Vector3(big, big, minf(big, (p.distance_to(path["start"]) + 0.03) / tail)), 0.0, 1.0, dur / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)      # 尾巴只拖到出手的地方，不穿回施法者身體裡
 	await tw.finished
 	if is_instance_valid(n):
 		(d["mesh"] as MeshInstance3D).visible = false
@@ -514,6 +530,14 @@ func _crowd(p: Vector3, near: Array) -> float:
 	var sum := 0.0
 	for o in near:
 		sum += Space.depth(o, p)
+	return sum
+
+
+## 半徑 r 的東西擺在這裡，會擠到他們多少
+func _room(p: Vector3, r: float, near: Array) -> float:
+	var sum := _crowd(p, near)
+	for v: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(0, 0.9, 0), Vector3(0, -0.7, 0)]:
+		sum += _crowd(p + v * r, near)
 	return sum
 
 
@@ -948,13 +972,25 @@ func shadow_hand(pos: Vector3, pal := "warlock", scale := 1.0) -> void:
 		var free := Space.free_spot(pos, 0.45 * scale, _solids(), arena_r)
 		spots.append([Vector3(free.x, g.y, free.z), randf() * TAU, scale])
 	else:
-		for i in 4:                                   # 前後左右斜角各一隻，隔壁的人站得近，手小一點
-			var b: float = -s["yaw"] + deg_to_rad([38, -38, 142, -142][i])
-			var out := Vector3(sin(b), 0, -cos(b))
-			var far := Space.reach(s, g.y, g.y + 1.0 * scale, b) + 0.30
-			if g.y > 0.0:                                 # 站在高台上：手從台面伸出來，不能長在台子外面
-				far = minf(far, 1.22)
-			spots.append([g + out * far, atan2(out.x, out.z) + PI, (0.62 if g.y <= 0.0 else 0.5) * scale])
+		var near := _around(g, s, 2.8) + [s]              # 目標自己的尾巴也要避開
+		var k0: float = (0.62 if g.y <= 0.0 else 0.5) * scale
+		for i in 4:                                   # 前後左右斜角各一隻，隔壁的人站得近，手小一點、往前後讓一點
+			var least := INF
+			var spot := []
+			for go in [[38, 1.0], [26, 1.0], [38, 0.8], [52, 0.9], [14, 1.0], [26, 0.75], [64, 0.8], [10, 0.7]]:
+				var b: float = -s["yaw"] + deg_to_rad([go[0], -go[0], 180 - go[0], go[0] - 180][i])
+				var out := Vector3(sin(b), 0, -cos(b))
+				var far := maxf(Space.reach(s, g.y, g.y + 1.0 * scale, b), Space.face(s, g.y, g.y + 2.2 * k0, b, 0.45 * k0)) + 0.30
+				if g.y > 0.0:                                 # 站在高台上：手從台面伸出來，不能長在台子外面
+					far = minf(far, 1.22)
+				var k: float = k0 * go[1]
+				var hit := _room(g + out * far + Vector3(0, 0.4 * k, 0), 0.4 * k, near) + _room(g + out * far + Vector3(0, 1.0 * k, 0), 0.45 * k, near) + _room(g + out * far + Vector3(0, 1.6 * k, 0), 0.45 * k, near)
+				if hit < least - 0.02:
+					least = hit
+					spot = [g + out * far, atan2(out.x, out.z) + PI, k]
+				if hit <= 0.0:
+					break
+			spots.append(spot)
 	for i in spots.size():
 		var at: Vector3 = spots[i][0]
 		var k: float = spots[i][2]
@@ -1114,17 +1150,35 @@ func tornado(pos: Vector3, pal: String, dur := 1.1, height := 3.0) -> void:
 ## 落石：砸在身上的會彈開、滾到旁邊的地上，不會直接穿過身體
 func rock_fall(pos: Vector3, count := 4, spread := 0.7) -> void:
 	var who = _who(pos)
+	var near := _around(pos, who, 3.2).filter(func(o): return o["who"] is int)
 	for i in count:
 		var s := randf_range(0.45, 0.85) if who == null else randf_range(0.42, 0.62)
 		var target := pos + Vector3(randf_range(-spread, spread), s * 0.35, randf_range(-spread, spread))
 		var rest := target
+		var hop := {}
 		if who != null:
-			var a: float = -who["yaw"] + deg_to_rad([0, 180, 32, -148, -32][i % 5] + randf_range(-10, 10))     # 前後兩邊滾：左右站著別人
-			var out := Vector3(sin(a), 0, -cos(a))
-			var on := pos + out * Space.width(who, pos.y + 0.6, a) * 0.3
-			target = Vector3(on.x, maxf(Space.crest(who, on.x, on.z, s * 0.45), pos.y) + s * 0.42, on.z)
-			rest = pos + out * (Space.reach(who, pos.y, target.y, a) + s * 0.62)
-			rest.y = Space.floor_at(_solids(), rest) + s * 0.36
+			var a0: float = -who["yaw"] + deg_to_rad([0, 180, 32, -148, -32][i % 5] + randf_range(-10, 10))     # 前後兩邊滾：左右站著別人
+			var least := INF
+			for turn in [0, -18, 18, -36, 36, -54, 54]:        # 會壓到旁邊的人，就換個方向滾
+				var a := a0 + deg_to_rad(turn)
+				var out := Vector3(sin(a), 0, -cos(a))
+				var on := pos + out * Space.width(who, pos.y + 0.6, a) * 0.3
+				var top := Vector3(on.x, maxf(Space.crest(who, on.x, on.z, s * 0.45), pos.y) + s * 0.42, on.z)
+				var low := pos + out * (Space.reach(who, pos.y, top.y, a) + s * 0.62)
+				low.y = Space.floor_at(_solids(), low) + s * 0.36
+				var arc := Space.hop(top, low, s * 0.42, who, 0.35)
+				var hit := 0.0
+				for t in [0.0, 0.25, 0.5, 0.75, 1.0]:
+					var p := Space.along(arc, t)
+					for o in near:
+						hit += clampf(Space.crest(o, p.x, p.z, s * 0.6) - p.y + s * 0.4, 0.0, 0.5)
+				if hit < least - 0.02:
+					least = hit
+					target = top
+					rest = low
+					hop = arc
+				if hit <= 0.0:
+					break
 		var d := thing("fx_rock", "earth", target + Vector3(randf_range(-0.5, 0.5), 7.0 + i * 0.7, randf_range(-1, 1)), s)
 		var rock: Node3D = d["root"]
 		(d["mesh"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -1137,7 +1191,6 @@ func rock_fall(pos: Vector3, count := 4, spread := 0.7) -> void:
 			shockwave(target, "earth", 1.1, 0.35)
 			shake(0.08))
 		if who != null:
-			var hop := Space.hop(target, rest, s * 0.42, who, 0.35)
 			tw.tween_method(func(t: float): rock.global_position = Space.along(hop, t), 0.0, 1.0, 0.26 / speed)
 			tw.parallel().tween_property(rock, "rotation", rock.rotation + Vector3(2.2, 0.6, 1.4), 0.26 / speed)
 			tw.tween_interval(0.28 / speed)
@@ -1221,8 +1274,16 @@ func beam(from: Vector3, to: Vector3, pal: String, width := 0.12, dur := 0.5, ja
 	root.add_child(n)
 	var steps := maxi(int(length / 0.8), 2) if path["rise"] < 0.05 else maxi(int(length / 0.35), 6)
 	var pts := [from]
+	var all := _solids()
 	for i in range(1, steps):
-		pts.append(Space.along(path, float(i) / steps) + Vector3(randf_range(-jag, jag), randf_range(-jag, jag), randf_range(-jag, jag)))
+		var base := Space.along(path, float(i) / steps)
+		var next := Space.along(path, float(i + 1) / steps)
+		var off := Vector3(randf_range(-jag, jag), randf_range(-jag, jag), randf_range(-jag, jag))
+		for k in 4:                                              # 歪出去會碰到人，就歪少一點
+			if _crowd(base + off, all) + _crowd((base + off + pts[-1]) * 0.5, all) + _crowd((base + off + next) * 0.5, all) <= 0.0:
+				break
+			off *= 0.4
+		pts.append(base + off)
 	pts.append(to)
 	var m := Ink.mana(pal)
 	m.set_shader_parameter("raw_mesh", true)
@@ -1297,7 +1358,9 @@ func chain(from: Vector3, to: Vector3, pal: String, dur := 0.9) -> void:
 ## 從 from 吸取靈魂到 to
 func soul_stream(from: Vector3, to: Vector3, pal: String, count := 6, dur := 0.7, size := 0.15) -> void:
 	for i in count:
-		var f := from + Vector3(randf_range(-0.3, 0.3), randf_range(0, 0.6), randf_range(-0.3, 0.3))
+		var way := Vector3(to.x - from.x, 0, to.z - from.z).normalized()      # 從朝著目的地的那一面出來，才不會穿過自己的身體
+		var off := way * randf_range(0.1, 0.4) + way.cross(Vector3.UP) * randf_range(-0.3, 0.3) + Vector3(0, randf_range(0, 0.6), 0)
+		var f := from + off
 		if i == count - 1:
 			await projectile(f, to, pal, size, dur, randf_range(0.5, 1.5))
 		else:

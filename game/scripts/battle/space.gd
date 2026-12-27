@@ -6,8 +6,10 @@ extends RefCounted
 const Body := preload("res://scripts/battle/body.gd")
 const BITE := 0.07                   # 近戰命中時，爪子稍微碰進去一點才像打到
 const CLEAR := 0.10                  # 從別人頭上過去時留的空隙
+const TAIL := 0.20                   # 投射物剛出手時，尾巴拖在後面多長
 const PULLS := [Vector2(0.42, 0.42), Vector2(0.30, 0.75), Vector2(0.62, 0.30)]      # 出發與抵達時各直走多遠
-const STEPS := 20                    # 撲擊路線逐點檢查分幾段
+const AIR := 0.12                    # 撲過去時和旁邊的人多隔這麼遠：衝刺的手腳張得比站著寬
+const STEPS := 32                    # 撲擊路線逐點檢查分幾段
 const LIFTS := [0.0, 0.35, 0.7, 1.0, 1.35, 1.75]
 
 
@@ -65,6 +67,20 @@ static func reach(s: Dictionary, y0: float, y1: float, b: float) -> float:
 	while y < minf(y1, s["top"]):
 		for i in 3:
 			out = maxf(out, width(s, y, b + (i - 1) * TAU / Body.DIRS))
+		y += Body.LAYER * 0.8
+	return out
+
+
+## 一塊往兩邊各張開 half 的東西，要擺在方位 b 多遠的地方，才不會碰到世界高度 y0 到 y1 之間的身體
+static func face(s: Dictionary, y0: float, y1: float, b: float, half: float) -> float:
+	var out := 0.0
+	var y := maxf(y0, s["at"].y + 0.01)
+	while y < minf(y1, s["top"]):
+		for i in range(-Body.DIRS / 4, Body.DIRS / 4 + 1):
+			var a := i * TAU / Body.DIRS
+			var w := width(s, y, b + a)
+			if absf(sin(a)) * w <= half:
+				out = maxf(out, cos(a) * w)
 		y += Body.LAYER * 0.8
 	return out
 
@@ -175,13 +191,14 @@ static func touch(a: Dictionary, b: Dictionary, b_to_a: float) -> float:
 	return need
 
 
-## 兩個身體重疊多少（公尺）；沒碰到是 0
-static func overlap(a: Dictionary, b: Dictionary) -> float:
+## 兩個身體重疊多少（公尺）；沒碰到是 0。air 是還要再隔開多遠才算沒碰到
+static func overlap(a: Dictionary, b: Dictionary, air := 0.0) -> float:
 	var v: Vector3 = a["at"] - b["at"]
 	var d := Vector2(v.x, v.z).length()
-	if d >= a["r"] + b["r"] or a["at"].y >= b["top"] or b["at"].y >= a["top"]:
+	if d >= a["r"] + b["r"] + air or a["at"].y >= b["top"] or b["at"].y >= a["top"]:
 		return 0.0
-	return maxf(touch(a, b, bearing(v)) - d, 0.0)
+	var need := touch(a, b, bearing(v))
+	return maxf(need + air - d, 0.0) if need > 0.0 else 0.0
 
 
 # ---------------------------------------------------------------- 弧線
@@ -203,9 +220,9 @@ static func rise(needs: PackedVector2Array, least: float) -> Dictionary:
 	return best
 
 
-## 投射物（半徑 r、尖端往前伸 tip、上下各張開 span）從 from 飛到 to：從施法者身體外面出發、停在目標的表面，途中從其他東西上方飛過去。
+## 投射物（半徑 r、尖端往前伸 tip、上下各張開 span、左右各張開 side）從 from 飛到 to：從施法者身體外面出發、停在目標的表面，途中從其他東西上方飛過去。
 ## to 在誰的身體裡，誰就是目標。回傳的路線用 along() 取得途中的位置；start／stop 是真正出發與命中的點
-static func route(from: Vector3, to: Vector3, r: float, arc: float, solids: Array, tip := 0.0, span := 0.0) -> Dictionary:
+static func route(from: Vector3, to: Vector3, r: float, arc: float, solids: Array, tip := 0.0, span := 0.0, side := 0.0) -> Dictionary:
 	var src = _holder(solids, from)
 	var dst = _holder(solids, to)
 	var a := from
@@ -236,13 +253,18 @@ static func route(from: Vector3, to: Vector3, r: float, arc: float, solids: Arra
 	# 弧線會從高處斜斜進出，可能先擦過伸出來的手或帽子：從真的離開身體的地方出發，一碰到對方就停
 	var begin := 0.0
 	var end := 1.0
-	for i in 31:
+	var own_body := [src] if src != null else solids.filter(func(s): return s != dst and s["who"] is int and Vector2(from.x - s["at"].x, from.z - s["at"].z).length() < 0.9)
+	for i in (31 if not own_body.is_empty() else 0):
 		var t := i / 30.0 * 0.45
-		if src != null and depth(src, along(path, t)) > 0.02:
-			begin = t + 0.015
+		var p := along(path, t)
+		var back := (along(path, t + 0.03) - p).normalized() * TAIL
+		var wing := back.cross(Vector3.UP).normalized() * minf(r, 0.12)
+		for s in own_body:                                 # 拖在後面的尾巴、左右兩側也要離開身體
+			if depth(s, p) > 0.02 or depth(s, p - back) > 0.02 or depth(s, p - back + wing) > 0.02 or depth(s, p - back - wing) > 0.02:
+				begin = t + 0.015
 	for i in 81:
 		var t := 0.3 + i / 80.0 * 0.7
-		if dst != null and _pokes(dst, path, t, tip, span):
+		if dst != null and _pokes(dst, path, t, tip, span, side):
 			end = maxf(t - 0.00875, 0.3)
 			break
 	path["begin"] = begin
@@ -253,13 +275,18 @@ static func route(from: Vector3, to: Vector3, r: float, arc: float, solids: Arra
 	return path
 
 
-static func _pokes(s: Dictionary, path: Dictionary, t: float, tip: float, span: float) -> bool:
+static func _pokes(s: Dictionary, path: Dictionary, t: float, tip: float, span: float, side: float) -> bool:
 	var p := along(path, t)
 	var dir := (p - along(path, t - 0.03)).normalized()
 	for way: Vector3 in [dir, Vector3(dir.x, 0, dir.z).normalized()]:
 		for i in ([0] if span <= 0.0 else [0, -1, 1, -0.5, 0.5]):
 			if depth(s, p + way * tip + Vector3(0, span * i, 0)) > 0.02:
 				return true
+		if side > 0.0:                                         # 兩隻手臂中間的縫比投射物窄，就停在手臂前面
+			var wing := way.cross(Vector3.UP).normalized() * side
+			for k in [-1.0, 1.0]:
+				if depth(s, p + wing * k) > 0.02 or depth(s, p + way * tip * 0.5 + wing * k) > 0.02:
+					return true
 	return false
 
 
@@ -330,15 +357,15 @@ static func leave(s: Dictionary, a: Vector3, b: Vector3) -> Vector3:
 
 # ---------------------------------------------------------------- 近戰
 
-## 撲擊的路線。me：攻擊者站在原位的實體；strike：攻擊動作伸到最遠時的輪廓；front：攻擊者面向哪裡；
+## 撲擊的路線。me：攻擊者站在原位的實體；strike：攻擊動作伸到最遠時的輪廓；rush：途中所有樣子合起來的輪廓；front：攻擊者面向哪裡；
 ## foe：目標；foe_front：目標面向哪裡；solids：場上其他所有實體；limit：場地半徑。
 ## 回傳 {from, a, b, to, rise, power, yaw, length}：三次貝茲曲線加上一道弧，用 pose() 取得途中的位置與方向
-static func pounce(me: Dictionary, strike: Dictionary, front: Vector3, foe: Dictionary, foe_front: Vector3, solids: Array, limit: float) -> Dictionary:
+static func pounce(me: Dictionary, strike: Dictionary, rush: Dictionary, front: Vector3, foe: Dictionary, foe_front: Vector3, solids: Array, limit: float) -> Dictionary:
 	var home: Vector3 = me["at"]
 	var others := solids.filter(func(s): return not s["who"] is int or (s["who"] != me["who"] and s["who"] != foe["who"]))
 	var best := {}
 	var least := INF
-	for spot in _stands(me, strike, foe, foe_front, others, limit):
+	for spot in _stands(me, strike, rush, foe, foe_front, others, limit):
 		for pull in PULLS:
 			if spot["cost"] >= least:
 				break
@@ -349,12 +376,29 @@ static func pounce(me: Dictionary, strike: Dictionary, front: Vector3, foe: Dict
 				best = path
 			if path["rise"] < 0.3:                                 # 平路就很好，不用再找
 				break
-	_settle(best, me, strike, foe, others)
+	_settle(best, me, strike, rush, foe, others)
+	return best
+
+
+## 遠程出手：翅膀和手張開時不掃到旁邊的人，要往前踏多遠、最多轉多少。turn 是正對目標要轉的角度；回傳 {"step", "turn"}
+static func brace(me: Dictionary, rush: Dictionary, front: Vector3, turn: float, solids: Array) -> Dictionary:
+	var best := {}
+	var least := INF
+	for step in [0.0, 0.25, 0.5, 0.75, 1.0]:
+		for share in [1.0, 0.65, 0.3, 0.0]:
+			var cost: float = step * 0.5 + (1.0 - share) * 0.5
+			var it := solid(me["at"] + front * step, me["yaw"] + turn * share, me["k"], rush, me["who"])
+			for s in solids:
+				if not s["who"] is int or s["who"] != me["who"]:
+					cost += overlap(it, s, AIR) * 14.0
+			if cost < least:
+				least = cost
+				best = {"step": step, "turn": turn * share}
 	return best
 
 
 ## 可以站在哪裡打：繞著目標、分幾種高度試，挑最順路又不會撞到旁邊的幾個
-static func _stands(me: Dictionary, strike: Dictionary, foe: Dictionary, foe_front: Vector3, others: Array, limit: float) -> Array:
+static func _stands(me: Dictionary, strike: Dictionary, rush: Dictionary, foe: Dictionary, foe_front: Vector3, others: Array, limit: float) -> Array:
 	var home: Vector3 = me["at"]
 	var out := []
 	for lift in LIFTS:
@@ -378,8 +422,9 @@ static func _stands(me: Dictionary, strike: Dictionary, foe: Dictionary, foe_fro
 			if Vector2(spot.x, spot.z).length() > limit:
 				cost += 3.0
 			var hit := 0.0
+			var wide := solid(spot, it["yaw"], me["k"], rush, me["who"])
 			for s in others:
-				hit += overlap(it, s)
+				hit += overlap(wide, s, AIR * 0.5)
 			if hit > 0.05:
 				cost += 0.6 + hit * 14.0
 			else:
@@ -394,31 +439,32 @@ static func _stands(me: Dictionary, strike: Dictionary, foe: Dictionary, foe_fro
 
 
 ## 選好路之後逐點檢查：身體真的會碰到誰，就在那一段往上或往旁邊讓開。結果放在 path["push"]，每一段一個位移
-static func _settle(path: Dictionary, me: Dictionary, strike: Dictionary, foe: Dictionary, others: Array) -> void:
+static func _settle(path: Dictionary, me: Dictionary, strike: Dictionary, rush: Dictionary, foe: Dictionary, others: Array) -> void:
 	var push := PackedVector3Array()
 	push.resize(STEPS + 1)
 	for i in range(1, STEPS):
 		var t := float(i) / STEPS
 		var p := pose(path, t)
-		var it := solid(p["at"], p["yaw"], me["k"], strike if t > 0.66 else me["shape"], me["who"])
+		var bite := solid(p["at"], p["yaw"], me["k"], strike if t > 0.66 else me["shape"], me["who"])
+		var wide := solid(p["at"], p["yaw"], me["k"], rush, me["who"])
 		var off := Vector3.ZERO
 		for turn in 2:
 			var moved := false
 			for s in others + [foe]:
+				var it := bite if s == foe else wide
 				var v: Vector3 = it["at"] - s["at"]
 				v.y = 0.0
-				if v.length() > s["r"] + it["r"] or it["at"].y >= s["top"] or s["at"].y >= it["top"]:
+				if v.length() > s["r"] + it["r"] + AIR or it["at"].y >= s["top"] or s["at"].y >= it["top"]:
 					continue
-				var deep := overlap(it, s)
-				if s == foe:
-					deep -= BITE
+				var deep := overlap(it, s) - BITE if s == foe else overlap(it, s, AIR)
 				if deep <= 0.02:
 					continue
 				var up: float = s["top"] - it["at"].y                      # 往上跳過去，還是往旁邊讓：挑比較近的
 				var step := Vector3(0, up + 0.04, 0) if up < deep * 1.6 and s != foe else v.normalized() * (deep + 0.02)
 				off += step
-				it["at"] += step
-				it["top"] += step.y
+				for b in [bite, wide]:
+					b["at"] += step
+					b["top"] += step.y
 				moved = true
 			if not moved:
 				break
@@ -426,11 +472,14 @@ static func _settle(path: Dictionary, me: Dictionary, strike: Dictionary, foe: D
 	var even := PackedVector3Array()                             # 前後抹平，動作才不會一頓一頓
 	even.resize(STEPS + 1)
 	for i in range(1, STEPS):
-		var most := push[i]
-		for j in [i - 1, i + 1]:
-			if push[j].length() * 0.8 > most.length():
-				most = push[j] * 0.8
-		even[i] = most
+		var side := Vector3(push[i].x, 0, push[i].z)
+		var up := push[i].y
+		for j in [i - 1, i + 1]:                                # 往上和往旁邊分開算：跳過去之後才往旁邊讓的那一刻，兩樣都要
+			var v := Vector3(push[j].x, 0, push[j].z) * 0.8
+			if v.length() > side.length():
+				side = v
+			up = maxf(up, push[j].y * 0.8)
+		even[i] = side + Vector3(0, up, 0)
 	path["push"] = even
 	var lean := PackedFloat32Array()                             # 離旁邊的人多高，身體才能斜多少；貼著人的時候就站直
 	lean.resize(STEPS + 1)

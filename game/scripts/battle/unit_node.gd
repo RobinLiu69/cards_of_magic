@@ -36,7 +36,7 @@ var anim: Node
 var mark: MeshInstance3D
 var mark_mat: ShaderMaterial
 var mesh_node: MeshInstance3D
-var shape := {}                    # 身體實際佔多少空間（body.gd）：{"idle", "strike"}
+var shape := {}                    # 身體實際佔多少空間（body.gd）：{"idle", "strike", "rush"}
 var pickable := true               # 倒下或散去時不能點
 var _half_width := 0.5
 var _mark_r := 0.92
@@ -547,7 +547,7 @@ func shoots() -> bool:
 
 ## 攻擊動作伸到最遠的那一刻，與撲擊的路線（見 space.gd 的 pounce）
 func plan_strike(foe, solids: Array, limit: float) -> Dictionary:
-	return Space.pounce(solid(), shape["strike"], facing, foe.solid(), foe.facing, solids, limit)
+	return Space.pounce(solid(), shape["strike"], shape["rush"], facing, foe.solid(), foe.facing, solids, limit)
 
 
 ## 近戰撲擊：沿著算好的路線衝過去，擋路的從頭上跳過去；await 到碰到對方的瞬間，之後自己原路退回來
@@ -586,21 +586,28 @@ func _on_path(t: float, path: Dictionary, crouch: Vector3) -> void:
 	holder.rotation = Vector3(clampf(tilt, -most, most), p["yaw"], 0)
 
 
-## 遠程攻擊的出手動作：await 到投射物離手
-func shoot(target: Vector3, speed := 1.0) -> void:
+## 遠程攻擊的出手動作：往前踏一步、轉向目標；await 到投射物離手。solids 是場上的實體，翅膀張開才不會掃到旁邊的人
+func shoot(target: Vector3, solids: Array, speed := 1.0) -> void:
 	var v := target - global_position
-	var most := clampf(1.35 - half_width(), 0.0, 0.6)           # 翅膀寬的不轉身，免得掃到旁邊的人
-	var turn := clampf(wrapf(atan2(-v.x, -v.z) - home_yaw, -PI, PI), -most, most)
+	var front := Vector3(facing.x, 0, facing.z).normalized()
+	var go := Space.brace(solid(), shape["rush"], front, clampf(wrapf(atan2(-v.x, -v.z) - home_yaw, -PI, PI), -0.6, 0.6), solids)
 	anim.play("cast", 0.62 / speed)
 	var tw := create_tween()
-	tw.tween_property(holder, "rotation:y", home_yaw + turn, 0.12 / speed)
-	tw.tween_interval(0.35 / speed)
-	tw.tween_property(holder, "rotation:y", home_yaw, 0.25 / speed)
-	if floating:
-		var hop := create_tween()
-		hop.tween_property(holder, "position", Vector3(facing.x, 0, facing.z).normalized() * -0.15 + Vector3(0, 0.12, 0), 0.16 / speed).set_ease(Tween.EASE_OUT)
-		hop.tween_property(holder, "position", Vector3.ZERO, 0.22 / speed)
+	tw.tween_property(holder, "position", (front * float(go["step"]) + Vector3(0, 0.12 if floating else 0.0, 0)) / scale.x, 0.13 / speed).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.parallel().tween_property(holder, "rotation:y", home_yaw + float(go["turn"]), 0.13 / speed)
+	tw.tween_interval(0.36 / speed)
+	tw.tween_property(holder, "position", Vector3.ZERO, 0.28 / speed).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(holder, "rotation:y", home_yaw, 0.28 / speed)
 	await get_tree().create_timer(0.2 / speed, false).timeout
+
+
+## 投射物離手的地方：身體現在的位置，朝目標那一面的外面
+func muzzle(target: Vector3) -> Vector3:
+	var off := holder.global_position - global_position
+	var s := solid()
+	s["at"] += off
+	s["top"] += off.y
+	return Space.leave(s, center_position() + off, target)
 
 
 func cast(speed := 1.0) -> void:

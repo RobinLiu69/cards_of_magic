@@ -143,6 +143,7 @@ func _attacks() -> void:
 	var plans := [[0, 2, foe, 2], [0, 0, foe, 4], [0, 4, foe, 3], [0, 2, foe, -1], [0, 4, foe, -1], [foe, 1, 0, -1]]
 	if n > 2:
 		plans = [[0, 2, foe, 2], [0, 0, 1, 4], [0, 0, 1, 2], [0, 4, 3, 0], [0, 2, 1, -1], [1, 2, 0, -1], [0, 2, foe, -1]]
+	plans = plans.filter(func(p): return p[0] < n and p[2] < n)
 	for id in _pick(ids):
 		var line := "%-18s" % id
 		for p in plans:

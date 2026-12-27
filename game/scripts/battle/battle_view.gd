@@ -717,8 +717,8 @@ func _ev_attack(ev: Dictionary) -> void:
 	Sfx.play("attack")
 	var from: Vector3 = a.center_position()
 	if a.shoots():
-		await a.shoot(d.global_position, vfx.speed)
-		from = await vfx.projectile(a.center_position(), d.center_position(), _pal(a.card_id), 0.19, 0.35, 0.3)
+		await a.shoot(d.global_position, solids(), vfx.speed)
+		from = await vfx.projectile(a.muzzle(d.center_position()), d.center_position(), _pal(a.card_id), 0.19, 0.35, 0.3)
 	else:
 		var path: Dictionary = a.plan_strike(d, solids(), arena.radius - 0.8)
 		path["stop_for"] = a.hit_stop(int(a.info.get("atk", 1)))
