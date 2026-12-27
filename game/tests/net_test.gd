@@ -6,11 +6,14 @@ extends Node
 ## --fuzz=1  客戶端改送亂七八糟的資料，確認主機不會壞掉
 ## --quit_at=5  客戶端在第幾個詢問後直接斷線
 ## --via=nearby｜code  客戶端從「附近的房間」或用房號加入
+## --pass=AAAA  帶錯的通行碼（配合 --expect_closed=1）
 ## --rounds=2  打幾場
 ## --sit=2  客戶端先換到這個位子（0 起算；四人時 2 是主機的隊友）
 
 const Main := preload("res://scenes/main.tscn")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
+
+const PASS := "TEST"               # 兩邊是不同的程式，直接約好通行碼
 
 var opts := {}
 var main
@@ -55,6 +58,7 @@ func _ready() -> void:
 	Profile.data["selected_deck"] = 0
 	if role == "host":
 		var err: String = Net.host(port, "主機", deck)
+		Net.room_pass = PASS
 		print("host HOST '%s'" % err)
 		for i in range(1, 4):
 			var humans := int(opts.get("humans", "1"))
@@ -87,7 +91,7 @@ func _ready() -> void:
 			"code":                                            # 輸入房號
 				main.show_screen("online")
 				await get_tree().process_frame
-				var code: String = Net.RoomCode.encode("127.0.0.1", port)
+				var code: String = Net.RoomCode.encode("127.0.0.1", port, PASS)
 				var edit: LineEdit = main.screen.find_children("*", "LineEdit", true, false).filter(func(e): return e.placeholder_text.begins_with("XXXX"))[0]
 				edit.text = "AAAA-AAAA"
 				edit.text_submitted.emit(edit.text)
@@ -96,7 +100,7 @@ func _ready() -> void:
 				edit.text_submitted.emit(edit.text)
 				print("client CODE %s" % code)
 			_:
-				var err2: String = Net.join("127.0.0.1", port, str(opts.get("name", "客戶")), deck)
+				var err2: String = Net.join("127.0.0.1", port, str(opts.get("name", "客戶")), deck, str(opts.get("pass", PASS)))
 				print("client JOIN '%s'" % err2)
 
 

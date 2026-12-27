@@ -3,6 +3,7 @@ extends Node
 ##
 ## 主機權威：規則引擎只在主機上執行，客戶端只收到自己看得到的事件，並回覆詢問。
 ## 主機固定坐第 0 席；其他席位可開放給玩家、放電腦或關閉。
+## 每次開房都抽一組通行碼（寫在房號最後面），報到時要帶著它；其他門禁見 guard.gd。
 
 signal lobby_changed
 signal joined                       # 客戶端：主機接受加入
@@ -17,11 +18,15 @@ const DeckRules := preload("res://scripts/core/deck_rules.gd")
 
 const Discovery := preload("res://scripts/net/discovery.gd")
 const RoomCode := preload("res://scripts/net/room_code.gd")
+const Guard := preload("res://scripts/net/guard.gd")
 
-const PROTOCOL := 5
+const PROTOCOL := 6
 const DEFAULT_PORT := 24680
 const MAX_SEATS := 4
 const CHAT_MAX := 200
+const MAX_PEERS := 32              # 座位只有 4 個，多的留給還沒報到的連線，免得名額被佔滿
+const LEASE := 3600                # 路由器轉發的期限（秒）：遊戲當掉時會自己失效
+const RENEW_EVERY := 1500.0        # 房間開著時，每隔這麼久續一次
 
 var mode := ""                      # "" / "host" / "client"
 var seats: Array = []               # 主機：完整資料；客戶端：公開資料
@@ -34,10 +39,16 @@ var upnp_status := ""
 var external_ip := ""               # UPnP 成功後得知的外網位址
 var discovery: Node = null         # 尋找／公布同一個區網裡的房間
 var room_id := ""
+var room_pass := ""                # 主機：這個房間的通行碼
+var guard = null                   # 主機：Guard
 
 var _peer: ENetMultiplayerPeer = null
 var _upnp: UPNP = null
 var _upnp_thread: Thread = null
+var _upnp_port := 0
+var _upnp_room := ""
+var _renewing := false
+var _renew_at := INF
 var _connect_deadline := 0.0
 
 
@@ -55,6 +66,15 @@ func _process(_delta: float) -> void:
 	if _connect_deadline > 0.0 and Time.get_ticks_msec() / 1000.0 > _connect_deadline:
 		_connect_deadline = 0.0
 		_shutdown("連線逾時：請確認位址、連接埠與防火牆設定")
+	if is_host() and guard != null:
+		for id in guard.overdue(_now()):
+			_cut(id)
+	if _upnp != null and _upnp_thread == null and _now() > _renew_at:
+		_renew_upnp()
+
+
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
 
 
 func active() -> bool:
@@ -75,10 +95,14 @@ func data_hash() -> String:
 func host(listen_port: int, player: String, deck: Dictionary) -> String:
 	leave()
 	_peer = ENetMultiplayerPeer.new()
-	var err := _peer.create_server(listen_port, MAX_SEATS + 4)
+	var err := _peer.create_server(listen_port, MAX_PEERS)
 	if err != OK:
 		_peer = null
 		return "無法在連接埠 %d 開房（可能已被使用）" % listen_port
+	guard = Guard.new()
+	room_pass = RoomCode.new_pass()
+	if multiplayer is SceneMultiplayer:
+		multiplayer.server_relay = false         # 玩家之間不需要互傳，一律由主機轉述
 	multiplayer.multiplayer_peer = _peer
 	port = listen_port
 	mode = "host"
@@ -96,8 +120,10 @@ func host(listen_port: int, player: String, deck: Dictionary) -> String:
 	return ""
 
 
-func join(address: String, join_port: int, player: String, deck: Dictionary) -> String:
+func join(address: String, join_port: int, player: String, deck: Dictionary, pass_code := "") -> String:
 	leave()
+	if Guard.is_public_v6(address.strip_edges()):
+		return "不支援用 IPv6 位址加入，請改用房號"
 	_peer = ENetMultiplayerPeer.new()
 	var err := _peer.create_client(address.strip_edges(), join_port)
 	if err != OK:
@@ -109,7 +135,7 @@ func join(address: String, join_port: int, player: String, deck: Dictionary) -> 
 	my_seat = -1
 	seats = []
 	_connect_deadline = Time.get_ticks_msec() / 1000.0 + 10.0
-	set_meta("hello", {"name": player, "deck": deck})
+	set_meta("hello", {"name": player, "deck": deck, "pass": RoomCode.normalize(pass_code)})
 	return ""
 
 
@@ -128,6 +154,8 @@ func leave() -> void:
 	seats = []
 	my_seat = -1
 	in_match = false
+	guard = null
+	room_pass = ""
 	_connect_deadline = 0.0
 
 
@@ -144,7 +172,7 @@ func _exit_tree() -> void:
 		var u = _upnp_thread.wait_to_finish()
 		_upnp_thread = null
 		if u != null:
-			u.delete_port_mapping(port, "UDP")
+			u.delete_port_mapping(_upnp_port, "UDP")
 
 
 # ---------------------------------------------------------------- 席位
@@ -418,16 +446,24 @@ func send_request(peer: int, req: Dictionary) -> void:
 
 func _on_connected() -> void:
 	var hello: Dictionary = get_meta("hello", {})
-	_c_hello.rpc_id(1, PROTOCOL, data_hash(), str(hello.get("name", "")), hello.get("deck", {}))
+	_c_hello.rpc_id(1, PROTOCOL, data_hash(), {"name": str(hello.get("name", "")), "pass": str(hello.get("pass", ""))}, hello.get("deck", {}))
 
 
-func _on_peer_connected(_id: int) -> void:
-	pass
+func _on_peer_connected(id: int) -> void:
+	if not is_host():
+		return
+	var p := _peer.get_peer(id)
+	if p == null or not guard.arrive(id, p.get_remote_address(), _now()):
+		_cut.call_deferred(id)
+	for old in guard.crowd():
+		guard.checked(old)
+		_cut.call_deferred(old)
 
 
 func _on_peer_disconnected(id: int) -> void:
 	if not is_host():
 		return
+	guard.gone(id)
 	if match_node != null:
 		var seat: int = match_node.peer_dropped(id)
 		if seat >= 0 and in_match:
@@ -438,10 +474,31 @@ func _on_peer_disconnected(id: int) -> void:
 		_broadcast_lobby()
 
 
+## 等對方收到原因之後再斷線
 func _drop_later(peer: int) -> void:
-	get_tree().create_timer(0.6).timeout.connect(func():
-		if is_host() and _peer != null and peer in multiplayer.get_peers():
-			_peer.disconnect_peer(peer))
+	get_tree().create_timer(0.6).timeout.connect(_cut.bind(peer))
+
+
+## 立刻斷線並空出名額，不等對方回應
+func _cut(peer: int) -> void:
+	if is_host() and _peer != null and peer in multiplayer.get_peers():
+		var p := _peer.get_peer(peer)
+		if p != null and p.is_active():
+			p.peer_disconnect_now()
+
+
+## 每一則客戶端訊息都先過這裡：回傳寄件人；超量的丟掉（回傳 0），太誇張就斷線。
+## must：對戰中的回答丟掉會讓整場卡住，所以只計數、不丟
+func _sender(must := false) -> int:
+	if not is_host():
+		return 0
+	var id := multiplayer.get_remote_sender_id()
+	if guard.allow(id, _now()):
+		return id
+	if guard.flooding(id):
+		_cut.call_deferred(id)
+		return 0
+	return id if must else 0
 
 
 func _reject(peer: int, reason: String) -> void:
@@ -452,21 +509,27 @@ func _reject(peer: int, reason: String) -> void:
 # ---------------------------------------------------------------- 客戶端 → 主機
 
 @rpc("any_peer", "call_remote", "reliable")
-func _c_hello(proto, hash_value, player, deck) -> void:
-	if not is_host():
+func _c_hello(proto, hash_value, who, deck) -> void:
+	var id := _sender()
+	var ip: String = guard.checked(id) if id > 0 else ""
+	if ip == "":                                       # 已經報到過，或已經被拒絕
 		return
-	var id := multiplayer.get_remote_sender_id()
-	if _seat_of_peer(id) >= 0:
-		return
-	if typeof(proto) != TYPE_INT or proto != PROTOCOL or str(hash_value) != data_hash():
+	if typeof(proto) != TYPE_INT or proto != PROTOCOL or typeof(hash_value) != TYPE_STRING or hash_value != data_hash():
 		_reject(id, "遊戲版本或卡牌資料不同，請雙方更新到同一個版本")
+		return
+	if guard.locked(ip, _now()):
+		_reject(id, "通行碼錯太多次，請過一分鐘再試")
+		return
+	if typeof(who) != TYPE_DICTIONARY or typeof(who.get("pass")) != TYPE_STRING or who["pass"] != room_pass:
+		guard.miss(ip, _now())
+		_reject(id, "通行碼不對，請用房主畫面上的房號加入")
 		return
 	if in_match:
 		_reject(id, "房間正在對戰中，請稍後再加入")
 		return
 	for i in range(1, seats.size()):
 		if seats[i]["kind"] == "open":
-			seats[i] = _human_seat("human", id, str(player), deck if typeof(deck) == TYPE_DICTIONARY else {})
+			seats[i] = _human_seat("human", id, str(who.get("name", "")), deck if typeof(deck) == TYPE_DICTIONARY else {})
 			_broadcast_lobby()
 			_relay_chat("系統", "%s 加入了房間" % seats[i]["name"])
 			return
@@ -475,7 +538,7 @@ func _c_hello(proto, hash_value, player, deck) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_deck(deck) -> void:
-	var i := _seat_of_peer(multiplayer.get_remote_sender_id()) if is_host() else -1
+	var i := _seat_of_peer(_sender())
 	if i <= 0 or in_match:
 		return
 	_apply_deck(seats[i], deck)
@@ -484,7 +547,7 @@ func _c_deck(deck) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_ready(on) -> void:
-	var i := _seat_of_peer(multiplayer.get_remote_sender_id()) if is_host() else -1
+	var i := _seat_of_peer(_sender())
 	if i <= 0 or in_match or typeof(on) != TYPE_BOOL:
 		return
 	seats[i]["ready"] = on
@@ -493,18 +556,17 @@ func _c_ready(on) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_move(index) -> void:
-	if not is_host() or not (typeof(index) == TYPE_INT):
-		return
-	var i := _seat_of_peer(multiplayer.get_remote_sender_id())
-	if i <= 0 or index <= 0 or index >= seats.size() or not (seats[index]["kind"] in ["open", "ai"]):
+	var i := _seat_of_peer(_sender())
+	if i <= 0 or in_match or typeof(index) != TYPE_INT or index <= 0 or index >= seats.size() or not (seats[index]["kind"] in ["open", "ai"]):
 		return
 	swap_seats(i, index)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_chat(text) -> void:
-	var i := _seat_of_peer(multiplayer.get_remote_sender_id()) if is_host() else -1
-	if i <= 0 or typeof(text) != TYPE_STRING:
+	var id := _sender()
+	var i := _seat_of_peer(id)
+	if i <= 0 or typeof(text) != TYPE_STRING or not guard.allow(id, _now(), true):
 		return
 	var clean := str(text).strip_edges().replace("\n", " ").left(CHAT_MAX)
 	if clean != "":
@@ -513,15 +575,15 @@ func _c_chat(text) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_answer(req_id, ans) -> void:
-	var id := multiplayer.get_remote_sender_id()
-	if is_host() and match_node != null and match_seat_of_peer.has(id) and typeof(req_id) == TYPE_INT:
+	var id := _sender(true)
+	if match_node != null and match_seat_of_peer.has(id) and typeof(req_id) == TYPE_INT:
 		match_node.remote_answer(id, req_id, ans)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _c_concede() -> void:
-	var id := multiplayer.get_remote_sender_id()
-	if is_host() and match_node != null and match_seat_of_peer.has(id):
+	var id := _sender(true)
+	if match_node != null and match_seat_of_peer.has(id):
 		match_node.concede(match_seat_of_peer[id])
 
 
@@ -567,7 +629,7 @@ func _h_chat(who: String, text: String) -> void:
 # ---------------------------------------------------------------- 位址與 UPnP
 
 ## 本機可供區網連線的 IPv4 位址
-## 給附近的人看的房間資訊：只有房主名字、人數與連接埠
+## 給附近的人看的房間資訊：房主名字、人數、連接埠，以及直接加入要用的通行碼
 func _describe_room() -> Dictionary:
 	var taken := 0
 	var total := 0
@@ -577,16 +639,16 @@ func _describe_room() -> Dictionary:
 		if s["kind"] != "closed":
 			total += 1
 	return {"id": room_id, "name": str(seats[0]["name"]) if not seats.is_empty() else "", "port": port, "taken": taken, "seats": total,
-		"playing": in_match, "hash": data_hash()}
+		"playing": in_match, "hash": data_hash(), "pass": room_pass}
 
 
 ## 房號：外網位址優先，接著是每個區網位址。回傳 [[房號, 說明], …]
 func room_codes() -> Array:
 	var out := []
 	if external_ip != "":
-		out.append([RoomCode.encode(external_ip, port), "外網"])
+		out.append([RoomCode.encode(external_ip, port, room_pass), "外網"])
 	for a in lan_addresses():
-		out.append([RoomCode.encode(a, port), "虛擬區網" if str(a).begins_with("100.") else "區域網路"])
+		out.append([RoomCode.encode(a, port, room_pass), "虛擬區網" if str(a).begins_with("100.") else "區域網路"])
 	return out.filter(func(c): return c[0] != "")
 
 
@@ -603,24 +665,19 @@ func lan_addresses() -> Array:
 	return out if not out.is_empty() else others
 
 
-## 外面連不到的位址（私有網段、電信商共用的 100.64.0.0/10）
-func _is_private(a: String) -> bool:
-	var p := a.split(".")
-	return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("127.") or a.begins_with("169.254.") or a.begins_with("0.") or _is_172_private(a) \
-		or (p[0] == "100" and int(p[1]) >= 64 and int(p[1]) <= 127)
-
-
 func _is_172_private(a: String) -> bool:
 	var parts := a.split(".")
 	return parts[0] == "172" and int(parts[1]) >= 16 and int(parts[1]) <= 31
 
 
-## 嘗試請路由器自動開放連接埠（UPnP），讓外網的朋友可以連進來
+## 嘗試請路由器自動開放連接埠（UPnP），讓外網的朋友可以連進來。關房時收回；轉發有期限，遊戲當掉也會自己失效
 func open_upnp() -> void:
-	if _upnp_thread != null:
+	if _upnp_thread != null or not is_host():
 		return
 	upnp_status = "正在詢問路由器…"
 	lobby_changed.emit()
+	_upnp_port = port
+	_upnp_room = room_id
 	_upnp_thread = Thread.new()
 	_upnp_thread.start(_upnp_work.bind(port))
 
@@ -628,40 +685,75 @@ func open_upnp() -> void:
 func _upnp_work(p: int):
 	var u := UPNP.new()
 	var status := ""
-	var ok := false
+	var got := ""
 	var ext := ""
 	if u.discover(2000, 2, "InternetGatewayDevice") == UPNP.UPNP_RESULT_SUCCESS and u.get_gateway() != null and u.get_gateway().is_valid_gateway():
-		if u.add_port_mapping(p, p, "Cards of Magic", "UDP", 0) == UPNP.UPNP_RESULT_SUCCESS:
-			ok = true
+		got = _map_port(u, p)
+		if got != "":
 			ext = u.query_external_address()
-			status = "外網已開放　位址：%s　連接埠：%d" % [ext, p]
+			status = "外網已開放，位址 %s" % ext
+			if got == "forever":
+				status += "（這台路由器不支援期限，遊戲如果當掉，請再開一次外網並正常離開房間，轉發才會收回）"
 		else:
 			status = "路由器拒絕自動開放，請手動轉發 UDP %d" % p
 	else:
 		status = "找不到支援 UPnP 的路由器，請手動轉發 UDP %d 或使用虛擬區網" % p
-	_upnp_done.call_deferred(status, ext)
-	return u if ok else null
+	_upnp_done.call_deferred(status, ext, got == "lease")
+	return u if got != "" else null
 
 
-func _upnp_done(status: String, ext := "") -> void:
+## 先要求有期限的轉發；路由器只肯給永久的才退而求其次。回傳 "lease"、"forever" 或空字串（失敗）
+static func _map_port(u: UPNP, p: int) -> String:
+	if u.add_port_mapping(p, p, "Cards of Magic", "UDP", LEASE) == UPNP.UPNP_RESULT_SUCCESS:
+		return "lease"
+	return "forever" if u.add_port_mapping(p, p, "Cards of Magic", "UDP", 0) == UPNP.UPNP_RESULT_SUCCESS else ""
+
+
+func _upnp_done(status: String, ext: String, leased: bool) -> void:
 	if _upnp_thread == null:
 		return
 	var u = _upnp_thread.wait_to_finish()
 	_upnp_thread = null
-	if mode != "host":
+	if mode != "host" or room_id != _upnp_room:          # 問到一半就離開了：馬上收回
 		if u != null:
-			u.delete_port_mapping(port, "UDP")
+			u.delete_port_mapping(_upnp_port, "UDP")
+		upnp_status = ""
+		lobby_changed.emit()
 		return
 	_upnp = u
+	_renew_at = _now() + RENEW_EVERY if leased else INF
 	upnp_status = status
-	external_ip = ext if ext.count(".") == 3 and not _is_private(ext) else ""
+	external_ip = ext if ext.count(".") == 3 and not Guard.is_private_v4(ext) else ""
 	if ext != "" and external_ip == "":
 		upnp_status = "路由器外面還有一層網路（位址 %s），外網的朋友連不進來，請改用虛擬區網" % ext
 	lobby_changed.emit()
 
 
+func _renew_upnp() -> void:
+	_renewing = true
+	_upnp_thread = Thread.new()
+	_upnp_thread.start(func():
+		var ok := _map_port(_upnp, _upnp_port) != ""
+		_renewed.call_deferred(ok)
+		return null)
+
+
+func _renewed(ok: bool) -> void:
+	if not _renewing:
+		return
+	_upnp_thread.wait_to_finish()
+	_upnp_thread = null
+	_renewing = false
+	_renew_at = _now() + (RENEW_EVERY if ok else 300.0)      # 失敗就過五分鐘再試，期限還沒到
+
+
 func _close_upnp() -> void:
+	if _renewing:
+		_upnp_thread.wait_to_finish()
+		_upnp_thread = null
+		_renewing = false
 	if _upnp != null:
-		_upnp.delete_port_mapping(port, "UDP")
+		_upnp.delete_port_mapping(_upnp_port, "UDP")
 		_upnp = null
+	_renew_at = INF
 	upnp_status = ""

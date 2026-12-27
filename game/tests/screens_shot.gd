@@ -46,8 +46,14 @@ func _ready() -> void:
 			await _wait(1.5)
 			await _snap("shop_open")
 		elif id == "online":
+			var edit: LineEdit = m.screen.find_children("*", "LineEdit", true, false).filter(func(e): return e.placeholder_text.begins_with("XXXX"))[0]
+			edit.text = "8.8.4.4"                # 用位址加入時多出連接埠與通行碼
+			edit.text_changed.emit(edit.text)
+			edit.text_submitted.emit(edit.text)
+			await _wait(0.4)
+			await _snap("online_address")
 			m.screen._build_connect()
-			var err: String = Net.host(24999, Profile.player_name(), Profile.selected_deck())
+			var err: String = Net.host(24680, Profile.player_name(), Profile.selected_deck())
 			print("HOST ", err)
 			Net.set_seat_kind(1, "ai")
 			Net.set_seat_kind(2, "open")
@@ -59,6 +65,11 @@ func _ready() -> void:
 			Net.set_seat_kind(3, "ai")
 			await _wait(0.5)
 			await _snap("lobby4")
+			Net.external_ip = "8.8.4.4"          # 最擠的情況：外網房號加上提醒
+			Net.upnp_status = "外網已開放，位址 8.8.4.4（這台路由器不支援期限，遊戲如果當掉，請再開一次外網並正常離開房間，轉發才會收回）"
+			Net.lobby_changed.emit()
+			await _wait(0.5)
+			await _snap("lobby_open")
 			Net.leave()
 		elif id == "collection":
 			m.screen._detail("clay_spirit_king", null)

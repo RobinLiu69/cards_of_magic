@@ -3,7 +3,7 @@ extends "res://scripts/ui/screens/screen_base.gd"
 
 const RoomCode := preload("res://scripts/net/room_code.gd")
 const Arena := preload("res://scripts/battle/arena.gd")
-const HOWTO := "同一個 Wi-Fi：房間會自動出現在「附近的房間」，點一下就能加入；沒出現的話，請主機念房號給你。\n不同網路：主機開房後按「開放外網」，成功就會多一組外網房號；路由器不支援時，大家一起使用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的房號加入。"
+const HOWTO := "同一個 Wi-Fi：房間會自動出現在「附近的房間」，點一下就能加入；沒出現的話，請主機念房號給你。\n不同網路：主機開房後按「開放外網」，成功就會多一組外網房號；路由器不支援時，大家一起使用 Tailscale、ZeroTier 等虛擬區網，再用虛擬區網的房號加入。\n房號包含你的網路位址與這個房間的通行碼，只給認識的人。"
 
 var seats_box: VBoxContainer
 var chat_box: RichTextLabel
@@ -84,18 +84,24 @@ func _build_connect(error := "") -> void:
 	join.add_child(jr)
 	jr.add_child(_field_label("房號"))
 	var ip_edit := _line(str(Profile.setting("last_join", "")), 270)
-	ip_edit.placeholder_text = "XXXX-XXXX 或主機位址"
+	ip_edit.placeholder_text = "XXXX-XXXX-XXXX 或主機位址"
 	jr.add_child(ip_edit)
 	var port_label := _field_label("連接埠")
 	jr.add_child(port_label)
 	var jport := _line(str(int(Profile.setting("join_port", Net.DEFAULT_PORT))), 110)
 	jr.add_child(jport)
+	var pass_label := _field_label("通行碼")
+	jr.add_child(pass_label)
+	var jpass := _line("", 90)
+	jpass.placeholder_text = "4 個字"
+	jr.add_child(jpass)
 	var join_btn := UiTheme.button("加入", 22, 130, 52)
 	jr.add_child(join_btn)
-	var show_port := func(_t := ""):                                 # 房號裡已經有連接埠了，打位址時才需要填
+	var show_port := func(_t := ""):                                 # 房號裡已經有連接埠與通行碼，打位址時才需要填
 		var by_address: bool = ip_edit.text.contains(".") or ip_edit.text.contains(":")
-		port_label.visible = by_address
-		jport.visible = by_address
+		for c in [port_label, jport, pass_label, jpass]:
+			c.visible = by_address
+		ip_edit.custom_minimum_size.x = 270 if by_address else 370
 	ip_edit.text_changed.connect(show_port)
 	show_port.call()
 	join.add_child(UiTheme.label("附近的房間", 17, UiTheme.HEAD, 700, true))
@@ -108,20 +114,24 @@ func _build_connect(error := "") -> void:
 			return
 		var to: Dictionary = RoomCode.decode(typed)
 		if to.is_empty() and RoomCode.looks_like(typed):
-			_set_status("房號不對，請再核對一次", UiTheme.DANGER)
+			_set_status("房號不對，請再核對一次（最後 4 個字是通行碼，每次開房都不同）", UiTheme.DANGER)
 			return
 		if to.is_empty():
 			var p := _parse_port(jport.text)
 			if p < 0:
 				_set_status("連接埠要介於 1024～65535", UiTheme.DANGER)
 				return
-			to = {"ip": typed, "port": p}
+			var code := RoomCode.normalize(jpass.text)
+			if not RoomCode.is_pass(code):
+				_set_status("請輸入 4 個字的通行碼，房主的畫面上看得到", UiTheme.DANGER)
+				return
+			to = {"ip": typed, "port": p, "pass": code}
 			Profile.set_setting("join_port", p)
 		Profile.set_setting("last_join", typed)
-		_join_to.call(to["ip"], int(to["port"]), typed)
-	_join_to = func(ip: String, p: int, shown: String):
+		_join_to.call(to["ip"], int(to["port"]), str(to["pass"]), typed)
+	_join_to = func(ip: String, p: int, code: String, shown: String):
 		chat_history.clear()
-		var err: String = Net.join(ip, p, Profile.player_name(), Profile.selected_deck())
+		var err: String = Net.join(ip, p, Profile.player_name(), Profile.selected_deck(), code)
 		if err != "":
 			_set_status(err, UiTheme.DANGER)
 			Net.discovery.search(self)
@@ -180,7 +190,7 @@ func _fill_rooms() -> void:
 		row.add_child(l)
 		var b := UiTheme.button("加入這間", 17, 120, 40)
 		b.disabled = not same or full or r["playing"] or selected_deck_error() != ""
-		b.pressed.connect(func(): _join_to.call(r["ip"], int(r["port"]), "%s 的房間" % r["name"]))
+		b.pressed.connect(func(): _join_to.call(r["ip"], int(r["port"]), str(r["pass"]), "%s 的房間" % r["name"]))
 		row.add_child(b)
 
 
@@ -227,7 +237,7 @@ func _build_lobby() -> void:
 	var h := UiTheme.hbox(20)
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(h)
-	var left := UiTheme.vbox(14)
+	var left := UiTheme.vbox(10)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.35
 	h.add_child(left)
@@ -246,12 +256,12 @@ func _build_lobby() -> void:
 		info.add_child(address_label)
 		upnp_btn = UiTheme.button("開放外網", 17, 120, 42)
 		upnp_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		upnp_btn.tooltip_text = "請路由器用 UPnP 自動轉發連接埠，讓不同網路的朋友加入"
+		upnp_btn.tooltip_text = "請路由器用 UPnP 自動轉發連接埠，讓不同網路的朋友加入；離開房間就會收回"
 		upnp_btn.pressed.connect(Net.open_upnp)
 		row.add_child(upnp_btn)
 	var seats_sec := section("席位")
 	left.add_child(seats_sec.get_meta("panel"))
-	seats_box = UiTheme.vbox(10)
+	seats_box = UiTheme.vbox(6)
 	seats_sec.add_child(seats_box)
 	status_label = UiTheme.label("", 18, UiTheme.TEXT_DIM, 600)
 	left.add_child(status_label)
@@ -295,7 +305,7 @@ func _fill_seats() -> void:
 	if address_label != null and is_instance_valid(address_label):
 		var ips: Array = Net.lan_addresses()
 		_fill_codes()
-		var text := "同一個 Wi-Fi 的朋友會直接看到這個房間。也可以輸入位址 %s，連接埠 %d" % ["　或　".join(ips) if not ips.is_empty() else "（找不到區網位址）", Net.port]
+		var text := "同一個 Wi-Fi 的朋友會直接看到這個房間。也可以輸入位址 %s，連接埠 %d，通行碼 %s" % ["　或　".join(ips) if not ips.is_empty() else "（找不到區網位址）", Net.port, Net.room_pass]
 		if Net.upnp_status != "":
 			text += "\n" + Net.upnp_status
 		address_label.text = text

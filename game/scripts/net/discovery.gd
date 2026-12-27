@@ -1,10 +1,14 @@
 extends Node
 ## 尋找同一個區域網路裡的房間。
 ##
-## 找房間的人每隔一會兒廣播一句「有人開房嗎？」，主機聽到就回一張小紙條（房名、人數、連接埠）。
+## 找房間的人每隔一會兒廣播一句「有人開房嗎？」，主機聽到就回一張小紙條（房名、人數、連接埠、通行碼）。
+## 紙條上有通行碼，所以主機只回給同一個區網裡的人。
 ## 紙條來自網路上任何人，所以每個欄位都要整理過才使用；真正加入時仍由 Net 檢查版本與牌組。
 
 signal rooms_changed
+
+const Guard := preload("res://scripts/net/guard.gd")
+const RoomCode := preload("res://scripts/net/room_code.gd")
 
 const PORTS := [24676, 24677, 24678, 24679]      # 同一台電腦開好幾個主機時依序使用
 const ASK := "cards-of-magic?1"
@@ -92,6 +96,8 @@ func _answer_asks() -> void:
 		var data := _host_sock.get_packet()
 		if data.size() != ASK.length() or data.get_string_from_ascii() != ASK:
 			continue
+		if not Guard.is_nearby(_host_sock.get_packet_ip(), IP.get_local_addresses()):
+			continue
 		var d: Dictionary = _describe.call()
 		d["tag"] = TAG
 		_host_sock.set_dest_address(_host_sock.get_packet_ip(), _host_sock.get_packet_port())
@@ -162,6 +168,7 @@ func _clean(text: String, ip: String) -> Dictionary:
 	if port < 1024 or port > 65535:
 		return {}
 	var who := str(d.get("name", "")).strip_edges().replace("\n", " ").replace("\r", " ").left(16)
-	return {"ip": ip, "port": port, "id": str(d.get("id", ip)).left(16), "name": who if who != "" else "玩家",
+	var pass_code := RoomCode.normalize(str(d.get("pass", "")).left(8))
+	return {"ip": ip, "port": port, "pass": pass_code if RoomCode.is_pass(pass_code) else "", "id": str(d.get("id", ip)).left(16), "name": who if who != "" else "玩家",
 		"taken": clampi(int(d["taken"]), 0, clampi(int(d["seats"]), 0, 4)), "seats": clampi(int(d["seats"]), 0, 4),
 		"playing": d.get("playing") == true, "hash": str(d.get("hash", "")).left(40)}
