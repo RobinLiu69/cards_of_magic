@@ -94,6 +94,7 @@ func _init() -> void:
 	await twin_tests()
 	await drain_tests()
 	await quest_tests()
+	await opening_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -896,3 +897,15 @@ func quest_tests() -> void:
 	ok(a.quests.size() == 1, "開局只布置一個任務（%d）" % a.quests.size())
 	var q = give(0, "evangelism" if a.quests[0].id == "cure_plague" else "cure_plague")
 	ok(not E.can_play_card(a, q), "場上已有任務時不能再打出另一個")
+
+
+## 起手 4 張、每回合抽 2 張；夢境行者起手 5 張
+func opening_tests() -> void:
+	E = EngineScript.new()
+	var cfg := {"seed": 11, "players": []}
+	for h in ["ernest", "patty", "laike"]:
+		cfg["players"].append({"name": h, "hero": h, "deck": DeckRules.expand(DeckRules.starter(db, str(db.heroes[h]["faction"])))})
+	E.setup(db, cfg)
+	await E.pregame()
+	ok(E.players.map(func(p): return p.hand.size()) == [4, 4, 5], "起手 4 張，夢境行者 5 張 %s" % str(E.players.map(func(p): return p.hand.size())))
+	ok(E.players[1].deck.size() == 16 and E.DRAW_PER_TURN == 2, "起手牌從牌庫抽走，每回合仍抽 2 張")
