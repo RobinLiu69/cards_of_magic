@@ -32,6 +32,7 @@ var screen_name := ""
 var view = null                  # 對戰畫面
 var match_node = null            # 單人對戰的 Match
 var last_local_seats: Array = []
+var returning_box: Control = null      # 「正在重新連線」的視窗
 var fade: ColorRect
 
 
@@ -58,6 +59,8 @@ func _ready() -> void:
 	apply_window_mode()
 	Net.match_started.connect(_on_net_match_started)
 	Net.closed.connect(_on_net_closed)
+	Net.return_started.connect(_on_net_return_started)
+	Net.joined.connect(_on_net_joined)
 	show_screen("starter" if Profile.needs_starter() else "menu")
 
 
@@ -173,6 +176,10 @@ func modal(width := 560.0) -> Control:
 
 func _close_battle() -> void:
 	if view != null:
+		for s in [Net.events, Net.request, Net.chat_received]:      # 重新連線時新舊畫面會短暫並存，舊的別再收
+			for c in s.get_connections():
+				if c["callable"].get_object() == view:
+					s.disconnect(c["callable"])
 		view.queue_free()
 		view = null
 	if match_node != null:
@@ -240,6 +247,7 @@ func start_story(id: String) -> void:
 
 
 func _on_net_match_started(info: Dictionary) -> void:
+	_hide_returning()
 	_enter_battle()
 	Net.events.connect(view.push_events)
 	Net.request.connect(view.push_request)
@@ -250,7 +258,7 @@ func _on_net_match_started(info: Dictionary) -> void:
 		"record": Profile.record_game,
 		"chat": Net.send_chat,
 		"leave_text": "返回房間",
-		"leave_warning": "你是主機，離開會結束所有人的對戰，確定嗎？" if Net.is_host() else "確定要離開嗎？你的英雄會由電腦接手。",
+		"leave_warning": "你是主機，離開會結束所有人的對戰，確定嗎？" if Net.is_host() else "確定要離開嗎？你的英雄會先由電腦代打，對戰結束前都可以從主選單回來。",
 	})
 	_fade_in(0.6)
 
@@ -265,13 +273,59 @@ func _leave_online() -> void:
 
 
 func _on_net_closed(reason: String) -> void:
+	_hide_returning()
 	toast(reason, UiTheme.DANGER)
 	if view != null:
-		if view.finished:
+		if view.is_over():
 			return                       # 看完結算再離開
 		show_screen("menu")
 	elif screen_name == "online" and screen != null:
 		screen.open({"error": reason})
+	elif screen_name == "menu":
+		show_screen("menu")              # 「回到對戰」那一格可能要收起來
+
+
+# ---------------------------------------------------------------- 重新連線
+
+## 玩家按「回到對戰」
+func return_to_match() -> void:
+	Net.return_to_match(Profile.player_name(), Profile.selected_deck())
+
+
+## 對戰中斷線，或玩家按了「回到對戰」：蓋上視窗，成功後會換成新的對戰畫面
+func _on_net_return_started() -> void:
+	_hide_returning()
+	returning_box = _modal(600)
+	var v: VBoxContainer = returning_box.get_meta("box")
+	var dropped := view != null
+	var head := UiTheme.label("連線中斷了" if dropped else "回到對戰", 28, UiTheme.HEAD, 800, true)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(head)
+	var l := UiTheme.label("正在重新連上%s的房間…\n這段時間由電腦先幫你打。" % str(Net.ticket["host"]), 21, UiTheme.TEXT, 600)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+	var b := UiTheme.button("先回主選單" if dropped else "取消", 20, 170)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func():
+		_hide_returning()
+		Net.leave()
+		show_screen("menu"))
+	v.add_child(b)
+
+
+func _hide_returning() -> void:
+	if returning_box != null:
+		returning_box.queue_free()
+		returning_box = null
+
+
+## 想回到對戰，但那場已經打完，主機讓我們進了房間
+func _on_net_joined() -> void:
+	if returning_box == null:
+		return
+	_hide_returning()
+	show_screen("online")
+	toast("那場對戰已經結束了，你回到了房間")
 
 
 func _unhandled_input(event: InputEvent) -> void:

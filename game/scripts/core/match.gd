@@ -9,6 +9,7 @@ const EngineScript := preload("res://scripts/core/engine.gd")
 const AIScript := preload("res://scripts/core/ai.gd")
 const LocalController := preload("res://scripts/core/local_controller.gd")
 const RemoteController := preload("res://scripts/net/remote_controller.gd")
+const LOG_KEPT := 40               # 回來的玩家看得到最近幾行紀錄
 
 var E = null
 var local_seat := -1
@@ -16,6 +17,7 @@ var local_ctl = null
 var remotes := {}        # seat -> RemoteController
 var seats: Array = []
 var aborted := false
+var _log: Array = []
 
 
 ## seat_list: [{"kind": "local"/"ai"/"remote", "name", "hero", "deck": [卡牌 id], "peer": int, "ai_level": int}]
@@ -64,6 +66,8 @@ func _run() -> void:
 func _on_flushed(batch: Array) -> void:
 	if aborted:
 		return
+	_log.append_array(batch.filter(func(ev): return ev["t"] == "log"))
+	_log = _log.slice(-LOG_KEPT)
 	events.emit(E.filter_batch(batch, local_seat))
 	for seat in remotes:
 		var rc = remotes[seat]
@@ -94,6 +98,19 @@ func peer_dropped(peer_id: int) -> int:
 			remotes[seat].drop()
 			return seat
 	return -1
+
+
+## 斷線的玩家用新的連線回到自己的位子。回傳還沒被發現斷掉的舊連線（沒有就是 0）
+func come_back(seat: int, peer_id: int) -> int:
+	return remotes[seat].come_back(peer_id)
+
+
+## 讓剛回來的玩家看到現在的局面：最近的紀錄、整個場面，還有等著他回答的題目
+func catch_up(seat: int) -> void:
+	var rc = remotes[seat]
+	Net.send_events(rc.peer_id, E.filter_batch(_log + [{"t": "sync"}], seat))
+	if not rc.unanswered().is_empty():
+		Net.send_request(rc.peer_id, rc.unanswered())
 
 
 ## 中止對戰（離開畫面時呼叫）：讓引擎協程結束，避免懸置

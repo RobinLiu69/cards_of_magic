@@ -5,6 +5,11 @@ extends Node
 ## 客戶：godot --headless --path game tests/net_test.tscn -- --role=client --port=24999 --name=小明
 ## --fuzz=1  客戶端改送亂七八糟的資料，確認主機不會壞掉
 ## --quit_at=5  客戶端在第幾個詢問後直接斷線
+## --drop_at=5  客戶端在第幾個詢問時失去連線，由遊戲自己接回來。--silent=1：主機那邊還沒發現（題目要重送）
+## --back=1  用存檔裡的憑證按「回到對戰」（配合先前 --quit_at 的客戶端，兩次要用同一個 XDG_DATA_HOME）；--button=1 從主選單按按鈕
+## --steal=abc  帶著這張假憑證加入
+## --shots=資料夾  客戶端把「回到對戰」的主選單、重新連線的視窗、回來之後的場面拍下來（要有畫面，不能 --headless）
+## --wait_back=1  有人斷線時主機停下來等，等他回來才繼續（否則測試太快，還沒回來就打完了）
 ## --via=nearby｜code  客戶端從「附近的房間」或用房號加入
 ## --pass=AAAA  帶錯的通行碼（配合 --expect_closed=1）
 ## --rounds=2  打幾場
@@ -30,6 +35,8 @@ var waiting_return := false
 var leaks := 0
 var steals := 0
 var bluffs := 0
+var dropped := false
+var _old_link = null
 
 
 func _ready() -> void:
@@ -51,6 +58,13 @@ func _ready() -> void:
 			_done(3 if opts.get("expect_closed", "0") != "1" else 0))
 	Net.chat_received.connect(func(w, t):
 		print("%s CHAT %s: %s" % [role, w, t])
+		if opts.has("wait_back") and main.view != null and w == "系統":
+			if t.contains("斷線了"):
+				main.view.autoplay = false
+			elif t.contains("重新連上"):
+				main.view.autoplay = true
+				if not main.view.pending_req.is_empty():
+					main.view._answer(main.view._auto_answer(main.view.pending_req))
 		if t == "我想一下" and opts.has("concede") and main.view != null and main.view.can_concede():
 			print("%s CONCEDE %.2f" % [role, elapsed])
 			main.view.ui_concede()
@@ -87,6 +101,25 @@ func _ready() -> void:
 		if opts.get("badhello", "0") == "1":
 			CardDB.cards["fire_spirit"]["attack"] = 99
 		Profile.data["name"] = str(opts.get("name", "客戶"))
+		Net.return_started.connect(func():
+			print("client RETURNING %.1f" % elapsed)
+			if main.view != null and opts.has("shots"):
+				Net._return_at = Net._now() + 20.0            # 在同一台電腦上一下就接回去了，等一下才拍得到
+				await _shot("window"))
+		if opts.has("steal"):
+			Net.ticket = {"ip": "127.0.0.1", "port": port, "pass": PASS, "ticket": str(opts["steal"]), "host": "主機", "at": Time.get_unix_time_from_system()}
+		if opts.has("back"):
+			main.show_screen("menu")
+			print("client CAN RETURN %s" % Net.can_return())
+			await _shot("menu")
+			main.show_screen("online")
+			await _shot("online")
+			main.show_screen("menu")
+			if opts.has("button"):
+				main.screen.find_children("*", "Button", true, false).filter(func(x): return x.text == "回到對戰")[0].pressed.emit()
+			else:
+				main.return_to_match()
+			return
 		match str(opts.get("via", "")):
 			"nearby":                                          # 等「附近的房間」出現，按「加入這間」
 				main.show_screen("online")
@@ -112,8 +145,17 @@ func _ready() -> void:
 				edit.text_submitted.emit(edit.text)
 				print("client CODE %s" % code)
 			_:
-				var err2: String = Net.join("127.0.0.1", port, str(opts.get("name", "客戶")), deck, str(opts.get("pass", PASS)))
+				var err2: String = Net.join("127.0.0.1", int(opts.get("through", str(port))), str(opts.get("name", "客戶")), deck, str(opts.get("pass", PASS)))
 				print("client JOIN '%s'" % err2)
+
+
+func _shot(what: String) -> void:
+	if not opts.has("shots"):
+		return
+	for i in 12:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [opts["shots"], what])
 
 
 func _fuzz_lobby(deck: Dictionary) -> void:
@@ -170,10 +212,17 @@ func _process(delta: float) -> void:
 
 func _on_started(info: Dictionary) -> void:
 	started += 1
+	if (dropped or opts.has("back")) and opts.has("shots"):       # 回來之後先停住，拍完再繼續
+		main.view.autoplay = false
+		await get_tree().create_timer(3.0).timeout
+		await _shot("back")
+		print("client SHOT")
+		_done(0)
+		return
 	main.view.autoplay = opts.get("fuzz", "0") != "1"
 	main.view.base_speed = 30.0
 	main.view.vfx.speed = 30.0
-	print("%s MATCH you=%d players=%s" % [role, int(info["you"]), str(info["players"].map(func(p): return "%s/%s/隊%d" % [p["name"], p["hero"], p["team"]]))])
+	print("%s MATCH %.1f you=%d players=%s" % [role, elapsed, int(info["you"]), str(info["players"].map(func(p): return "%s/%s/隊%d" % [p["name"], p["hero"], p["team"]]))])
 
 
 ## 送到這台電腦的事件裡，不該有別人才看得到的東西（手牌、盜竊區、偷了什麼、牌堆內容）
@@ -209,6 +258,14 @@ func _on_request(req: Dictionary) -> void:
 	if role == "client" and opts.has("quit_at") and requests >= int(opts["quit_at"]):
 		print("client QUIT mid-match")
 		get_tree().quit(0)
+		return
+	if role == "client" and opts.has("drop_at") and requests >= int(opts["drop_at"]) and not dropped:
+		dropped = true
+		print("client DROPS %.1f turn=%d asked=%s" % [elapsed, int(main.view.state.get("turn", 0)), req["kind"]])
+		if opts.has("silent"):
+			_old_link = Net._peer                              # 不關也不理它：主機以為還連著
+			Net._peer = null
+		Net._link_lost.call_deferred("測試")
 		return
 	if role == "host" and opts.has("hold") and req["kind"] == "action" and int(main.view.state.get("turn", 0)) >= int(opts["hold"]) and (held < 0 or not main.view.autoplay):
 		main.view.autoplay = held >= 0                         # 主機停在自己的回合想很久；有人投降、重新問一次之後才動

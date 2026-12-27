@@ -1582,6 +1582,11 @@ func ui_speed(v: float) -> void:
 	base_speed = v
 
 
+## 勝負已分（結果可能還在排隊等著演）
+func is_over() -> bool:
+	return finished or queue.any(func(it): return it.has("ev") and str(it["ev"].get("t", "")) == "game_over")
+
+
 func can_concede() -> bool:
 	return local_seat in alive_seats() and not finished and not _conceding and callbacks.has("concede") and (callbacks["concede"] as Callable).is_valid()
 

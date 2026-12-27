@@ -55,6 +55,10 @@ func _build_connect(error := "") -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(right)
 
+	if Net.can_return():
+		var back := section("還沒打完的對戰", false)
+		right.add_child(back.get_meta("panel"))
+		back.add_child(return_row(func(): open({})))
 	var host := section("開房", false)
 	right.add_child(host.get_meta("panel"))
 	host.add_child(dim_label("由你的電腦當主機，朋友連到你這裡。空的席位可以放電腦。"))
@@ -144,9 +148,10 @@ func _build_connect(error := "") -> void:
 	ip_edit.text_submitted.connect(func(_t): do_join.call())
 	status_label = UiTheme.label("", 19, UiTheme.DANGER, 600)
 	right.add_child(status_label)
-	var tips := section("怎麼連", false)
-	right.add_child(tips.get_meta("panel"))
-	tips.add_child(dim_label(HOWTO, 16, 680))
+	if not Net.can_return():                                         # 有還沒打完的對戰時，位置留給它
+		var tips := section("怎麼連", false)
+		right.add_child(tips.get_meta("panel"))
+		tips.add_child(dim_label(HOWTO, 16, 680))
 	set_meta("host_btn", host_btn)
 	set_meta("join_btn", join_btn)
 	Net.discovery.search(self)
@@ -183,14 +188,18 @@ func _fill_rooms() -> void:
 		rooms_box.add_child(row)
 		var same: bool = r["hash"] == Net.data_hash()
 		var full: bool = int(r["taken"]) >= int(r["seats"])
-		var state := "版本不同" if not same else ("對戰中" if r["playing"] else ("已滿" if full else "可以加入"))
+		var mine: bool = r["playing"] and Net.can_return_to(str(r["ip"]), int(r["port"]), str(r["pass"]))
+		var state := "版本不同" if not same else ("你還在裡面打" if mine else ("對戰中" if r["playing"] else ("已滿" if full else "可以加入")))
 		var l := UiTheme.label("%s 的房間　%d/%d 人　%s" % [r["name"], r["taken"], r["seats"], state], 18, UiTheme.TEXT, 600)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.clip_text = true
 		row.add_child(l)
-		var b := UiTheme.button("加入這間", 17, 120, 40)
-		b.disabled = not same or full or r["playing"] or selected_deck_error() != ""
-		b.pressed.connect(func(): _join_to.call(r["ip"], int(r["port"]), str(r["pass"]), "%s 的房間" % r["name"]))
+		var b := UiTheme.button("回到對戰" if mine else "加入這間", 17, 120, 40)
+		b.disabled = not same or not mine and (full or r["playing"] or selected_deck_error() != "")
+		if mine:
+			b.pressed.connect(main.return_to_match)
+		else:
+			b.pressed.connect(func(): _join_to.call(r["ip"], int(r["port"]), str(r["pass"]), "%s 的房間" % r["name"]))
 		row.add_child(b)
 
 

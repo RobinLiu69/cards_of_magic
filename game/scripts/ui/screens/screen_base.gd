@@ -74,6 +74,23 @@ func section(title_text: String, expand := true) -> VBoxContainer:
 	return v
 
 
+## 還沒打完的連線對戰：回到對戰、放棄。on_forget 在放棄之後呼叫，用來重畫這一頁
+func return_row(on_forget: Callable) -> Control:
+	var v := UiTheme.vbox(8)
+	v.add_child(dim_label("%s的房間。你不在的時候由電腦代打。" % str(Net.ticket["host"]), 16, 316))
+	var h := UiTheme.hbox(10)
+	v.add_child(h)
+	var go := UiTheme.brass(UiTheme.button("回到對戰", 22, 200, 50))
+	go.pressed.connect(main.return_to_match)
+	h.add_child(go)
+	var drop := UiTheme.button("放棄", 18, 90, 50)
+	drop.pressed.connect(func(): main.confirm("放棄之後就回不去這場對戰了，確定嗎？", func():
+		Net.forget_match()
+		on_forget.call(), "放棄"))
+	h.add_child(drop)
+	return v
+
+
 func scroll_box(parent: Control, sep := 8) -> VBoxContainer:
 	var s := ScrollContainer.new()
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL

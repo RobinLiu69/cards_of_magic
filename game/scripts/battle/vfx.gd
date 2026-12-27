@@ -38,7 +38,9 @@ func _init(world_root: Node3D) -> void:
 func wait(t: float) -> void:
 	if t <= 0.0:
 		return
-	await root.get_tree().create_timer(t / speed, false).timeout
+	var tw := tween()                      # 跟著對戰畫面走：畫面收掉之後，演到一半的法術就停在這裡
+	tw.tween_interval(t / speed)
+	await tw.finished
 
 
 func tween() -> Tween:

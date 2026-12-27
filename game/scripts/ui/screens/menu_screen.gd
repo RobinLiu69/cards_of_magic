@@ -86,6 +86,10 @@ func open(_args := {}) -> void:
 		tile.custom_minimum_size.x = 316
 		tile.pressed.connect(func(_i): main.show_screen("decks"))
 		pv.add_child(tile)
+	if Net.can_return():
+		pv.add_child(UiTheme.spacer(0, 6))
+		pv.add_child(UiTheme.label("還沒打完的對戰", 20, UiTheme.HEAD, 700, true))
+		pv.add_child(return_row(func(): main.show_screen("menu")))
 
 
 func _rule() -> Control:

@@ -1,6 +1,6 @@
 extends RefCounted
 ## 主機端代表遠端玩家的控制器：把詢問送給該玩家，等回覆。
-## 對方斷線後改由 AI 接手（含正在等待的那一題）。
+## 對方斷線後改由 AI 代打（含正在等待的那一題），連回來就把後面的詢問交還給他。
 
 const AIScript := preload("res://scripts/core/ai.gd")
 
@@ -47,6 +47,19 @@ func drop() -> void:
 	if pending_id >= 0:
 		pending_id = -1
 		_answered.emit(fallback.decide(_engine, _last_req))
+
+
+## 用新的連線回來了。舊連線如果還沒被發現斷掉，回傳它的編號，否則回傳 0
+func come_back(peer: int) -> int:
+	var old := peer_id if connected else 0
+	peer_id = peer
+	connected = true
+	return old
+
+
+## 還在等他回答的那一題（舊連線還沒被發現斷掉就先回來時才會有），要重新送一次
+func unanswered() -> Dictionary:
+	return _last_req if pending_id >= 0 else {}
 
 
 ## 之後都不再詢問；事件照常傳送，對方可以繼續觀戰

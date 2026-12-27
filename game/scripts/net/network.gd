@@ -4,6 +4,10 @@ extends Node
 ## 主機權威：規則引擎只在主機上執行，客戶端只收到自己看得到的事件，並回覆詢問。
 ## 主機固定坐第 0 席；其他席位可開放給玩家、放電腦或關閉。
 ## 每次開房都抽一組通行碼（寫在房號最後面），報到時要帶著它；其他門禁見 guard.gd。
+##
+## 重新連線：對戰開始時，主機發給每位客戶端一張只有他知道的憑證（隨機 128 位元，只在那一場有效）。
+## 斷線後位子留著，先由電腦代打；帶著憑證回來就換回本人，並收到最新的場面。
+## 對戰中斷線的客戶端會自己重試；遊戲關掉重開，也能用存在 user://rejoin.json 的憑證回去。
 
 signal lobby_changed
 signal joined                       # 客戶端：主機接受加入
@@ -12,6 +16,7 @@ signal chat_received(who: String, text: String)
 signal match_started(info: Dictionary)
 signal events(batch: Array)
 signal request(req: Dictionary)
+signal return_started               # 客戶端：開始試著回到對戰（自動或手動）；結果是 match_started、joined 或 closed
 
 const MatchScript := preload("res://scripts/core/match.gd")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
@@ -20,13 +25,21 @@ const Discovery := preload("res://scripts/net/discovery.gd")
 const RoomCode := preload("res://scripts/net/room_code.gd")
 const Guard := preload("res://scripts/net/guard.gd")
 
-const PROTOCOL := 6
+const PROTOCOL := 7
 const DEFAULT_PORT := 24680
 const MAX_SEATS := 4
 const CHAT_MAX := 200
 const MAX_PEERS := 32              # 座位只有 4 個，多的留給還沒報到的連線，免得名額被佔滿
 const LEASE := 3600                # 路由器轉發的期限（秒）：遊戲當掉時會自己失效
 const RENEW_EVERY := 1500.0        # 房間開著時，每隔這麼久續一次
+const TICKET_PATH := "user://rejoin.json"
+const TICKET_LIFE := 7200          # 憑證留多久（秒），對戰不會打這麼久
+const RETURN_FOR := 90.0           # 對戰中斷線：自己重試這麼久
+const RETURN_ASKED := 15.0         # 玩家自己按「回到對戰」：試這麼久
+const RETURN_TRY := 5.0            # 每一次最多等多久
+const RETURN_GAP := 1.5
+const LINK_TIMEOUT := [32, 5000, 12000]      # ENet 判定斷線：最快 5 秒，最慢 12 秒（預設是 30 秒）
+const GOODBYE := 0.3               # 主機關房後，連線多留這一下，讓道別送得出去
 
 var mode := ""                      # "" / "host" / "client"
 var seats: Array = []               # 主機：完整資料；客戶端：公開資料
@@ -41,7 +54,15 @@ var discovery: Node = null         # 尋找／公布同一個區網裡的房間
 var room_id := ""
 var room_pass := ""                # 主機：這個房間的通行碼
 var guard = null                   # 主機：Guard
+var tickets := {}                  # 主機：對戰座位 -> 憑證
+var ticket := {}                   # 客戶端：回到對戰要用的 {ip, port, pass, ticket, host, at}
+var returning := false             # 客戶端：正在試著回到對戰
 
+var _room_seat := {}               # 主機：對戰座位 -> 房間席位
+var _joining := {}                 # 客戶端：這次連去哪裡 {ip, port, pass}
+var _return_until := 0.0
+var _return_at := INF
+var _closing: Array = []           # 剛關掉的房間 [ENetMultiplayerPeer, 到什麼時候]
 var _peer: ENetMultiplayerPeer = null
 var _upnp: UPNP = null
 var _upnp_thread: Thread = null
@@ -58,14 +79,22 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _shutdown("無法連線到主機"))
-	multiplayer.server_disconnected.connect(func(): _shutdown("與主機的連線中斷了"))
+	multiplayer.connection_failed.connect(func(): _link_lost("無法連線到主機"))
+	multiplayer.server_disconnected.connect(func(): _link_lost("與主機的連線中斷了"))
+	_load_ticket()
 
 
 func _process(_delta: float) -> void:
-	if _connect_deadline > 0.0 and Time.get_ticks_msec() / 1000.0 > _connect_deadline:
+	if _connect_deadline > 0.0 and _now() > _connect_deadline:
 		_connect_deadline = 0.0
-		_shutdown("連線逾時：請確認位址、連接埠與防火牆設定")
+		_link_lost("連線逾時：請確認位址、連接埠與防火牆設定")
+	if returning and _now() > _return_at:
+		_try_return()
+	for c in _closing:
+		c[0].poll()
+		if _now() > c[1]:
+			c[0].close()
+	_closing = _closing.filter(func(c): return _now() <= c[1])
 	if is_host() and guard != null:
 		for id in guard.overdue(_now()):
 			_cut(id)
@@ -94,6 +123,7 @@ func data_hash() -> String:
 
 func host(listen_port: int, player: String, deck: Dictionary) -> String:
 	leave()
+	_finish_closing()                               # 舊房間可能還佔著同一個連接埠
 	_peer = ENetMultiplayerPeer.new()
 	var err := _peer.create_server(listen_port, MAX_PEERS)
 	if err != OK:
@@ -124,19 +154,31 @@ func join(address: String, join_port: int, player: String, deck: Dictionary, pas
 	leave()
 	if Guard.is_public_v6(address.strip_edges()):
 		return "不支援用 IPv6 位址加入，請改用房號"
-	_peer = ENetMultiplayerPeer.new()
-	var err := _peer.create_client(address.strip_edges(), join_port)
-	if err != OK:
-		_peer = null
+	_joining = {"ip": address.strip_edges(), "port": join_port, "pass": RoomCode.normalize(pass_code)}
+	if not _dial():
 		return "位址無效：%s" % address
-	multiplayer.multiplayer_peer = _peer
 	discovery.stop_search()
 	mode = "client"
-	my_seat = -1
-	seats = []
-	_connect_deadline = Time.get_ticks_msec() / 1000.0 + 10.0
-	set_meta("hello", {"name": player, "deck": deck, "pass": RoomCode.normalize(pass_code)})
+	_connect_deadline = _now() + 10.0
+	set_meta("hello", {"name": player, "deck": deck})
 	return ""
+
+
+func _dial() -> bool:
+	_peer = ENetMultiplayerPeer.new()
+	if _peer.create_client(_joining["ip"], _joining["port"]) != OK:
+		_peer = null
+		return false
+	multiplayer.multiplayer_peer = _peer
+	return true
+
+
+func _hang_up() -> void:
+	if _peer != null:
+		_peer.close()
+	_peer = null
+	multiplayer.multiplayer_peer = null
+	_connect_deadline = 0.0
 
 
 ## 主動離開（不觸發 closed 訊號）
@@ -146,17 +188,27 @@ func leave() -> void:
 	external_ip = ""
 	if discovery != null:
 		discovery.quiet()
-	if _peer != null:
-		_peer.close()
-	_peer = null
-	multiplayer.multiplayer_peer = null
+	if is_host() and not multiplayer.get_peers().is_empty():
+		_h_bye.rpc()                                # 先道別，過一下再真的關掉（馬上關的話對方收不到）
+		_peer.refuse_new_connections = true
+		multiplayer.multiplayer_peer = null
+		_peer.poll()
+		_closing.append([_peer, _now() + GOODBYE])
+		_peer = null
+	_hang_up()
+	returning = false
 	mode = ""
 	seats = []
 	my_seat = -1
 	in_match = false
 	guard = null
 	room_pass = ""
-	_connect_deadline = 0.0
+
+
+func _finish_closing() -> void:
+	for c in _closing:
+		c[0].close()
+	_closing.clear()
 
 
 func _shutdown(reason: String) -> void:
@@ -168,6 +220,9 @@ func _shutdown(reason: String) -> void:
 
 func _exit_tree() -> void:
 	leave()
+	if not _closing.is_empty():
+		OS.delay_msec(120)                          # 關遊戲的時候：讓道別先到
+		_finish_closing()
 	if _upnp_thread != null:
 		var u = _upnp_thread.wait_to_finish()
 		_upnp_thread = null
@@ -179,7 +234,7 @@ func _exit_tree() -> void:
 
 func _empty_seat(kind: String) -> Dictionary:
 	return {"kind": kind, "peer": 0, "name": "", "deck": {}, "hero": "", "faction": "", "deck_name": "",
-		"ready": false, "ai_level": 1, "ai_faction": "", "error": ""}
+		"ready": false, "ai_level": 1, "ai_faction": "", "error": "", "away": false}
 
 
 func _human_seat(kind: String, peer: int, player: String, deck: Dictionary) -> Dictionary:
@@ -224,6 +279,8 @@ func _apply_deck(s: Dictionary, deck) -> void:
 
 
 func _seat_of_peer(peer: int) -> int:
+	if peer <= 0:
+		return -1
 	for i in seats.size():
 		if seats[i]["kind"] in ["human", "host"] and int(seats[i]["peer"]) == peer:
 			return i
@@ -235,7 +292,7 @@ func set_seat_kind(index: int, kind: String) -> void:
 	if not is_host() or index <= 0 or index >= seats.size() or in_match:
 		return
 	if seats[index]["kind"] == "human":
-		_h_rejected.rpc_id(int(seats[index]["peer"]), "你被主機請出房間")
+		_h_rejected.rpc_id(int(seats[index]["peer"]), "你被主機請出房間", false)
 		_drop_later(int(seats[index]["peer"]))
 	seats[index] = _ai_seat(index) if kind == "ai" else _empty_seat(kind)
 	_broadcast_lobby()
@@ -354,12 +411,15 @@ func start_match(seed_value := -1) -> String:
 	rng.randomize()
 	var list := []
 	match_seat_of_peer.clear()
-	for s in seats:
+	for i in seats.size():
+		var s: Dictionary = seats[i]
 		match str(s["kind"]):
 			"host":
 				list.append({"kind": "local", "name": s["name"], "hero": s["hero"], "deck": DeckRules.expand(s["deck"])})
 			"human":
 				match_seat_of_peer[int(s["peer"])] = list.size()
+				_room_seat[list.size()] = i
+				tickets[list.size()] = Crypto.new().generate_random_bytes(16).hex_encode()
 				list.append({"kind": "remote", "peer": int(s["peer"]), "name": s["name"], "hero": s["hero"], "deck": DeckRules.expand(s["deck"])})
 			"ai":
 				list.append(ai_participant(str(s["name"]), str(s["ai_faction"]), int(s["ai_level"]), rng))
@@ -370,13 +430,41 @@ func start_match(seed_value := -1) -> String:
 	match_node.ended.connect(func(_w): _on_match_ended())
 	in_match = true
 	match_node.start(list, seed_value)
-	var info: Dictionary = match_node.info()
 	for peer in match_seat_of_peer:
-		var pi: Dictionary = info.duplicate(true)
-		pi["you"] = match_seat_of_peer[peer]
-		_h_start.rpc_id(peer, pi)
-	match_started.emit(info)
+		_h_start.rpc_id(peer, _info_for(match_seat_of_peer[peer]), tickets[match_seat_of_peer[peer]])
+	match_started.emit(match_node.info())
 	return ""
+
+
+func _info_for(seat: int) -> Dictionary:
+	var info: Dictionary = match_node.info()
+	info["you"] = seat
+	return info
+
+
+## 憑證屬於哪個座位；不是這一場發出去的就回傳 -1
+func _seat_of_ticket(t) -> int:
+	if typeof(t) == TYPE_STRING and t != "":
+		for seat in tickets:
+			if tickets[seat] == t:
+				return seat
+	return -1
+
+
+## 斷線的玩家回來了：位子還給他，補上現在的局面
+func _welcome_back(id: int, seat: int) -> void:
+	var old: int = match_node.come_back(seat, id)
+	var s: Dictionary = seats[_room_seat[seat]]
+	s["peer"] = id
+	s["away"] = false
+	match_seat_of_peer.erase(old)
+	match_seat_of_peer[id] = seat
+	if old > 0:                                         # 舊連線還沒被發現斷掉；要是另一個視窗還開著，告訴它別再搶
+		_reject(old, "你已經從別的地方回到這場對戰")
+	_h_start.rpc_id(id, _info_for(seat), tickets[seat])
+	match_node.catch_up(seat)
+	_broadcast_lobby()
+	_relay_chat("系統", "%s 重新連上了" % s["name"])
 
 
 ## 電腦對手：指定或隨機派系的入門牌組＋隨機英雄
@@ -391,9 +479,12 @@ static func ai_participant(ai_name: String, faction: String, level: int, rng: Ra
 ## 對戰分出勝負：房間重新開放，玩家可以回來準備下一場
 func _on_match_ended() -> void:
 	in_match = false
-	for s in seats:
-		if s["kind"] == "human":
-			s["ready"] = false
+	tickets.clear()
+	for i in seats.size():
+		if seats[i]["kind"] == "human":
+			seats[i]["ready"] = false
+			if seats[i]["away"]:                        # 到結束都沒回來，位子開放給別人
+				seats[i] = _empty_seat("open")
 	_broadcast_lobby()
 
 
@@ -404,6 +495,8 @@ func _stop_match() -> void:
 		match_node.queue_free()
 		match_node = null
 	match_seat_of_peer.clear()
+	tickets.clear()
+	_room_seat.clear()
 
 
 ## 主機：結束對戰，所有人回到房間
@@ -420,7 +513,7 @@ func answer(req_id: int, ans) -> void:
 	if is_host():
 		if match_node != null:
 			match_node.answer(req_id, ans)
-	elif mode == "client":
+	elif _linked():
 		_c_answer.rpc_id(1, req_id, ans)
 
 
@@ -428,8 +521,13 @@ func concede() -> void:
 	if is_host():
 		if match_node != null:
 			match_node.concede(match_node.local_seat)
-	elif mode == "client":
+	elif _linked():
 		_c_concede.rpc_id(1)
+
+
+## 客戶端：連著主機，可以說話
+func _linked() -> bool:
+	return mode == "client" and not returning and _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
 func send_events(peer: int, batch: Array) -> void:
@@ -446,7 +544,9 @@ func send_request(peer: int, req: Dictionary) -> void:
 
 func _on_connected() -> void:
 	var hello: Dictionary = get_meta("hello", {})
-	_c_hello.rpc_id(1, PROTOCOL, data_hash(), {"name": str(hello.get("name", "")), "pass": str(hello.get("pass", ""))}, hello.get("deck", {}))
+	_peer.get_peer(1).set_timeout.callv(LINK_TIMEOUT)
+	_c_hello.rpc_id(1, PROTOCOL, data_hash(), {"name": str(hello.get("name", "")), "pass": _joining["pass"],
+		"ticket": str(ticket["ticket"]) if can_return_to(_joining["ip"], _joining["port"], _joining["pass"]) else ""}, hello.get("deck", {}))
 
 
 func _on_peer_connected(id: int) -> void:
@@ -455,6 +555,8 @@ func _on_peer_connected(id: int) -> void:
 	var p := _peer.get_peer(id)
 	if p == null or not guard.arrive(id, p.get_remote_address(), _now()):
 		_cut.call_deferred(id)
+	else:
+		p.set_timeout.callv(LINK_TIMEOUT)
 	for old in guard.crowd():
 		guard.checked(old)
 		_cut.call_deferred(old)
@@ -464,11 +566,16 @@ func _on_peer_disconnected(id: int) -> void:
 	if not is_host():
 		return
 	guard.gone(id)
+	var i := _seat_of_peer(id)
 	if match_node != null:
 		var seat: int = match_node.peer_dropped(id)
-		if seat >= 0 and in_match:
-			_relay_chat("系統", "%s 斷線了，由電腦接手" % match_node.seats[seat]["name"])
-	var i := _seat_of_peer(id)
+		match_seat_of_peer.erase(id)
+		if seat >= 0 and in_match and i > 0:                # 對戰中斷線：位子留著等他回來
+			seats[i]["peer"] = -1
+			seats[i]["away"] = true
+			_broadcast_lobby()
+			_relay_chat("系統", "%s 斷線了，先由電腦代打" % seats[i]["name"])
+			return
 	if i > 0:
 		seats[i] = _empty_seat("open")
 		_broadcast_lobby()
@@ -501,8 +608,9 @@ func _sender(must := false) -> int:
 	return id if must else 0
 
 
-func _reject(peer: int, reason: String) -> void:
-	_h_rejected.rpc_id(peer, reason)
+## over：他要回去的那場對戰已經沒有了，不用再試
+func _reject(peer: int, reason: String, over := false) -> void:
+	_h_rejected.rpc_id(peer, reason, over)
 	_drop_later(peer)
 
 
@@ -520,12 +628,20 @@ func _c_hello(proto, hash_value, who, deck) -> void:
 	if guard.locked(ip, _now()):
 		_reject(id, "通行碼錯太多次，請過一分鐘再試")
 		return
+	var has_ticket: bool = typeof(who) == TYPE_DICTIONARY and typeof(who.get("ticket")) == TYPE_STRING and who["ticket"] != ""
 	if typeof(who) != TYPE_DICTIONARY or typeof(who.get("pass")) != TYPE_STRING or who["pass"] != room_pass:
 		guard.miss(ip, _now())
-		_reject(id, "通行碼不對，請用房主畫面上的房號加入")
+		_reject(id, "那場對戰已經結束了" if has_ticket else "通行碼不對，請用房主畫面上的房號加入", has_ticket)      # 房主重開過房間
 		return
 	if in_match:
-		_reject(id, "房間正在對戰中，請稍後再加入")
+		var back := _seat_of_ticket(who.get("ticket"))
+		if back >= 0:
+			_welcome_back(id, back)
+		elif has_ticket:
+			guard.miss(ip, _now())                          # 憑證猜錯和通行碼猜錯一樣算
+			_reject(id, "那場對戰已經結束了", true)
+		else:
+			_reject(id, "房間正在對戰中，請稍後再加入")
 		return
 	for i in range(1, seats.size()):
 		if seats[i]["kind"] == "open":
@@ -533,7 +649,7 @@ func _c_hello(proto, hash_value, who, deck) -> void:
 			_broadcast_lobby()
 			_relay_chat("系統", "%s 加入了房間" % seats[i]["name"])
 			return
-	_reject(id, "房間已滿")
+	_reject(id, "房間已滿", has_ticket)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -595,24 +711,42 @@ func _h_lobby(public_seats: Array, you: int) -> void:
 	var first := my_seat < 0
 	my_seat = you
 	_connect_deadline = 0.0
-	if first:
+	if first and not in_match:                          # 對戰中回來的人先收到 _h_start，不算剛進房間
+		returning = false
+		if can_return_to(_joining["ip"], _joining["port"], _joining["pass"]):       # 帶著憑證卻進了房間：那場已經打完
+			forget_match()
 		joined.emit()
 	lobby_changed.emit()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _h_rejected(reason: String) -> void:
+func _h_rejected(reason: String, over: bool) -> void:
+	if over:
+		forget_match()
 	_shutdown.call_deferred(reason)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _h_start(info: Dictionary) -> void:
+func _h_bye() -> void:
+	var playing := in_match and not ticket.is_empty()
+	if playing:                                         # 只是在別的房間等的話，另一場的憑證要留著
+		forget_match()
+	_shutdown.call_deferred("主機離開了，這場對戰結束" if playing else "主機離開了，房間已經關閉")
+
+
+@rpc("authority", "call_remote", "reliable")
+func _h_start(info: Dictionary, pass_back: String) -> void:
 	in_match = true
+	returning = false
+	_connect_deadline = 0.0
+	_keep_ticket(pass_back, str(info["players"][0]["name"]))
 	match_started.emit(info)
 
 
 @rpc("authority", "call_remote", "reliable")
 func _h_events(batch: Array) -> void:
+	if batch.any(func(ev): return ev.get("t") == "game_over"):
+		forget_match()
 	events.emit(batch)
 
 
@@ -624,6 +758,102 @@ func _h_request(req: Dictionary) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _h_chat(who: String, text: String) -> void:
 	chat_received.emit(who, text)
+
+
+# ---------------------------------------------------------------- 回到對戰（客戶端）
+
+## 連線沒了。對戰中就自己試著回去，正在回去的路上就再試一次，否則結束連線
+func _link_lost(reason: String) -> void:
+	if returning:
+		_return_later()
+	elif mode == "client" and in_match and not ticket.is_empty():
+		_start_return(RETURN_FOR)
+	else:
+		_shutdown(reason)
+
+
+## 有沒有還沒打完、可以回去的對戰
+func can_return() -> bool:
+	return not ticket.is_empty() and absf(Time.get_unix_time_from_system() - ticket["at"]) < TICKET_LIFE
+
+
+func can_return_to(ip: String, p: int, pass_code: String) -> bool:
+	return can_return() and ticket["ip"] == ip and ticket["port"] == p and ticket["pass"] == pass_code
+
+
+## 玩家按「回到對戰」
+func return_to_match(player: String, deck: Dictionary) -> void:
+	if not can_return():
+		return
+	leave()
+	set_meta("hello", {"name": player, "deck": deck})       # 對戰要是已經結束，就當成一般的加入
+	mode = "client"
+	_start_return(RETURN_ASKED)
+
+
+func _start_return(seconds: float) -> void:
+	returning = true
+	in_match = false
+	my_seat = -1
+	_return_until = _now() + seconds
+	_return_at = 0.0
+	_hang_up()
+	return_started.emit()
+
+
+func _try_return() -> void:
+	_return_at = INF
+	_joining = {"ip": ticket["ip"], "port": ticket["port"], "pass": ticket["pass"]}
+	if _dial():
+		_connect_deadline = _now() + RETURN_TRY
+	else:
+		_return_later()
+
+
+func _return_later() -> void:
+	_hang_up()
+	if _now() > _return_until:
+		_shutdown("連不上主機。主機如果還在，可以從主選單再按一次「回到對戰」")
+	else:
+		_return_at = _now() + RETURN_GAP
+
+
+func _keep_ticket(secret: String, host_name: String) -> void:
+	ticket = _joining.duplicate()
+	ticket.merge({"ticket": secret, "host": host_name, "at": Time.get_unix_time_from_system()})
+	var f := FileAccess.open(TICKET_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(ticket))
+
+
+## 對戰結束，或玩家自己放棄
+func forget_match() -> void:
+	if ticket.is_empty():
+		return
+	var saved := _read_ticket()                         # 同一台電腦開兩個遊戲時，存檔可能是另一個的
+	if saved.get("ticket") == ticket["ticket"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TICKET_PATH))
+	ticket = {}
+
+
+func _load_ticket() -> void:
+	ticket = _read_ticket()
+
+
+static func _read_ticket() -> Dictionary:
+	if not FileAccess.file_exists(TICKET_PATH):
+		return {}
+	var v = JSON.parse_string(FileAccess.get_file_as_string(TICKET_PATH))
+	if typeof(v) != TYPE_DICTIONARY:
+		return {}
+	for k in ["ip", "pass", "ticket", "host"]:
+		if typeof(v.get(k)) != TYPE_STRING:
+			return {}
+	for k in ["port", "at"]:
+		if typeof(v.get(k)) != TYPE_FLOAT:
+			return {}
+	v["port"] = int(v["port"])
+	return v
 
 
 # ---------------------------------------------------------------- 位址與 UPnP
