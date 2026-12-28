@@ -1220,7 +1220,52 @@ func reveal_card(card_id: String, who: String, dur: float) -> void:
 	tw.chain().tween_callback(cv.queue_free)
 
 
-func show_game_over(title_text: String, subtitle: String, color: Color, buttons: Array) -> void:
+## 本局戰績：前兩欄固定，其他欄有人做過才出現；每一欄最高的人標成金色
+const RECAP := [["damage", "總傷害"], ["best", "最強一回合"], ["kills", "擊倒"], ["summoned", "召喚"], ["spells", "法術"],
+	["healed", "恢復"], ["stolen", "偷牌"], ["plague", "散播瘟疫"], ["bluffs", "吹牛成功"], ["caught", "識破吹牛"]]
+
+
+func recap_page(rows: Array) -> Control:
+	var top := {}
+	var ace = null
+	for r in rows:
+		for c in RECAP:
+			top[c[0]] = maxi(int(top.get(c[0], 0)), int(r["stats"].get(c[0], 0)))
+		if int(r["stats"].get("best", 0)) > 0 and (ace == null or int(r["stats"]["best"]) > int(ace["stats"]["best"])):
+			ace = r
+	var cols: Array = RECAP.filter(func(c): return c[0] in ["damage", "best"] or int(top[c[0]]) > 0)
+	var page := UiTheme.panel()
+	page.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var v := UiTheme.vbox(12)
+	page.add_child(v)
+	var grid := GridContainer.new()
+	grid.columns = cols.size() + 1
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 9)
+	v.add_child(grid)
+	grid.add_child(UiTheme.label("本局戰績", 20, UiTheme.HEAD, 800))
+	for c in cols:
+		grid.add_child(_recap_cell(c[1], 17, UiTheme.TEXT_DIM, 600))
+	for r in rows:
+		var who := UiTheme.label("%s（%s）%s" % [r["name"], r["hero"], "　勝" if r["won"] else ""], 20, UiTheme.HEAD if r["me"] else UiTheme.TEXT, 800 if r["me"] else 600)
+		grid.add_child(who)
+		for c in cols:
+			var n := int(r["stats"].get(c[0], 0))
+			var best: bool = n > 0 and n == int(top[c[0]])
+			grid.add_child(_recap_cell(str(n), 24 if best else 20, UiTheme.GOLD if best else UiTheme.TEXT, 900 if best else 500))
+	if ace != null:
+		v.add_child(_recap_cell("最強的一回合：%s 在第 %d 輪打出 %d 點傷害" % [ace["name"], int(ace["stats"]["best_round"]), int(ace["stats"]["best"])], 20, UiTheme.TEXT, 700))
+	return page
+
+
+func _recap_cell(text: String, size: int, color: Color, weight: int) -> Label:
+	var l := UiTheme.label(text, size, color, weight)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+
+func show_game_over(title_text: String, subtitle: String, color: Color, buttons: Array, recap := []) -> void:
 	close_dialog()
 	clear_prompt()
 	end_bluff()
@@ -1250,6 +1295,8 @@ func show_game_over(title_text: String, subtitle: String, color: Color, buttons:
 	var s := UiTheme.halo(UiTheme.label(subtitle, 24, UiTheme.TEXT, 600))
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
+	if not recap.is_empty():
+		v.add_child(recap_page(recap))
 	var h := UiTheme.hbox(18)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(h)

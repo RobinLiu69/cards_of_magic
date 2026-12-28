@@ -204,6 +204,7 @@ func _process(delta: float) -> void:
 		if main.view != null and main.view.hud.overlay != null:
 			res = main.view.hud.overlay.find_children("*", "Label", true, false).map(func(l): return l.text.replace("\n", " "))
 		print("%s FINISHED round=%d requests=%d turns=%d result=%s" % [role, finished_rounds, requests, int(main.view.state.get("turn", 0)) if main.view != null else -1, str(res.slice(0, 2))])
+		print("%s RECAP %s" % [role, " ".join(res.slice(2))])      # 每個人看到的戰績要一樣
 		if finished_rounds >= int(opts.get("rounds", "1")):
 			await get_tree().create_timer(3.0 if role == "host" else 0.5).timeout
 			_done(0)
