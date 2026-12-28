@@ -98,7 +98,7 @@ func _init() -> void:
 	await opening_tests()
 	await combo_tests()
 	await balance_tests()
-	await safety_tests()
+	await bluff_prize_tests()
 	await recap_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
@@ -289,6 +289,17 @@ func dream_tests() -> void:
 	await E.perform(a, {"type": "hero_power"})
 	ok(a.hand.size() == 5 and a.power_used and not E.hero_power_ready(a), "萊克：換掉所有手牌，一回合一次")
 	ok(old.all(func(c): return not (c in a.hand)) or a.deck.size() < 5, "換來的是新的牌")
+	ok(a.hero.hp == 18, "萊克：換牌的代價是 2 點血量（剩 %d）" % a.hero.hp)
+	# 代價不看護盾；千變裝置的減傷算得到它
+	E.add_shield(a.hero, 5)
+	var gd = give(0, "morph_device", "device")
+	gd.mods = ["guard", "power", "again"]
+	a.power_used = false
+	await E.perform(a, {"type": "hero_power"})
+	ok(a.hero.hp == 17 and a.hero.shield == 5, "有減傷的千變裝置時只付 1 點")
+	E.remove_device(gd)
+	a.hero.shield = 0
+	a.hero.hp = 20
 	a.hand = []
 	# 交替
 	var cake = give(0, "sd_cake")
@@ -1092,13 +1103,13 @@ func balance_tests() -> void:
 	a = E.players[0]
 	b = E.players[1]
 	var king = give(0, "underworld_king", "board")
-	for i in 5:
+	for i in 4:
 		give(1, "rabbit", "board")
 		await E.sacrifice(b.board.back())
-	ok(not E.can_attack(king), "全場獻祭 5 張，冥王還不能動")
+	ok(not E.can_attack(king), "全場獻祭 4 張，冥王還不能動")
 	give(1, "rabbit", "board")
 	await E.sacrifice(b.board.back())
-	ok(E.can_attack(king), "滿 6 張就能動")
+	ok(E.can_attack(king), "滿 5 張就能動")
 	var hp0: int = a.hero.hp
 	await play(0, give(0, "fel_overload"))
 	ok(a.hero.hp == hp0 - 1, "邪能超載：損失 1 點血量")
@@ -1239,11 +1250,15 @@ func combo_tests() -> void:
 	# 派蒂：三隻精靈加精靈王
 	fresh(["patty", "bell"])
 	a = E.players[0]
-	var line := [give(0, "fire_spirit", "board"), give(0, "earth_spirit", "board"), give(0, "wood_spirit", "board"), give(0, "clay_spirit_king", "board")]
+	var line := []
+	for id in ["fire_spirit", "earth_spirit", "wood_spirit", "clay_spirit_king"]:
+		line.append(give(0, id))
+		await play(0, line.back())
+	ok(line[0].hp == 6 and line[0].atk == 4 and line[3].atk == 2, "派蒂：精靈 +2 血、+1 攻擊，精靈王沒有元素不加（%d/%d）" % [line[0].atk, line[0].hp])
 	var sum := 0
 	for u in line:
 		sum += E.eff_atk(u)
-	ok(sum == 14, "三隻精靈加精靈王一輪 14 點（%d）" % sum)
+	ok(sum == 17, "三隻精靈加精靈王一輪 17 點（%d）" % sum)
 	# 千變裝置：強擊＋連用
 	fresh(["laike", "patty"])
 	a = E.players[0]
@@ -1297,72 +1312,12 @@ func recap_tests() -> void:
 	ok(E.players[0].stats["damage"] == 2, "打到隊友不算")
 
 
-## 半血保險與吹牛的獎勵
-func safety_tests() -> void:
-	fresh(["patty", "patty"])
-	var a = E.players[0]
-	var b = E.players[1]
-	var box := []
-	E.flushed.connect(func(batch): box.append_array(batch))
-	a.hero.hp = 15
-	b.hero.hp = 15
-	E.insure(a)
-	ok(b.safe and not a.safe, "對手有 15 點血就有保險，輪到的人自己沒有")
-	E.add_shield(b.hero, 3)
-	E.damage(a.hero, b.hero, 40)
-	await E.check_deaths()
-	ok(b.alive and b.hero.hp == 1 and b.hero.shield == 0, "一次 40 點：撐住 1 點血（剩 %d）" % b.hero.hp)
-	E.damage(a.hero, b.hero, 5)
-	E.lose_hp(b.hero, 5, "test")
-	E.destroy(b.hero)
-	await E.check_deaths()
-	E.sync()
-	ok(b.alive and b.hero.hp == 1, "同一回合再打、扣血、直接斬殺也不會死")
-	ok(box.filter(func(ev): return ev["t"] == "saved").size() == 1, "一個回合只宣布一次")
-	E.damage(b.hero, a.hero, 40)
-	await E.check_deaths()
-	ok(not a.alive, "自己的回合沒有保險")
-	# 血不夠就沒有保險，護盾不算
-	fresh(["patty", "patty"])
-	a = E.players[0]
-	b = E.players[1]
-	b.hero.hp = 14
-	E.add_shield(b.hero, 10)
-	E.insure(a)
-	E.damage(a.hero, b.hero, 24)
-	await E.check_deaths()
-	ok(not b.safe and not b.alive, "14 點血加護盾：照樣會被打死")
-	# 每個回合重新判定：四人時第一個人把你打到 1 點，下一個人就能收掉
-	fresh(["patty", "patty", "patty", "patty"])
-	E.insure(E.players[0])
-	E.damage(E.players[0].hero, E.players[3].hero, 99)
-	E.insure(E.players[2])
-	E.damage(E.players[2].hero, E.players[3].hero, 1)
-	await E.check_deaths()
-	ok(not E.players[3].alive, "輪到下一個人就重新判定")
-	# 審判：十張手牌的英雄
-	fresh(["mule", "patty"])
-	a = E.players[0]
-	b = E.players[1]
-	for i in 10:
-		give(1, "fireball")
-	E.insure(a)
-	ctl[0].answers = {"kill": b.hero.uid, "unit": b.hero.uid}
-	await play(0, give(0, "judgment"))
-	ok(b.alive and b.hero.hp == 1, "審判斬殺有保險的英雄：剩 1 點血（剩 %d）" % b.hero.hp)
-	# 投降不受影響
-	E.concede(1)
-	await E.check_deaths()
-	ok(not b.alive, "有保險也可以投降")
-	# 真的回合流程會自己更新
-	fresh(["patty", "patty"])
-	await E.take_turn(0)
-	ok(E.players[1].safe and not E.players[0].safe, "輪到誰，就由其他人有保險")
-	ok(E.snapshot(0)["players"][1]["safe"] and not E.snapshot(0)["players"][0]["safe"], "畫面看得到誰有保險")
+## 吹牛的獎勵
+func bluff_prize_tests() -> void:
 	# 薩丁：每回合第一次騙成功抽一張
 	fresh(["sadin", "patty"])
-	a = E.players[0]
-	b = E.players[1]
+	var a = E.players[0]
+	var b = E.players[1]
 	ctl[0].answers = {"bluff_mode": 1, "claim": "fireball", "damage": b.hero.uid}
 	ctl[1].answers = {"call_bluff": true}
 	await play(0, give(0, "absorb", "stolen"))

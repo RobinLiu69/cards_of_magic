@@ -93,7 +93,7 @@ func damage_score(E, seat: int, u, amount: int, kind := "spell") -> float:
 			return -60.0 - amount * 3
 		return -20.0 - summon_value(E, u) * 2
 	if u.is_hero:
-		if E._cannot_die(u):                       # 半血保險：打到剩 1 點就沒有用了
+		if E._cannot_die(u):                       # 被鎖鏈鎖住的英雄死不了：打到剩 1 點就沒有用了
 			total = maxi(total - 1, 0)
 			if total == 0:
 				return 0.5
@@ -106,7 +106,7 @@ func damage_score(E, seat: int, u, amount: int, kind := "spell") -> float:
 	return 6.0 + mini(amount, total) * 0.8 + summon_value(E, u) * 0.2
 
 
-## 直接斬殺英雄值多少：有半血保險就殺不掉
+## 直接斬殺英雄值多少：死不了的時候就是浪費
 func execute_value(E, u, full: float) -> float:
 	return -1.0 if E._cannot_die(u) else full
 
@@ -278,12 +278,14 @@ func score_hero_power(E, p) -> float:
 			return 36.0 + plan[1] * 0.2
 		_tried["soul"] = 0
 		var back: int = E.soul_to_hp(p)
-		if back > 0 and p.hero.hp < E.SAFE_HP and p.hero.hp + p.hero.shield <= incoming(E, p.seat) + 4.0:
+		if back > 0 and p.hero.hp + p.hero.shield <= incoming(E, p.seat) + 4.0:
 			return 3.0                            # 該做的都做完了，把剩下的靈能換成命
 		if p.soul >= 12 and p.hero.hp < E.MAX_HP:
 			return 2.0
 		return -1.0
-	if E.hero_is(p, "laike"):                 # 手上沒什麼能打的才換牌
+	if E.hero_is(p, "laike"):                 # 手上沒什麼能打的才換牌；血太少就不付這個代價
+		if p.hero.hp <= E.LAIKE_COST + 2:
+			return -1.0
 		for c in p.hand:
 			if E.can_play_card(p, c) and score_play(E, p, c) > 6.0:
 				return -1.0
@@ -559,7 +561,7 @@ func score_spell(E, p, c) -> float:
 			for u in E.all_units():
 				if is_enemy(E, u, seat) and not u.is_hero:
 					threat += E.eff_atk(u)
-			if p.hero.hp < E.SAFE_HP and threat >= p.hero.hp + p.hero.shield - 2:          # 下一輪可能會被打死：躲一回合
+			if threat >= p.hero.hp + p.hero.shield - 2:          # 下一輪可能會被打死：躲一回合
 				return 70.0
 			return 26.0 if p.board.is_empty() and p.hand.size() <= 3 else 0.6
 		"empty_handed":

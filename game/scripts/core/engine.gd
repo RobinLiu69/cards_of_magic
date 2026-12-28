@@ -21,8 +21,7 @@ const FIRST_DRAW := 1             # 先攻的第一個回合只抽一張，抵�
 const TURN_CAP := 240
 const LATE_ROUND := 15            # 過了第十五輪，每個人回合開始都要流血，而且一輪比一輪多，僵局才會結束（設成 0 就關掉）
 const MAX_ACTIONS_PER_TURN := 150
-const KING_WAKE := 6               # 全場獻祭滿六張，冥王才會動
-const SAFE_HP := 15              # 半血保險：對手的回合開始時還有這麼多血，這個回合就不會死，最多被打到剩 1 點
+const KING_WAKE := 5               # 全場獻祭滿五張，冥王才會動
 const SHIELD_CAP := 10             # 護盾再怎麼疊都不超過十點（也不超過自己的血量上限）
 const MULE_SHIELD := 2
 const SWORD_MAX := 5               # 聖劍最多強化到五點傷害、五點護盾
@@ -49,6 +48,7 @@ const FIXTURES := {"holy": ["holy_sword", "blessed_disciple", "silent_disciple"]
 const TWIN_FROM := {"deck": "牌庫", "hand": "手牌", "stolen": "盜竊區", "sacrificed": "獻祭區", "discard": "棄牌區"}
 const DREAM_HAND := 5              # 夢境行者：每回合補到五張
 const DREAM_SHIELD := 3            # 回合結束時，每用一張牌得到的護盾
+const LAIKE_COST := 2               # 萊克換一次手牌的代價（千變裝置的減傷也算）
 const DREAM_COST := {"nm_pursuit": 4, "nm_scorned": 5, "nm_shackle": 4, "nm_wall": 7, "nm_witness": 8, "nm_abyss": 7, "nm_fortune": 4}
 const GUIDE_MAX := 15              # 行業指南層數上限
 const SOUL_MAX_HP := 100           # 隕落戰士：和大家一樣從 30 點開始，最多可以補到 100 點
@@ -154,8 +154,6 @@ class Player extends RefCounted:
 	## 本局戰績（結算畫面用）：damage 只算打在敵方身上的；best 是傷害最高的一回合
 	var stats := {"damage": 0, "best": 0, "best_round": 0, "kills": 0, "summoned": 0, "spells": 0, "healed": 0,
 		"stolen": 0, "plague": 0, "bluffs": 0, "caught": 0}
-	var safe := false              # 半血保險：這個回合（別人的）不會死
-	var saved := 0                 # 這個回合保險派上用場了嗎：0 沒有、1 剛剛救了一命還沒宣布、2 宣布過了
 	var bluff_turn := -1           # 薩丁上次靠吹牛抽牌是第幾回合
 	var hit_turn := -1             # 正在累計哪一個回合的傷害
 	var hit_sum := 0
@@ -942,7 +940,6 @@ func take_turn(seat: int) -> void:
 	if seat == first_seat or round_number == 0:
 		round_number += 1
 	p.turns_taken += 1
-	insure(p)
 	if p.down:
 		p.down = false
 		p.hero.hp = clampi(p.witness_hp, 1, p.hero.max_hp)
@@ -959,13 +956,6 @@ func take_turn(seat: int) -> void:
 	_free_dream(p)
 	sync()
 	await resume_turn(seat)
-
-
-## 半血保險：輪到 p 的時候，血還夠多的其他人這個回合不會死（自己的回合沒有保險，護盾不算血）
-func insure(p: Player) -> void:
-	for q in players:
-		q.safe = q != p and q.alive and q.hero.hp >= SAFE_HP
-		q.saved = 0
 
 
 ## 自由行動到回合結束（平衡測試也從這裡接手打到一半的回合）
@@ -1290,7 +1280,11 @@ func perform(p: Player, act: Dictionary) -> void:
 				p.acted = true
 				var n := p.hand.size()
 				emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
-				note("萊克：丟棄所有手牌，換成 %d 張新的" % n)
+				var pay: int = maxi(LAIKE_COST - guard_of(p), 0)
+				note("萊克：損失 %d 點血量，丟棄所有手牌，換成 %d 張新的" % [pay, n])
+				lose_hp(p.hero, pay, "dream_cost")
+				if p.hero.hp <= 0:
+					return
 				for hc in p.hand.duplicate():
 					discard_from_hand(p, hc)
 				_draw_cards(p, n)
@@ -1898,6 +1892,7 @@ func summon_card(p: Player, c: Card, gift := 0) -> bool:
 	if hero_is(p, "patty") and cdef(c.id).has("element"):
 		c.max_hp += 2
 		c.hp += 2
+		c.atk += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 	c.summoned_turn = turn_number
 	if p.bison_charge:
@@ -2072,7 +2067,6 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 	emit_ev({"t": "damage", "dst": target.uid, "amount": amount, "absorbed": absorbed,
 		"src": src.uid if src != null else -1, "kind": kind,
 		"hp": eff_hp(target), "shield": target.shield})
-	tell_saved(target)
 	if src != null:
 		var sp: Player = players[src.owner]
 		if not allied(sp.seat, target.owner):
@@ -2096,26 +2090,15 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 
 
 func _cannot_die(u: Card) -> bool:
-	return has_temp(u, "undying") or has_temp(u, "chained") or (u.is_hero and players[u.owner].safe)
+	return has_temp(u, "undying") or has_temp(u, "chained")
 
 
 ## 不會死的單位撐在 1 點血；祐獸被打到這個地步就擋不住人了
 func cling(u: Card) -> void:
 	u.hp += 1 - eff_hp(u)
-	if u.is_hero and players[u.owner].safe and players[u.owner].saved == 0 and not has_temp(u, "chained"):
-		players[u.owner].saved = 1
 	if u.id == "guardian_beast" and not u.is_hero and not has_temp(u, "no_taunt"):
 		add_temp(u, "no_taunt", u.owner)
 		note("祐獸只剩一口氣，暫時沒有嘲諷")
-
-
-## 半血保險救了一命：等扣血的數字跳完再宣布，一個回合只宣布一次
-func tell_saved(u: Card) -> void:
-	var p: Player = players[u.owner]
-	if u.is_hero and p.saved == 1:
-		p.saved = 2
-		emit_ev({"t": "saved", "seat": p.seat})
-		note("半血保險：%s 撐住了最後 1 點血量" % p.name)
 
 
 func lose_hp(u: Card, n: int, reason := "") -> void:
@@ -2128,7 +2111,6 @@ func lose_hp(u: Card, n: int, reason := "") -> void:
 	if _cannot_die(u) and eff_hp(u) < 1:
 		cling(u)
 	emit_ev({"t": "lose_hp", "dst": u.uid, "amount": n, "reason": reason, "hp": eff_hp(u)})
-	tell_saved(u)
 
 
 ## 記戰績：對敵方造成的傷害，以及傷害最高的一回合
@@ -2505,7 +2487,6 @@ func destroy(u: Card) -> void:
 		if _cannot_die(u):
 			cling(u)
 		emit_ev({"t": "lose_hp", "dst": u.uid, "amount": 0, "reason": "destroy", "hp": u.hp})
-		tell_saved(u)
 	else:
 		u.doomed = true
 
@@ -2770,7 +2751,7 @@ func snapshot(viewer: int) -> Dictionary:
 			"robbery": p.robbery, "gift": p.gift, "mirror": p.mirror, "ward": has_temp(p.hero, "ward"),
 			"chained": has_temp(p.hero, "chained"), "silenced": has_temp(p.hero, "silenced"),
 			"dream_last": p.dream_last, "double_night": p.double_night, "double_sweet": p.double_sweet,
-			"soul": p.soul, "plated": not p.plates.is_empty(), "safe": p.safe and p.alive, "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
+			"soul": p.soul, "plated": not p.plates.is_empty(), "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
 			"temp_shield": p.temp_shield, "cards_played": p.cards_played,
 			"stats": p.stats.duplicate(),
 		}

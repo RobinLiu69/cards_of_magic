@@ -304,8 +304,6 @@ func _play_event(ev: Dictionary) -> void:
 			_ev_soul(ev)
 		"expose":
 			_ev_expose(ev)
-		"saved":
-			await _ev_saved(ev)
 		"dream_down":
 			await _ev_dream_down(ev)
 		"dream_return":
@@ -1233,18 +1231,6 @@ func _ev_expose(ev: Dictionary) -> void:
 	vfx.floating_text(n.top_position(), "破綻", SOUL_COLOR, 60)
 	vfx.burst(n.center_position(), "fallen", 14, 3.4, 0.16, 0.5, Vector3(0, -4, 0), 180.0, Vector3.UP, 0.2, VFX.STREAK)
 	Sfx.play("crack", -4.0, 1.3)
-
-
-## 半血保險：這一下本來會打死，撐住剩 1 點血
-func _ev_saved(ev: Dictionary) -> void:
-	var seat := int(ev["seat"])
-	var h = units.get(hero_uid(seat))
-	Sfx.play("shield", 0.0, 0.8)
-	if h != null:
-		vfx.bubble(h.center_position(), "holy", maxf(1.2, h.height * 0.8), 1.1)
-		h.glow_pulse(Color(1.0, 0.86, 0.45), vfx.speed)
-	hud.popup_center("半血保險：%s 撐住了！" % player_name(seat), Color(1.0, 0.86, 0.45), 40)
-	await vfx.wait(0.7)
 
 
 func _ev_dream_down(ev: Dictionary) -> void:
