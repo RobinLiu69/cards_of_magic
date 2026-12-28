@@ -155,6 +155,7 @@ var units := {}
 var next_uid := 1
 var current := 0
 var first_seat := 0
+var last_seat := -1               # 上一個行動的位子：先攻的人淘汰之後，靠它判斷有沒有繞完一輪
 var turn_number := 0
 var round_number := 0
 var direction := 1
@@ -913,6 +914,17 @@ func pregame() -> void:
 	sync()
 
 
+## 是不是新的一輪：輪到先攻的人；他淘汰之後，就看順序有沒有繞過他的位子
+func _new_round(seat: int) -> bool:
+	if round_number == 0 or seat == first_seat:
+		return true
+	if last_seat < 0 or players[first_seat].alive or seat != next_alive(last_seat):      # 特溫救人插隊的回合不算
+		return false
+	var n := players.size()
+	var past := posmod(first_seat - last_seat, n)
+	return past > 0 and past < posmod(seat - last_seat, n)
+
+
 func take_turn(seat: int) -> void:
 	var p: Player = players[seat]
 	if seat in conceded and p.alive:
@@ -920,8 +932,9 @@ func take_turn(seat: int) -> void:
 	if not p.alive or game_over:
 		return
 	turn_number += 1
-	if seat == first_seat or round_number == 0:
+	if _new_round(seat):
 		round_number += 1
+	last_seat = seat
 	p.turns_taken += 1
 	if p.down:
 		p.down = false

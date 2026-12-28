@@ -96,6 +96,7 @@ func _init() -> void:
 	await quest_tests()
 	await opening_tests()
 	await recap_tests()
+	await round_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -1023,3 +1024,34 @@ func recap_tests() -> void:
 	E.damage(E.players[0].hero, E.players[2].hero, 2)
 	E.damage(E.players[0].hero, E.players[3].hero, 2)
 	ok(E.players[0].stats["damage"] == 2, "打到隊友不算")
+
+
+## 輪數：先攻的人淘汰之後也要繼續往上加
+func round_tests() -> void:
+	# 每一步：[輪到誰, 這個回合結束前誰淘汰, 應該是第幾輪]
+	var cases := {
+		"先攻的人在別人的回合倒下": [[1, -1, 1], [2, -1, 1], [3, -1, 1], [0, -1, 1], [1, -1, 2], [2, 1, 2], [3, -1, 2], [0, -1, 2], [2, -1, 3], [3, -1, 3], [0, -1, 3], [2, -1, 4]],
+		"先攻的人在自己的回合倒下": [[1, 1, 1], [2, -1, 1], [3, -1, 1], [0, -1, 1], [2, -1, 2], [3, 2, 2], [0, -1, 2], [3, -1, 3], [0, -1, 3], [3, -1, 4]],
+		"別人倒下不影響": [[1, 3, 1], [2, -1, 1], [0, 2, 1], [1, -1, 2], [0, -1, 2], [1, -1, 3]],
+	}
+	for what in cases:
+		fresh(["patty", "sadin", "dora", "bell"])
+		E.current = 1
+		E.first_seat = 1
+		E.round_number = 0
+		var got := []
+		var want := []
+		for step in cases[what]:
+			got.append([E.current, E.round_number + int(E._new_round(E.current))])
+			want.append([step[0], step[2]])
+			await E.take_turn(E.current)
+			if step[1] >= 0:
+				E.eliminate(E.players[step[1]])
+			E.current = E.next_alive(E.current)
+		ok(got == want, "%s：%s" % [what, str(got)])
+	# 特溫救人插隊：先攻的人已經不在，插隊的回合不多算一輪
+	fresh(["patty", "sadin", "tewen", "bell"])
+	E.first_seat = 0
+	E.last_seat = 3
+	E.players[0].alive = false
+	ok(E._new_round(1) and not E._new_round(2), "輪到下一位才算新的一輪，插隊不算")
