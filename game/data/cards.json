@@ -87,7 +87,7 @@
         {
           "name": "靈能",
           "rules": [
-            "每回合一次，可以把血量轉換成靈能，最多為現有血量的1/3。",
+            "每回合一次，可以把血量轉換成靈能，最多為現有血量的1/4。",
             "靈能與血量分開計算，可無限疊加。",
             "靈能也能轉換為血量，但不可超過血量上限100。"
           ]
@@ -115,7 +115,7 @@
       "id": "bell",
       "name": "追獵者貝爾",
       "faction": "elemental",
-      "ability": "若本回合打出過魔法，則可使用一次，首回合不可使用：下一張打出的魔法牌觸發兩次。",
+      "ability": "若本回合打出過兩張魔法，則可使用一次：下一張打出的魔法牌觸發兩次（需要棄置精靈的，第二次也要再棄置一隻）。",
       "lore": "他身上的熊是熱燃火精靈的前一個附身體，而現在的他已經不僅僅是個普通的人類了"
     },
     {
@@ -164,7 +164,7 @@
       "id": "ernest",
       "name": "鬥聖歐尼斯特",
       "faction": "arcane",
-      "ability": "每個回合內，每使用四張奧術牌，抽一張牌。每回合最多觸發三次。",
+      "ability": "每個回合內，每使用三張奧術牌，抽一張牌。每回合最多觸發三次。",
       "lore": "他沒有輸過任何一場魔法決鬥，人們畏懼他血染的短杖"
     },
     {
@@ -178,7 +178,7 @@
       "id": "sata",
       "name": "竊賊薩塔",
       "faction": "trickster",
-      "ability": "每次偷竊都會抽一張牌。每回合最多觸發五次。",
+      "ability": "每次偷竊都會抽一張牌。",
       "lore": "人們注目著台上魔幻般的表演，他則搖搖晃晃的穿過觀眾席，面帶歉意"
     },
     {
@@ -206,14 +206,14 @@
       "id": "nightmare",
       "name": "夢魘",
       "faction": "dream",
-      "ability": "可以請別人幫你承受代價。若該英雄拒絕，他損失3點血量，而你的代價減半。",
+      "ability": "可以請別人幫你承受代價。若該英雄拒絕，他損失5點血量，而你的代價減半。",
       "lore": ""
     },
     {
       "id": "fallen_warrior",
       "name": "隕落戰士",
       "faction": "fallen",
-      "ability": "每回合一次：可將血量轉換成靈能，最多為現有血量的1/3。靈能也能轉換為血量。血量上限100。",
+      "ability": "每回合一次：可將血量轉換成靈能，最多為現有血量的1/4。靈能也能轉換為血量。血量上限100。",
       "lore": ""
     }
   ],
@@ -224,7 +224,7 @@
       "faction": "elemental",
       "type": "summon",
       "element": "fire",
-      "health": 2,
+      "health": 4,
       "attack": 3,
       "text": "火元素魔法額外造成1點傷害。"
     },
@@ -234,7 +234,7 @@
       "faction": "elemental",
       "type": "summon",
       "element": "water",
-      "health": 2,
+      "health": 4,
       "attack": 3,
       "text": "回合開始時，額外抽一張牌。"
     },
@@ -244,7 +244,7 @@
       "faction": "elemental",
       "type": "summon",
       "element": "wood",
-      "health": 2,
+      "health": 4,
       "attack": 3,
       "text": "回合開始時，恢復己方所有單位2點血量。"
     },
@@ -254,7 +254,7 @@
       "faction": "elemental",
       "type": "summon",
       "element": "wind",
-      "health": 2,
+      "health": 4,
       "attack": 3,
       "text": "被斬殺時，直接回到手中。"
     },
@@ -264,7 +264,7 @@
       "faction": "elemental",
       "type": "summon",
       "element": "earth",
-      "health": 2,
+      "health": 4,
       "attack": 3,
       "text": "己方單位造成傷害時，獲得1點護盾。"
     },
@@ -273,7 +273,7 @@
       "name": "黏土精靈王",
       "faction": "elemental",
       "type": "summon",
-      "health": 6,
+      "health": 8,
       "attack": 2,
       "text": "友方召喚物中每有一個精靈，為它提供1點額外傷害。嘲諷。"
     },
@@ -356,7 +356,7 @@
       "faction": "elemental",
       "type": "spell",
       "element": "earth",
-      "text": "對一個英雄的所有召喚物造成3點傷害。"
+      "text": "對一個英雄的所有召喚物造成4點傷害。"
     },
     {
       "id": "stone_skin",
@@ -427,7 +427,7 @@
       "name": "小鬼",
       "faction": "warlock",
       "type": "summon",
-      "health": 3,
+      "health": 4,
       "attack": 0,
       "text": "攻擊額外獲得X點傷害，X為場上所有獻祭的卡牌數量，最高為八點。"
     },
@@ -436,7 +436,7 @@
       "name": "怨魂",
       "faction": "warlock",
       "type": "summon",
-      "health": 6,
+      "health": 7,
       "attack": 2,
       "text": "嘲諷。若這張牌被獻祭，在自己的回合可以將其重新放於場上，並使英雄受到1點傷害。"
     },
@@ -445,7 +445,7 @@
       "name": "冥王",
       "faction": "warlock",
       "type": "summon",
-      "health": 8,
+      "health": 10,
       "attack": 8,
       "text": "快攻。若場上所有獻祭的卡牌未滿6張，則無法攻擊。"
     },
@@ -454,7 +454,7 @@
       "name": "雙生惡魔",
       "faction": "warlock",
       "type": "summon",
-      "health": 3,
+      "health": 4,
       "attack": 4,
       "text": "被獻祭或被召喚時，將牌庫或手牌中另一個雙生惡魔牽動。"
     },
@@ -470,7 +470,7 @@
       "name": "靈魂汲取",
       "faction": "warlock",
       "type": "spell",
-      "text": "選擇一個血量低於等於2的單位，將其獻祭，恢復4點血量，並抽一張牌；如果對象為己方單位，多抽一張。"
+      "text": "選擇一個血量低於等於4的單位，將其獻祭，恢復4點血量，並抽一張牌；如果對象為己方單位，多抽一張。"
     },
     {
       "id": "soul_chain",
@@ -498,7 +498,7 @@
       "name": "死靈重現",
       "faction": "warlock",
       "type": "spell",
-      "text": "獻祭2張手牌，從自己的獻祭區復生最多三隻召喚物，其血量總和不可超過10。"
+      "text": "獻祭2張手牌，從自己的獻祭區復生最多三隻召喚物，其血量總和不可超過16。"
     },
     {
       "id": "doom_necklace",
@@ -519,7 +519,7 @@
       "name": "光之門",
       "faction": "holy",
       "type": "summon",
-      "health": 4,
+      "health": 6,
       "attack": 0,
       "text": "每回合可以使用一次：抽一張牌。"
     },
@@ -555,7 +555,7 @@
       "name": "天使聖石像",
       "faction": "holy",
       "type": "summon",
-      "health": 8,
+      "health": 10,
       "attack": 8,
       "text": "若我方英雄處於未滿血狀態，則無法攻擊。"
     },
@@ -578,7 +578,7 @@
       "name": "審判",
       "faction": "holy",
       "type": "spell",
-      "text": "斬殺一個以下單位：血量低於等於2、攻擊力大於等於8、一名擁有10張手牌的英雄。使你的聖劍傷害及護盾+1（最高5）。"
+      "text": "斬殺一個以下單位：血量低於等於4、攻擊力大於等於8、一名擁有10張手牌的英雄。使你的聖劍傷害及護盾+1（最高5）。"
     },
     {
       "id": "hope",
@@ -683,7 +683,7 @@
       "name": "奧術貓",
       "faction": "arcane",
       "type": "summon",
-      "health": 3,
+      "health": 5,
       "attack": 1,
       "text": "每次你消耗奧術能量時，他會獲得+1攻擊力。"
     },
@@ -692,7 +692,7 @@
       "name": "奧術狗",
       "faction": "arcane",
       "type": "summon",
-      "health": 5,
+      "health": 7,
       "attack": 1,
       "text": "嘲諷。"
     },
@@ -701,8 +701,8 @@
       "name": "奧術豺狼",
       "faction": "arcane",
       "type": "summon",
-      "health": 7,
-      "attack": 3,
+      "health": 8,
+      "attack": 2,
       "text": "棄置一張奧術能量以召喚。嘲諷。"
     },
     {
@@ -710,7 +710,7 @@
       "name": "奧術豬",
       "faction": "arcane",
       "type": "summon",
-      "health": 3,
+      "health": 5,
       "attack": 5,
       "text": "棄置一張奧術能量以召喚。快攻。"
     },
@@ -719,7 +719,7 @@
       "name": "奧術熊",
       "faction": "arcane",
       "type": "summon",
-      "health": 6,
+      "health": 8,
       "attack": 2,
       "text": "棄置兩張奧術能量以召喚。嘲諷。受到敵方傷害會使己方英雄抽一張牌。"
     },
@@ -729,7 +729,7 @@
       "faction": "arcane",
       "type": "summon",
       "health": 6,
-      "attack": 5,
+      "attack": 4,
       "text": "棄置兩張奧術能量以召喚。快攻。攻擊若斬殺敵方，你的下一個召喚物獲得快攻。"
     },
     {
@@ -737,7 +737,7 @@
       "name": "奧術雄鹿",
       "faction": "arcane",
       "type": "summon",
-      "health": 5,
+      "health": 7,
       "attack": 5,
       "text": "棄置兩張奧術能量以召喚。回合結束時，對任意數量的任意單位造成共計（1×本回合棄置的「奧術能量」數量）點傷害。"
     },
@@ -788,7 +788,7 @@
       "name": "奧能劈斬",
       "faction": "arcane",
       "type": "spell",
-      "text": "棄置最多三張奧術能量，對一個單位造成（棄置數量×4）點傷害。"
+      "text": "棄置最多三張奧術能量，對一個單位造成（棄置數量×3）點傷害。"
     },
     {
       "id": "arcane_energy",
@@ -839,7 +839,7 @@
       "name": "瘟疫老鼠",
       "faction": "plague",
       "type": "summon",
-      "health": 2,
+      "health": 4,
       "attack": 3,
       "text": "攻擊後對該玩家施加瘟疫效果。快攻。"
     },
@@ -848,7 +848,7 @@
       "name": "污豬",
       "faction": "plague",
       "type": "summon",
-      "health": 6,
+      "health": 8,
       "attack": 1,
       "text": "若自身擁有瘟疫效果，則將無視所有法術傷害。嘲諷。"
     },
@@ -857,7 +857,7 @@
       "name": "浪貓",
       "faction": "plague",
       "type": "summon",
-      "health": 3,
+      "health": 5,
       "attack": 0,
       "text": "攻擊力依場上總瘟疫層數而增加；若總瘟疫數量高於10，獲得快攻，並停止增加攻擊力。"
     },
@@ -964,7 +964,7 @@
       "name": "竊手",
       "faction": "trickster",
       "type": "summon",
-      "health": 4,
+      "health": 5,
       "attack": 2,
       "text": "放置時，從任何玩家手中偷竊一張牌。"
     },
@@ -973,7 +973,7 @@
       "name": "海盜惡寵",
       "faction": "trickster",
       "type": "summon",
-      "health": 6,
+      "health": 8,
       "attack": 2,
       "text": "嘲諷。偷竊會使其恢復血量至滿血。"
     },
@@ -982,7 +982,7 @@
       "name": "黑石崗哨塔",
       "faction": "trickster",
       "type": "summon",
-      "health": 7,
+      "health": 9,
       "attack": 3,
       "text": "每次偷竊，刷新快攻。"
     },
@@ -991,7 +991,7 @@
       "name": "鴿子",
       "faction": "trickster",
       "type": "summon",
-      "health": 2,
+      "health": 3,
       "attack": 4,
       "text": "可以將牠放入你的盜竊區；若你以牠詐術他人成功，那麼召喚牠並且賦予其快攻。"
     },
@@ -1224,7 +1224,7 @@
       "name": "千變裝置",
       "faction": "dream",
       "type": "device",
-      "text": "每回合使用一次，造成2點傷害。五選三：額外2傷害；額外賦予自己2點護盾；額外獲得每回合使用次數；斬殺則使該陣營單位受到1點傷害；持有則減傷1（包含代價）。同時只能有一個，新的取代舊的。",
+      "text": "每回合使用一次，造成2點傷害。五選三：額外1傷害；額外賦予自己2點護盾；額外獲得每回合使用次數；斬殺則使該陣營單位受到1點傷害；持有則減傷1（包含代價）。",
       "token": true
     },
     {
@@ -1242,7 +1242,7 @@
       "name": "步兵亡魂",
       "faction": "fallen",
       "type": "summon",
-      "health": 4,
+      "health": 5,
       "attack": 3,
       "text": "消耗2點靈能。放置時抽一張牌。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
       "rank": 1
@@ -1262,7 +1262,7 @@
       "name": "盾兵亡魂",
       "faction": "fallen",
       "type": "summon",
-      "health": 8,
+      "health": 10,
       "attack": 1,
       "text": "嘲諷。消耗2點靈能。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
       "rank": 1
@@ -1272,8 +1272,8 @@
       "name": "戰馬亡魂",
       "faction": "fallen",
       "type": "summon",
-      "health": 3,
-      "attack": 3,
+      "health": 4,
+      "attack": 2,
       "text": "消耗2點靈能。若犧牲，使召喚的單位獲得+2/+2。若其擊殺召喚物或對英雄造成傷害，返還1點靈能。",
       "rank": 1
     },
@@ -1282,8 +1282,8 @@
       "name": "百夫長",
       "faction": "fallen",
       "type": "summon",
-      "health": 7,
-      "attack": 5,
+      "health": 9,
+      "attack": 4,
       "text": "犧牲兩個一般亡魂或6點靈能來召喚。每回合可使用一次：使一名友方攻擊（不視為普通攻擊）。",
       "rank": 2
     },
@@ -1292,7 +1292,7 @@
       "name": "無畏鎧騎",
       "faction": "fallen",
       "type": "summon",
-      "health": 3,
+      "health": 5,
       "attack": 6,
       "text": "犧牲兩個一般亡魂或6點靈能來召喚。快攻。攻擊後獲得2點護盾。",
       "rank": 2
@@ -1302,7 +1302,7 @@
       "name": "哨塔戰弩",
       "faction": "fallen",
       "type": "summon",
-      "health": 6,
+      "health": 8,
       "attack": 2,
       "text": "犧牲兩個一般亡魂或6點靈能來召喚。友方單位攻擊時，對被攻擊者發動攻擊。",
       "rank": 2
@@ -1312,7 +1312,7 @@
       "name": "吞噬者",
       "faction": "fallen",
       "type": "summon",
-      "health": 6,
+      "health": 8,
       "attack": 0,
       "text": "犧牲兩個一般亡魂或6點靈能來召喚。置於場上時，對指定的一個召喚物造成6點傷害；若斬殺，繼承其屬性。",
       "rank": 2
@@ -1322,7 +1322,7 @@
       "name": "毀滅者星魂",
       "faction": "fallen",
       "type": "summon",
-      "health": 8,
+      "health": 10,
       "attack": 8,
       "text": "犧牲一個高級亡魂和一個一般亡魂或8點靈能來召喚。快攻。攻擊獲得+1/+1；若斬殺，重置攻擊。",
       "rank": 3
@@ -1332,7 +1332,7 @@
       "name": "亡魂歌姬",
       "faction": "fallen",
       "type": "summon",
-      "health": 11,
+      "health": 13,
       "attack": 2,
       "text": "犧牲一個高級亡魂和一個一般亡魂或8點靈能來召喚。指定一個對象使其陷入魅惑：不可攻擊亡魂歌姬。其回合內所作動作同樣套用魅惑效果。",
       "rank": 3
@@ -1384,14 +1384,14 @@
       "name": "遺落水晶",
       "faction": "fallen",
       "type": "device",
-      "text": "放置於場上，每回合可獲得3點靈能。"
+      "text": "放置於場上，每回合可獲得2點靈能。"
     },
     {
       "id": "silver_spear",
       "name": "不屈銀槍",
       "faction": "fallen",
       "type": "device",
-      "text": "一回合可使用一次，首回合不可使用。造成3點傷害，使該單位顯露破綻。"
+      "text": "一回合可使用一次。造成3點傷害，使該單位顯露破綻。"
     },
     {
       "id": "rally_horn",

@@ -1,5 +1,5 @@
 extends SceneTree
-## 對著不會動的木樁打：每副牌平均第幾個自己的回合能打光 20 點血，以及第一、二、三回合就贏的機率。
+## 對著不會動的木樁打：每副牌平均第幾個自己的回合能打光對手的血量，以及第一、二、三回合就贏的機率。
 ## 用來找「來不及反應」的爆發連招。godot --headless --path game -s tests/burst_test.gd -- [--decks=檔案] [--names=甲,乙] [--games=30] [--width=16]
 const CardDBScript := preload("res://scripts/core/card_db.gd")
 const EngineScript := preload("res://scripts/core/engine.gd")

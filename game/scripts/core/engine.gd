@@ -12,7 +12,7 @@ signal flushed(batch: Array)
 const EffectsScript := preload("res://scripts/core/effects.gd")
 const ScenarioScript := preload("res://scripts/core/scenario.gd")
 
-const MAX_HP := 20
+const MAX_HP := 30
 const MAX_BOARD := 5
 const HAND_LIMIT := 10
 const OPENING_HAND := 4
@@ -22,12 +22,11 @@ const TURN_CAP := 240
 const LATE_ROUND := 15            # 過了第十五輪，每個人回合開始都要流血，而且一輪比一輪多，僵局才會結束（設成 0 就關掉）
 const MAX_ACTIONS_PER_TURN := 150
 const KING_WAKE := 6               # 全場獻祭滿六張，冥王才會動
-const STEAL_DRAWS := 5             # 薩塔每回合最多靠偷竊抽五張
 const SHIELD_CAP := 10             # 護盾再怎麼疊都不超過十點（也不超過自己的血量上限）
 const MULE_SHIELD := 2
 const SWORD_MAX := 5               # 聖劍最多強化到五點傷害、五點護盾
 const GAS_MAX := 3                 # 毒氣裝置一次最多結算三層
-const REFUSE_PAIN := 3             # 拒絕替夢魘承受代價的人損失的血量
+const REFUSE_PAIN := 5             # 拒絕替夢魘承受代價的人損失的血量
 const PLAGUE_CAP := 999            # 避免僵局時層數無限翻倍
 
 const TAUNT := ["clay_spirit_king", "wraith", "light_aegis", "arcane_dog", "arcane_jackal", "arcane_bear", "filth_pig",
@@ -51,14 +50,15 @@ const DREAM_HAND := 5              # 夢境行者：每回合補到五張
 const DREAM_SHIELD := 3            # 回合結束時，每用一張牌得到的護盾
 const DREAM_COST := {"nm_pursuit": 4, "nm_scorned": 5, "nm_shackle": 4, "nm_wall": 7, "nm_witness": 8, "nm_abyss": 7, "nm_fortune": 4}
 const GUIDE_MAX := 15              # 行業指南層數上限
-const SOUL_MAX_HP := 100           # 隕落戰士：從 20 點開始，最多可以補到 100 點
+const SOUL_MAX_HP := 100           # 隕落戰士：和大家一樣從 30 點開始，最多可以補到 100 點
+const SOUL_SHARE := 4             # 每回合最多把現有血量的四分之一換成靈能
 const SOUL_COST := {"onslaught": 6, "armor_plating": 6, "soul_harvest": 6, "shadow_raid": 5, "united_will": 4,
 	"soul_footman": 2, "soul_archer": 2, "soul_shieldman": 2, "soul_warhorse": 2,
 	"centurion": 6, "dread_knight": 6, "watch_ballista": 6, "devourer": 6, "star_ruin": 8, "soul_songstress": 8}
 const OFFERING := {2: [1, 1], 3: [2, 1]}         # 高級、終極亡魂：可以改用犧牲召喚，要犧牲哪些級數
 const SOUL_REFUND := ["soul_footman", "soul_archer", "soul_shieldman", "soul_warhorse"]
 const HORN_COST := 2
-const CRYSTAL_GAIN := 3
+const CRYSTAL_GAIN := 2
 const CHARM_WHOLE_SIDE := false    # 魅惑保護的範圍：false 只有歌姬自己；true 歌姬那一方全部
 const REACTIONS := ["disrupt", "plagiarism"]
 const HEAL_SPELLS := ["heal", "hope", "manna", "absorb"]
@@ -134,7 +134,6 @@ class Player extends RefCounted:
 	var spells_played := 0
 	var arcane_played := 0
 	var ernest_draws := 0
-	var steal_draws := 0
 	var energy_discarded := 0
 	var mule_done := false
 	var bell_used := false
@@ -770,7 +769,7 @@ func gain_soul(p: Player, n: int, why := "") -> void:
 func soul_from_hp(p: Player) -> int:
 	if not hero_is(p, "fallen_warrior") or p.power_used:
 		return 0
-	return maxi(int(p.hero.hp / 3.0), 0)
+	return maxi(int(p.hero.hp / float(SOUL_SHARE)), 0)
 
 
 ## 現在能把多少靈能換回血量
@@ -1005,7 +1004,6 @@ func begin_turn_reset(p: Player) -> void:
 	p.spells_played = 0
 	p.arcane_played = 0
 	p.ernest_draws = 0
-	p.steal_draws = 0
 	p.energy_discarded = 0
 	p.mule_done = false
 	p.bell_used = false
@@ -1174,7 +1172,7 @@ func legal_actions(p: Player) -> Dictionary:
 
 func hero_power_ready(p: Player) -> bool:
 	if hero_is(p, "bell"):
-		return p.turns_taken >= 2 and p.spells_played >= 1 and not p.bell_used
+		return p.spells_played >= 2 and not p.bell_used
 	if hero_is(p, "laike"):
 		return not p.power_used and not p.hand.is_empty()
 	if hero_is(p, "fallen_warrior"):
@@ -1563,8 +1561,7 @@ func steal(p: Player, c: Card, src: String) -> void:
 
 
 func _on_steal(p: Player) -> void:
-	if hero_is(p, "sata") and p.steal_draws < STEAL_DRAWS:
-		p.steal_draws += 1
+	if hero_is(p, "sata"):
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 		note("竊賊薩塔：偷竊成功，抽一張牌")
 		draw(p, 1)
@@ -1699,10 +1696,15 @@ func play_spell(p: Player, c: Card, recast_from = null, cancellable := true) -> 
 				break
 			ctx["second"] = true
 			ctx["targets"] = []
+			ctx["pay_again"] = why == "追獵者貝爾"
 			note("%s：「%s」再觸發一次" % [why, cname(c.id)])
 			var ok2: bool = await fx.choose(ctx)
 			if not ok2:
+				if ctx["pay_again"]:
+					note("沒有再付一次代價，「%s」只觸發了一次" % cname(c.id))
 				break
+			if ctx["pay_again"]:
+				await fx.pay(ctx)
 		emit_ev({"t": "fx", "kind": c.id, "seat": p.seat, "targets": ctx["targets"].duplicate(), "element": str(cdef(c.id).get("element", ""))})
 		await fx.apply(ctx)
 		await check_deaths()
@@ -1738,7 +1740,7 @@ func count_played(p: Player, c: Card) -> void:
 	if str(cdef(c.id).get("faction", "")) != "arcane":
 		return
 	p.arcane_played += 1
-	if hero_is(p, "ernest") and p.arcane_played % 4 == 0 and p.ernest_draws < 3:
+	if hero_is(p, "ernest") and p.arcane_played % 3 == 0 and p.ernest_draws < 3:
 		p.ernest_draws += 1
 		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
 		note("鬥聖歐尼斯特：本回合使用了 %d 張奧術牌，抽一張牌" % p.arcane_played)
@@ -2155,7 +2157,7 @@ func check_cure_quest(sp: Player) -> void:
 		advance_quest(sp, q, 3, "回血效果附加等值護盾")
 
 
-## 增加血量與攻擊力（茁壯、苔樹圖騰）。召喚物提高上限；英雄的血量上限固定 20，只補到上限。
+## 增加血量與攻擊力（茁壯、苔樹圖騰）。召喚物提高上限；英雄的血量上限不變，只補到上限。
 func grow(u: Card, hp: int, atk: int) -> void:
 	if not on_field(u):
 		return

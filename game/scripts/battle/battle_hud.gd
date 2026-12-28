@@ -326,7 +326,7 @@ func update_state(s: Dictionary) -> void:
 		var f: Dictionary = frames[seat]
 		var hp := int(p["hp"])
 		var top := maxi(int(p["max_hp"]), 1)
-		var mx := mini(top, maxi(20, hp))      # 上限 100 的英雄從 20 點開始：以 20 點為滿格，超過就一直是滿的
+		var mx := mini(top, maxi(30, hp))      # 上限 100 的英雄從 30 點開始：以 30 點為滿格，超過就一直是滿的
 		var sh := int(p["shield"])
 		(f["fill"] as Panel).size = Vector2(BAR_W * clampf(float(hp) / mx, 0.0, 1.0), 19)
 		(f["shield"] as Panel).size = Vector2(BAR_W * clampf(float(sh) / mx, 0.0, 1.0), 7)

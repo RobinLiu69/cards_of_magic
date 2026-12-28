@@ -10,7 +10,7 @@ const STORY_PATH := "res://data/story.json"
 ## 不放入牌組的卡（由規則自動提供）
 ## 千變裝置的五種強化
 const MOD_TEXT := {
-	"power": "傷害再 +2",
+	"power": "傷害再 +1",
 	"shield": "使用時自己獲得 2 點護盾",
 	"again": "每回合可以多用一次",
 	"burst": "斬殺時，該陣營所有單位受到 1 點傷害",

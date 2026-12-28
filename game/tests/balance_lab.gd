@@ -51,7 +51,7 @@ func _init() -> void:
 			for g in int(opts["games"]):
 				n += 1
 				if n % int(part[1]) == int(part[0]) - 1:
-					play(db, decks, a, b, int(opts["seed"]) + g)
+					play(db, decks, a, b, int(opts["seed"]) + n)      # 每一局的洗牌都不同，誤差才不會一起偏
 	quit()
 
 

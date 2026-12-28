@@ -1,11 +1,15 @@
 extends RefCounted
 ## 卡牌效果。每張法術可定義：
-##   c_<id>(ctx) -> bool   選擇目標與代價（可取消；ctx.second = 貝爾的第二次觸發，只重選目標）
-##   p_<id>(ctx)           支付代價（只做一次）
+##   c_<id>(ctx) -> bool   選擇目標與代價（可取消；ctx.second = 第二次觸發，只重選目標；貝爾（ctx.pay_again）連代價也要再付）
+##   p_<id>(ctx)           支付代價（只做一次；貝爾的第二次會再付）
 ##   a_<id>(ctx)           結算效果
 ## 裝置：d_c_<id>(ctx) -> bool、d_a_<id>(ctx)
 
-const CLEAVE := 4                  # 奧能劈斬：每張能量的傷害
+const CLEAVE := 3                  # 奧能劈斬：每張能量的傷害
+const DRAIN_MAX := 4               # 靈魂汲取：血量在這個數字以下才能獻祭
+const RAISE_MAX := 16              # 死靈重現：復生的召喚物血量總和
+const JUDGE_MAX := 4               # 審判：血量在這個數字以下就能斬殺
+const ROCK := 4                    # 落石術的傷害
 const ELEM_NAMES := {"fire": "火", "water": "水", "wood": "木", "wind": "風", "earth": "土"}
 
 var E
@@ -137,8 +141,6 @@ func can_use_device(p, d) -> bool:
 			return p.turns_taken >= 2 and not draw_seats(E.other_alive_seats(p.seat)).is_empty()
 		"silent_disciple":
 			return p.turns_taken >= 2 and not E.hand_steal_seats(p.seat).is_empty()
-		"silver_spear":
-			return p.turns_taken >= 2
 		"holy_sword":
 			return not E.all_summons().is_empty()
 		"old_tome":
@@ -203,14 +205,16 @@ func pick_player(ctx: Dictionary, key: String, seats: Array, prompt: String, int
 
 
 func pick_spirit(ctx: Dictionary, element: String) -> bool:
-	if ctx["second"]:
+	var again: bool = ctx.get("pay_again", false)      # 貝爾：第二次也要再棄置一隻
+	if ctx["second"] and not again:
 		return true
 	var cands: Array = E.spirits_for(P(ctx), element)
 	if cands.is_empty():
 		return false
 	var u = cands[0]
-	if cands.size() > 1:
-		u = await E.choose_unit(ctx["seat"], cands, "選擇要棄置的%s精靈" % ELEM_NAMES[element], ctx["cancellable"], "spirit_cost")
+	if cands.size() > 1 or again:
+		u = await E.choose_unit(ctx["seat"], cands, "選擇要棄置的%s精靈%s" % [ELEM_NAMES[element], "（再觸發一次也要付；取消就不再觸發）" if again else ""],
+			ctx["cancellable"] or again, "spirit_cost")
 	if u == null:
 		return false
 	ctx["spirit"] = u
@@ -218,7 +222,7 @@ func pick_spirit(ctx: Dictionary, element: String) -> bool:
 
 
 func pick_hand_cost(ctx: Dictionary, n: int, prompt: String, intent: String) -> bool:
-	if ctx["second"]:
+	if ctx["second"] and not ctx.get("pay_again", false):
 		return true
 	var others: Array = P(ctx).hand.filter(func(x): return x != ctx["card"])
 	if others.size() < n:
@@ -263,7 +267,7 @@ func sheal(ctx: Dictionary, target, base: int) -> int:
 
 
 func soul_drain_targets() -> Array:
-	return E.all_units().filter(func(u): return E.eff_hp(u) <= 2)
+	return E.all_units().filter(func(u): return E.eff_hp(u) <= DRAIN_MAX)
 
 
 func redemption_pool(p) -> Array:
@@ -281,7 +285,7 @@ func judgment_targets() -> Array:
 	return E.all_units().filter(func(u):
 		if u.is_hero:
 			return E.players[u.owner].hand.size() >= 10
-		return E.eff_hp(u) <= 2 or E.eff_atk(u) >= 8)
+		return E.eff_hp(u) <= JUDGE_MAX or E.eff_atk(u) >= 8)
 
 
 func own_unit_targets(ctx: Dictionary) -> void:
@@ -484,7 +488,7 @@ func a_storm(ctx: Dictionary) -> void:
 
 func c_rockfall(ctx: Dictionary) -> bool:
 	var seats: Array = E.alive_seats().filter(func(s): return not E.players[s].board.is_empty())
-	if not await pick_player(ctx, "tp", seats, "落石術：選擇一名英雄（對其所有召喚物各造成 3 點傷害）", "damage_area_summons", preview(ctx, 3, true)):
+	if not await pick_player(ctx, "tp", seats, "落石術：選擇一名英雄（對其所有召喚物各造成 %d 點傷害）" % ROCK, "damage_area_summons", preview(ctx, ROCK, true)):
 		return false
 	for u in E.players[ctx["tp"]].board:
 		add_target(ctx, u.uid)
@@ -493,7 +497,7 @@ func c_rockfall(ctx: Dictionary) -> bool:
 
 func a_rockfall(ctx: Dictionary) -> void:
 	for u in E.players[ctx["tp"]].board.duplicate():
-		sdmg(ctx, u, 3, true)
+		sdmg(ctx, u, ROCK, true)
 
 
 func c_stone_skin(ctx: Dictionary) -> bool:
@@ -583,7 +587,7 @@ func a_shadow_strike(ctx: Dictionary) -> void:
 
 
 func c_soul_drain(ctx: Dictionary) -> bool:
-	return await pick_unit(ctx, "t", soul_drain_targets(), "靈魂汲取：選擇血量 2 以下的單位獻祭", "kill")
+	return await pick_unit(ctx, "t", soul_drain_targets(), "靈魂汲取：選擇血量 %d 以下的單位獻祭" % DRAIN_MAX, "kill")
 
 
 func a_soul_drain(ctx: Dictionary) -> void:
@@ -648,7 +652,7 @@ func p_raise_dead(ctx: Dictionary) -> void:
 
 func a_raise_dead(ctx: Dictionary) -> void:
 	var p = P(ctx)
-	var budget := 10
+	var budget := RAISE_MAX
 	for i in 3:
 		if p.board.size() >= E.MAX_BOARD or not p.alive:
 			break
@@ -726,7 +730,7 @@ func c_judgment(ctx: Dictionary) -> bool:
 		ctx["t"] = null
 		add_target(ctx, me(ctx).uid)
 		return true
-	return await pick_unit(ctx, "t", ts, "審判：斬殺血量≤2、攻擊力≥8 的單位，或手牌 10 張的英雄", "kill")
+	return await pick_unit(ctx, "t", ts, "審判：斬殺血量≤%d、攻擊力≥8 的單位，或手牌 10 張的英雄" % JUDGE_MAX, "kill")
 
 
 func a_judgment(ctx: Dictionary) -> void:
@@ -1501,8 +1505,6 @@ func a_sd_tech(ctx: Dictionary) -> void:
 	var d = E.new_card("morph_device", p.seat)
 	d.token = true
 	d.mods = mods
-	for old in p.devices.filter(func(o): return o.id == "morph_device"):      # 同時只能有一個，新的取代舊的
-		E.remove_device(old)
 	E.place_device(p, d)
 
 
@@ -1522,7 +1524,7 @@ func c_interlude(ctx: Dictionary) -> bool:
 
 
 func morph_damage(d) -> int:
-	return 4 if "power" in d.mods else 2
+	return 3 if "power" in d.mods else 2
 
 
 func d_c_morph_device(ctx: Dictionary) -> bool:

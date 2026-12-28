@@ -256,7 +256,7 @@ func soul_plan(E, p) -> Array:
 		var v := gain - pain
 		if v > best[1]:
 			best = [lack, v]
-	if best[0] > 0 and p.hero.hp >= 16 and danger < 6.0:      # 還很健康：一次換滿，多叫幾個
+	if best[0] > 0 and p.hero.hp >= E.MAX_HP * 0.8 and danger < 6.0:      # 還很健康：一次換滿，多叫幾個
 		best[0] = cap
 	return best
 
@@ -271,7 +271,7 @@ func score_hero_power(E, p) -> float:
 		var back: int = E.soul_to_hp(p)
 		if back > 0 and p.hero.hp + p.hero.shield <= incoming(E, p.seat) + 4.0:
 			return 3.0                            # 該做的都做完了，把剩下的靈能換成命
-		if p.soul >= 12 and p.hero.hp < 20:
+		if p.soul >= 12 and p.hero.hp < E.MAX_HP:
 			return 2.0
 		return -1.0
 	if E.hero_is(p, "laike"):                 # 手上沒什麼能打的才換牌
@@ -419,7 +419,7 @@ func score_spell(E, p, c) -> float:
 					n += -1 if E.allied(s, seat) else 1
 			return 6.0 + n * 6.0
 		"rockfall":
-			return area_player_score(E, seat, 3, false)
+			return area_player_score(E, seat, E.fx.ROCK, false)
 		"stone_skin":
 			return 4.0 + E.units_of(p).size() * 2.0
 		"shadow_strike":
@@ -428,7 +428,7 @@ func score_spell(E, p, c) -> float:
 		"soul_drain":
 			var best := -1.0
 			for u in E.all_units():
-				if E.eff_hp(u) > 2 or immune_to(E, u, "spell"):
+				if E.eff_hp(u) > E.fx.DRAIN_MAX or immune_to(E, u, "spell"):
 					continue
 				if is_enemy(E, u, seat):
 					best = maxf(best, 120.0 if u.is_hero else 30.0 + summon_value(E, u) * 2.0)
@@ -578,23 +578,20 @@ func score_spell(E, p, c) -> float:
 			return 6.0 + incoming(E, seat) - nightmare_fear(E, p, c.id)
 		"nm_fortune":
 			for hc in p.hand:
-				if hc.id in ["sd_flowers", "sd_cake", "sd_kiss"]:
+				if hc.id in ["sd_flowers", "sd_tech", "sd_cake", "sd_kiss"]:
 					return 24.0 - nightmare_fear(E, p, c.id)
 			return -1.0
 		"sd_cake":
-			return 14.0 + (20 - p.hero.hp) * 1.2
+			return 14.0 + (E.MAX_HP - p.hero.hp) * 1.2
 		"sd_kiss":
-			return 12.0 + mini(20 - p.hero.hp, 5) * 2.5
+			return 12.0 + mini(E.MAX_HP - p.hero.hp, 5) * 2.5
 		"sd_flowers":
 			return 38.0
 		"sd_haven":
 			return 18.0 + incoming(E, seat) * 0.8
 		"sd_feast":
 			return 14.0 if E.side_of(p).any(func(q): return q != p and not E.hand_locked(q)) else 1.5      # 隊友能抽四張
-		"sd_tech":                            # 同時只能有一個千變裝置：舊的先用掉再換新的
-			for dv in p.devices:
-				if dv.id == "morph_device":
-					return 6.0 if E.fx.can_use_device(p, dv) else 30.0
+		"sd_tech":
 			return 46.0
 		"sd_sorrow":
 			for hc in p.hand:

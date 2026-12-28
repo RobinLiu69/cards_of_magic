@@ -79,7 +79,7 @@ func _init() -> void:
 			if id == "jackal":
 				ok(int(r["dodged"]) == 3, "豺狼閃過三發飛彈（%d）" % r["dodged"])
 			if id == "ernest":
-				ok(int(r["countered"]) == 2 and int(r["winner"]) == -1 and r["hp"] == [20, 20], "兩次施法都被亂魔打散，不分勝負 %s" % str(r))
+				ok(int(r["countered"]) == 2 and int(r["winner"]) == -1 and r["hp"] == [30, 30], "兩次施法都被亂魔打散，不分勝負 %s" % str(r))
 		print("%-8s 平均 %.1f 回合（最長 %d），玩家方達成 %d/%d" % [id, float(turns) / games, worst, wins, games])
 	var idle: Dictionary = await run_battle("rabbits", 3, Idle.new())
 	ok(int(idle["winner"]) == 1 or idle["reason"] == "cap", "完全不動也會結束 %s" % str(idle))
