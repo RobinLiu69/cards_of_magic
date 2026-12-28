@@ -75,6 +75,18 @@ static func starter(db, faction: String) -> Dictionary:
 	return {"name": str(s.get("name", db.faction_name(faction))), "hero": str(s.get("hero", "")), "cards": cards}
 
 
+## 把牌組裡的任務隨機換成同派系的其中一個（電腦用）；沒帶任務的牌組不變
+static func shuffle_quest(db, deck: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var has := quests_in(db, deck)
+	if has.is_empty():
+		return deck
+	var all: Array = db.cards_of(faction_of(db, deck)).filter(func(cid): return str(db.card(cid).get("type", "")) == "quest")
+	var out := deck.duplicate(true)
+	out["cards"].erase(has[0])
+	out["cards"][all[rng.randi_range(0, all.size() - 1)]] = 1
+	return out
+
+
 ## 隨機產生合法牌組（測試與 AI 用）
 static func random_deck(db, faction: String, rng: RandomNumberGenerator, hero := "") -> Dictionary:
 	var heroes: Array = db.heroes_of(faction)

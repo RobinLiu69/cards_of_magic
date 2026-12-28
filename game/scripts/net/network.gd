@@ -478,13 +478,13 @@ func _welcome_back(id: int, seat: int) -> void:
 	_relay_chat("系統", "%s 重新連上了" % s["name"])
 
 
-## 電腦對手：指定或隨機派系的入門牌組＋隨機英雄
+## 電腦玩家（對手或隊友）：指定或隨機派系的入門牌組＋隨機英雄，聖光的任務也隨機
 static func ai_participant(ai_name: String, faction: String, level: int, rng: RandomNumberGenerator) -> Dictionary:
 	if faction == "" or not (faction in CardDB.faction_ids):
 		faction = CardDB.faction_ids[rng.randi_range(0, CardDB.faction_ids.size() - 1)]
 	var heroes: Array = CardDB.heroes_of(faction)
 	return {"kind": "ai", "name": ai_name, "ai_level": level, "hero": heroes[rng.randi_range(0, heroes.size() - 1)],
-		"deck": DeckRules.expand(DeckRules.starter(CardDB, faction))}
+		"deck": DeckRules.expand(DeckRules.shuffle_quest(CardDB, DeckRules.starter(CardDB, faction), rng))}
 
 
 ## 對戰分出勝負：房間重新開放，玩家可以回來準備下一場

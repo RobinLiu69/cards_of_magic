@@ -4,6 +4,7 @@ extends Node
 
 const HeroPool := preload("res://scripts/core/hero_pool.gd")
 const DeckRules := preload("res://scripts/core/deck_rules.gd")
+const NetScript := preload("res://scripts/net/network.gd")
 const TMP := "user://profile_test.json"
 
 var fails := 0
@@ -20,6 +21,7 @@ func _ready() -> void:
 	_pool_rules()
 	_pool_odds()
 	_economy()
+	_computer_decks()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP))
 	print("PROFILE passed=%d fails=%d" % [passed, fails])
 	get_tree().quit(1 if fails > 0 else 0)
@@ -247,3 +249,26 @@ func _room(f: String) -> int:
 		else:
 			n += k
 	return n + (1 if quest else 0)
+
+
+## 電腦玩家的牌組：入門牌組，聖光的任務每局隨機帶一個
+func _computer_decks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var got := {"evangelism": 0, "cure_plague": 0}
+	for i in 400:
+		var p: Dictionary = NetScript.ai_participant("電腦", "holy", 1, rng)
+		var cards := {}
+		for c in p["deck"]:
+			cards[c] = int(cards.get(c, 0)) + 1
+		var deck := {"hero": p["hero"], "cards": cards}
+		var quests := DeckRules.quests_in(CardDB, deck)
+		if not DeckRules.validate(CardDB, deck).is_empty() or quests.size() != 1:
+			_ok(false, "電腦的聖光牌組合法 %s" % str(cards))
+			return
+		got[quests[0]] += 1
+	_ok(got["evangelism"] > 150 and got["cure_plague"] > 150, "兩個任務各一半左右 %s" % str(got))
+	_ok(int(DeckRules.starter(CardDB, "holy")["cards"].get("cure_plague", 0)) == 1, "入門牌組本身沒有被改到")
+	for f in CardDB.faction_ids:
+		if f != "holy":
+			_ok(NetScript.ai_participant("電腦", f, 1, rng)["deck"] == DeckRules.expand(DeckRules.starter(CardDB, f)), "%s：電腦還是用入門牌組" % f)
