@@ -357,6 +357,7 @@ func dream_tests() -> void:
 	var r1 = give(1, "rabbit", "board")
 	r1.hp = 1
 	var r2 = give(1, "rabbit", "board")
+	r2.hp = 2
 	ctl[0].answers = {"damage": [{"next": r1.uid}, {"next": r2.uid}, {"next": b.hero.uid}]}
 	await play(0, give(0, "nm_pursuit"))
 	ok(b.board.is_empty() and b.hero.hp == 17, "窮追不捨：1、2、3 點連續追擊（剩 %d）" % b.hero.hp)
@@ -1110,6 +1111,9 @@ func balance_tests() -> void:
 	give(1, "rabbit", "board")
 	await E.sacrifice(b.board.back())
 	ok(E.can_attack(king), "滿 5 張就能動")
+	var full = give(0, "rabbit", "board")
+	ok(full.hp == 4 and full in E.fx.soul_drain_targets(), "滿血的兔子（4 血）可以被靈魂汲取獻祭")
+	await E.sacrifice(full)
 	var hp0: int = a.hero.hp
 	await play(0, give(0, "fel_overload"))
 	ok(a.hero.hp == hp0 - 1, "邪能超載：損失 1 點血量")
