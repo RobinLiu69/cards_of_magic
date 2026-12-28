@@ -98,6 +98,7 @@ func _init() -> void:
 	await opening_tests()
 	await combo_tests()
 	await balance_tests()
+	await safety_tests()
 	await recap_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
@@ -1294,3 +1295,85 @@ func recap_tests() -> void:
 	E.damage(E.players[0].hero, E.players[2].hero, 2)
 	E.damage(E.players[0].hero, E.players[3].hero, 2)
 	ok(E.players[0].stats["damage"] == 2, "打到隊友不算")
+
+
+## 半血保險與吹牛的獎勵
+func safety_tests() -> void:
+	fresh(["patty", "patty"])
+	var a = E.players[0]
+	var b = E.players[1]
+	var box := []
+	E.flushed.connect(func(batch): box.append_array(batch))
+	a.hero.hp = 15
+	b.hero.hp = 15
+	E.insure(a)
+	ok(b.safe and not a.safe, "對手有 15 點血就有保險，輪到的人自己沒有")
+	E.add_shield(b.hero, 3)
+	E.damage(a.hero, b.hero, 40)
+	await E.check_deaths()
+	ok(b.alive and b.hero.hp == 1 and b.hero.shield == 0, "一次 40 點：撐住 1 點血（剩 %d）" % b.hero.hp)
+	E.damage(a.hero, b.hero, 5)
+	E.lose_hp(b.hero, 5, "test")
+	E.destroy(b.hero)
+	await E.check_deaths()
+	E.sync()
+	ok(b.alive and b.hero.hp == 1, "同一回合再打、扣血、直接斬殺也不會死")
+	ok(box.filter(func(ev): return ev["t"] == "saved").size() == 1, "一個回合只宣布一次")
+	E.damage(b.hero, a.hero, 40)
+	await E.check_deaths()
+	ok(not a.alive, "自己的回合沒有保險")
+	# 血不夠就沒有保險，護盾不算
+	fresh(["patty", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	b.hero.hp = 14
+	E.add_shield(b.hero, 10)
+	E.insure(a)
+	E.damage(a.hero, b.hero, 24)
+	await E.check_deaths()
+	ok(not b.safe and not b.alive, "14 點血加護盾：照樣會被打死")
+	# 每個回合重新判定：四人時第一個人把你打到 1 點，下一個人就能收掉
+	fresh(["patty", "patty", "patty", "patty"])
+	E.insure(E.players[0])
+	E.damage(E.players[0].hero, E.players[3].hero, 99)
+	E.insure(E.players[2])
+	E.damage(E.players[2].hero, E.players[3].hero, 1)
+	await E.check_deaths()
+	ok(not E.players[3].alive, "輪到下一個人就重新判定")
+	# 審判：十張手牌的英雄
+	fresh(["mule", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	for i in 10:
+		give(1, "fireball")
+	E.insure(a)
+	ctl[0].answers = {"kill": b.hero.uid, "unit": b.hero.uid}
+	await play(0, give(0, "judgment"))
+	ok(b.alive and b.hero.hp == 1, "審判斬殺有保險的英雄：剩 1 點血（剩 %d）" % b.hero.hp)
+	# 投降不受影響
+	E.concede(1)
+	await E.check_deaths()
+	ok(not b.alive, "有保險也可以投降")
+	# 真的回合流程會自己更新
+	fresh(["patty", "patty"])
+	await E.take_turn(0)
+	ok(E.players[1].safe and not E.players[0].safe, "輪到誰，就由其他人有保險")
+	ok(E.snapshot(0)["players"][1]["safe"] and not E.snapshot(0)["players"][0]["safe"], "畫面看得到誰有保險")
+	# 薩丁：每回合第一次騙成功抽一張
+	fresh(["sadin", "patty"])
+	a = E.players[0]
+	b = E.players[1]
+	ctl[0].answers = {"bluff_mode": 1, "claim": "fireball", "damage": b.hero.uid}
+	ctl[1].answers = {"call_bluff": true}
+	await play(0, give(0, "absorb", "stolen"))
+	ok(a.hand.is_empty(), "薩丁：被抓到就不抽牌")
+	ctl[1].answers = {"call_bluff": false}
+	await play(0, give(0, "absorb", "stolen"))
+	ok(a.hand.size() == 1, "薩丁：第一次騙成功抽一張")
+	await play(0, give(0, "absorb", "stolen"))
+	ok(a.hand.size() == 1, "薩丁：同一回合第二次騙成功不抽")
+	E.turn_number += 2
+	await play(0, give(0, "fireball", "stolen"))
+	ok(a.hand.size() == 1, "薩丁：說的是真話，不算騙成功")
+	await play(0, give(0, "absorb", "stolen"))
+	ok(a.hand.size() == 2, "薩丁：新的回合又能抽")

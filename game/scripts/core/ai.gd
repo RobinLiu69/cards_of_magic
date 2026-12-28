@@ -93,6 +93,10 @@ func damage_score(E, seat: int, u, amount: int, kind := "spell") -> float:
 			return -60.0 - amount * 3
 		return -20.0 - summon_value(E, u) * 2
 	if u.is_hero:
+		if E._cannot_die(u):                       # 半血保險：打到剩 1 點就沒有用了
+			total = maxi(total - 1, 0)
+			if total == 0:
+				return 0.5
 		var s: float = 12.0 + mini(amount, total) * 1.5 + (20 - E.eff_hp(u)) * 0.4
 		if total <= amount and not E._cannot_die(u):
 			s += 80.0
@@ -100,6 +104,11 @@ func damage_score(E, seat: int, u, amount: int, kind := "spell") -> float:
 	if total <= amount and not E._cannot_die(u):
 		return 25.0 + summon_value(E, u) * 2.0
 	return 6.0 + mini(amount, total) * 0.8 + summon_value(E, u) * 0.2
+
+
+## 直接斬殺英雄值多少：有半血保險就殺不掉
+func execute_value(E, u, full: float) -> float:
+	return -1.0 if E._cannot_die(u) else full
 
 
 func best_damage(E, seat: int, amount: int, kind := "spell") -> float:
@@ -269,7 +278,7 @@ func score_hero_power(E, p) -> float:
 			return 36.0 + plan[1] * 0.2
 		_tried["soul"] = 0
 		var back: int = E.soul_to_hp(p)
-		if back > 0 and p.hero.hp + p.hero.shield <= incoming(E, p.seat) + 4.0:
+		if back > 0 and p.hero.hp < E.SAFE_HP and p.hero.hp + p.hero.shield <= incoming(E, p.seat) + 4.0:
 			return 3.0                            # 該做的都做完了，把剩下的靈能換成命
 		if p.soul >= 12 and p.hero.hp < E.MAX_HP:
 			return 2.0
@@ -431,7 +440,7 @@ func score_spell(E, p, c) -> float:
 				if E.eff_hp(u) > E.fx.DRAIN_MAX or immune_to(E, u, "spell"):
 					continue
 				if is_enemy(E, u, seat):
-					best = maxf(best, 120.0 if u.is_hero else 30.0 + summon_value(E, u) * 2.0)
+					best = maxf(best, execute_value(E, u, 120.0) if u.is_hero else 30.0 + summon_value(E, u) * 2.0)
 				elif not u.is_hero and u.owner == seat:
 					best = maxf(best, 6.0)
 			return best
@@ -461,7 +470,7 @@ func score_spell(E, p, c) -> float:
 			var jb := -1.0
 			for u in ts:
 				if is_enemy(E, u, seat):
-					jb = maxf(jb, 35.0 + summon_value(E, u) * 2.0 if not u.is_hero else 150.0)
+					jb = maxf(jb, 35.0 + summon_value(E, u) * 2.0 if not u.is_hero else execute_value(E, u, 150.0))
 			return jb
 		"hope":
 			return 8.0 + heal_need(E, seat, 2) * 3.0
@@ -550,7 +559,7 @@ func score_spell(E, p, c) -> float:
 			for u in E.all_units():
 				if is_enemy(E, u, seat) and not u.is_hero:
 					threat += E.eff_atk(u)
-			if threat >= p.hero.hp + p.hero.shield - 2:          # 下一輪可能會被打死：躲一回合
+			if p.hero.hp < E.SAFE_HP and threat >= p.hero.hp + p.hero.shield - 2:          # 下一輪可能會被打死：躲一回合
 				return 70.0
 			return 26.0 if p.board.is_empty() and p.hand.size() <= 3 else 0.6
 		"empty_handed":
@@ -786,7 +795,7 @@ func unit_score(E, seat: int, u, intent: String, amount: int, req: Dictionary) -
 		"kill":
 			if own:
 				return -100.0 if u.is_hero else -10.0 - summon_value(E, u)
-			return 200.0 if u.is_hero else 10.0 + summon_value(E, u)
+			return execute_value(E, u, 200.0) if u.is_hero else 10.0 + summon_value(E, u)
 		"spirit_cost", "sacrifice_own":
 			return -summon_value(E, u)
 		"soul_offer":
@@ -906,9 +915,10 @@ func choose_option(E, seat: int, req: Dictionary) -> int:
 			var own_v := score_card(E, p, c)
 			if c.id == "pigeon":
 				own_v -= 25.0
-			if float(b[1]) > own_v + 8.0 and rng.randf() < 0.75:
+			var prize: bool = E.hero_is(p, "sadin") and p.bluff_turn != E.turn_number      # 這回合還能靠騙成功抽一張
+			if float(b[1]) > own_v + (3.0 if prize else 8.0) and rng.randf() < 0.75:
 				return 1
-			return 1 if rng.randf() < 0.12 else 0
+			return 1 if rng.randf() < (0.25 if prize else 0.12) else 0
 		"soul_pay":
 			var cc = E.probe_card(str(req["card"]), seat)
 			var by_soul: float = int(E.SOUL_COST[cc.id]) * 1.5

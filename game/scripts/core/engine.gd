@@ -22,6 +22,7 @@ const TURN_CAP := 240
 const LATE_ROUND := 15            # 過了第十五輪，每個人回合開始都要流血，而且一輪比一輪多，僵局才會結束（設成 0 就關掉）
 const MAX_ACTIONS_PER_TURN := 150
 const KING_WAKE := 6               # 全場獻祭滿六張，冥王才會動
+const SAFE_HP := 15              # 半血保險：對手的回合開始時還有這麼多血，這個回合就不會死，最多被打到剩 1 點
 const SHIELD_CAP := 10             # 護盾再怎麼疊都不超過十點（也不超過自己的血量上限）
 const MULE_SHIELD := 2
 const SWORD_MAX := 5               # 聖劍最多強化到五點傷害、五點護盾
@@ -153,6 +154,9 @@ class Player extends RefCounted:
 	## 本局戰績（結算畫面用）：damage 只算打在敵方身上的；best 是傷害最高的一回合
 	var stats := {"damage": 0, "best": 0, "best_round": 0, "kills": 0, "summoned": 0, "spells": 0, "healed": 0,
 		"stolen": 0, "plague": 0, "bluffs": 0, "caught": 0}
+	var safe := false              # 半血保險：這個回合（別人的）不會死
+	var saved := 0                 # 這個回合保險派上用場了嗎：0 沒有、1 剛剛救了一命還沒宣布、2 宣布過了
+	var bluff_turn := -1           # 薩丁上次靠吹牛抽牌是第幾回合
 	var hit_turn := -1             # 正在累計哪一個回合的傷害
 	var hit_sum := 0
 
@@ -938,6 +942,7 @@ func take_turn(seat: int) -> void:
 	if seat == first_seat or round_number == 0:
 		round_number += 1
 	p.turns_taken += 1
+	insure(p)
 	if p.down:
 		p.down = false
 		p.hero.hp = clampi(p.witness_hp, 1, p.hero.max_hp)
@@ -954,6 +959,13 @@ func take_turn(seat: int) -> void:
 	_free_dream(p)
 	sync()
 	await resume_turn(seat)
+
+
+## 半血保險：輪到 p 的時候，血還夠多的其他人這個回合不會死（自己的回合沒有保險，護盾不算血）
+func insure(p: Player) -> void:
+	for q in players:
+		q.safe = q != p and q.alive and q.hero.hp >= SAFE_HP
+		q.saved = 0
 
 
 ## 自由行動到回合結束（平衡測試也從這裡接手打到一半的回合）
@@ -1521,6 +1533,11 @@ func play_bluff(p: Player, c: Card) -> void:
 	p.stats["bluffs"] += 1
 	emit_ev({"t": "bluff_reveal", "seat": p.seat, "claim": claim, "real": c.id})
 	note("揭曉：那張「%s」其實是「%s」" % [cname(claim), cname(c.id)])
+	if hero_is(p, "sadin") and p.bluff_turn != turn_number and p.alive and not game_over:
+		p.bluff_turn = turn_number
+		emit_ev({"t": "hero_power", "seat": p.seat, "hero": p.hero_id})
+		note("魔術師薩丁：騙過了所有人，抽一張牌")
+		draw(p, 1)
 	if c.id == "pigeon" and p.alive and not game_over and p.board.size() < MAX_BOARD:
 		note("鴿子騙過了所有人，飛上場並獲得快攻")
 		await summon_card(p, c)
@@ -2055,6 +2072,7 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 	emit_ev({"t": "damage", "dst": target.uid, "amount": amount, "absorbed": absorbed,
 		"src": src.uid if src != null else -1, "kind": kind,
 		"hp": eff_hp(target), "shield": target.shield})
+	tell_saved(target)
 	if src != null:
 		var sp: Player = players[src.owner]
 		if not allied(sp.seat, target.owner):
@@ -2078,15 +2096,26 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 
 
 func _cannot_die(u: Card) -> bool:
-	return has_temp(u, "undying") or has_temp(u, "chained")
+	return has_temp(u, "undying") or has_temp(u, "chained") or (u.is_hero and players[u.owner].safe)
 
 
 ## 不會死的單位撐在 1 點血；祐獸被打到這個地步就擋不住人了
 func cling(u: Card) -> void:
 	u.hp += 1 - eff_hp(u)
+	if u.is_hero and players[u.owner].safe and players[u.owner].saved == 0 and not has_temp(u, "chained"):
+		players[u.owner].saved = 1
 	if u.id == "guardian_beast" and not u.is_hero and not has_temp(u, "no_taunt"):
 		add_temp(u, "no_taunt", u.owner)
 		note("祐獸只剩一口氣，暫時沒有嘲諷")
+
+
+## 半血保險救了一命：等扣血的數字跳完再宣布，一個回合只宣布一次
+func tell_saved(u: Card) -> void:
+	var p: Player = players[u.owner]
+	if u.is_hero and p.saved == 1:
+		p.saved = 2
+		emit_ev({"t": "saved", "seat": p.seat})
+		note("半血保險：%s 撐住了最後 1 點血量" % p.name)
 
 
 func lose_hp(u: Card, n: int, reason := "") -> void:
@@ -2099,6 +2128,7 @@ func lose_hp(u: Card, n: int, reason := "") -> void:
 	if _cannot_die(u) and eff_hp(u) < 1:
 		cling(u)
 	emit_ev({"t": "lose_hp", "dst": u.uid, "amount": n, "reason": reason, "hp": eff_hp(u)})
+	tell_saved(u)
 
 
 ## 記戰績：對敵方造成的傷害，以及傷害最高的一回合
@@ -2472,7 +2502,10 @@ func destroy(u: Card) -> void:
 		return
 	if u.is_hero:
 		u.hp = mini(u.hp, 0)
+		if _cannot_die(u):
+			cling(u)
 		emit_ev({"t": "lose_hp", "dst": u.uid, "amount": 0, "reason": "destroy", "hp": u.hp})
+		tell_saved(u)
 	else:
 		u.doomed = true
 
@@ -2737,7 +2770,7 @@ func snapshot(viewer: int) -> Dictionary:
 			"robbery": p.robbery, "gift": p.gift, "mirror": p.mirror, "ward": has_temp(p.hero, "ward"),
 			"chained": has_temp(p.hero, "chained"), "silenced": has_temp(p.hero, "silenced"),
 			"dream_last": p.dream_last, "double_night": p.double_night, "double_sweet": p.double_sweet,
-			"soul": p.soul, "plated": not p.plates.is_empty(), "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
+			"soul": p.soul, "plated": not p.plates.is_empty(), "safe": p.safe and p.alive, "exposed": has_temp(p.hero, "exposed"), "charmed": charmed(p.hero),
 			"temp_shield": p.temp_shield, "cards_played": p.cards_played,
 			"stats": p.stats.duplicate(),
 		}

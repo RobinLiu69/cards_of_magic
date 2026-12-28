@@ -10,6 +10,7 @@ const REVEAL_SCALE := 0.95      # 左上角展示的牌
 const REVEAL_TOP := 92.0
 const STOLEN_SCALE := 0.50
 const BAR_W := 196.0
+const SAFE_HP: int = preload("res://scripts/core/engine.gd").SAFE_HP
 const RPS_LABELS := ["石頭", "布", "剪刀"]
 
 var view
@@ -222,6 +223,11 @@ func _build_frames() -> void:
 		fill.add_theme_stylebox_override("panel", UiTheme.box(Color("a92a26"), Color("6a1218"), 1, 2))
 		fill.size = Vector2(BAR_W, 19)
 		bar_bg.add_child(fill)
+		var notch := ColorRect.new()                        # 半血保險的界線
+		notch.color = Color(UiTheme.CREAM, 0.9)
+		notch.position = Vector2(BAR_W * 0.5 - 1, 1)
+		notch.size = Vector2(2, 17)
+		bar_bg.add_child(notch)
 		var shield_fill := Panel.new()
 		shield_fill.add_theme_stylebox_override("panel", UiTheme.box(Color("3f8ad0"), Color("173c70"), 1, 1))
 		shield_fill.size = Vector2(0, 7)
@@ -260,7 +266,7 @@ func _build_frames() -> void:
 		panel.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				view.ui_frame_clicked(seat))
-		frames[seat] = {"panel": panel, "tab": tab, "fill": fill, "shield": shield_fill, "hp": hp_text,
+		frames[seat] = {"panel": panel, "tab": tab, "fill": fill, "notch": notch, "shield": shield_fill, "hp": hp_text,
 			"stats": stats, "extra": extra, "color": color, "pname": pname, "mark": mark}
 
 
@@ -329,6 +335,7 @@ func update_state(s: Dictionary) -> void:
 		var mx := mini(top, maxi(30, hp))      # 上限 100 的英雄從 30 點開始：以 30 點為滿格，超過就一直是滿的
 		var sh := int(p["shield"])
 		(f["fill"] as Panel).size = Vector2(BAR_W * clampf(float(hp) / mx, 0.0, 1.0), 19)
+		(f["notch"] as ColorRect).position.x = BAR_W * float(SAFE_HP) / mx - 1
 		(f["shield"] as Panel).size = Vector2(BAR_W * clampf(float(sh) / mx, 0.0, 1.0), 7)
 		(f["shield"] as Panel).visible = sh > 0
 		(f["fill"] as Panel).visible = hp > 0
@@ -381,6 +388,8 @@ func update_state(s: Dictionary) -> void:
 ## 詐術術師與夢境行者留在身上的效果
 static func status_tokens(p: Dictionary) -> Array:
 	var out := []
+	if p.get("safe", false):
+		out.append("半血保險")
 	if p.get("chained", false):
 		out.append("鎖鏈")
 	if p.get("silenced", false):
