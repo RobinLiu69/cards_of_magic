@@ -41,6 +41,7 @@ var _old_link = null
 
 
 func _ready() -> void:
+	Profile.save_path = "user://net_test.json"                 # 不碰玩家自己的存檔
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			opts[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)

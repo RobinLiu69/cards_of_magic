@@ -127,6 +127,7 @@ godot --path game
 | `docs/balance.md` | 平衡調整：每派的玩法與連招、改了什麼、原因與前後數據 |
 | `docs/cards.md` | 卡牌總表，由腳本產生 |
 | `docs/art_direction.md` | 畫風、色彩與素材重製方法 |
+| `docs/networking.md` | 連線的做法、訊息格式、安全規則與測試，給之後改程式的人（或 Claude）看 |
 | `scripts/build_docs.py` | 檢查卡牌資料並重新產生總表 |
 | `scripts/build_models.py`、`scripts/modelkit/` | 產生 3D 模型 |
 | `scripts/build_textures.py`、`scripts/ui_textures.py` | 產生貼圖、介面與卡框 |
