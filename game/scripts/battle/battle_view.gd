@@ -1136,7 +1136,18 @@ func _ev_game_over(ev: Dictionary) -> void:
 	if callbacks.has("rematch") and (callbacks["rematch"] as Callable).is_valid():
 		buttons.append(["再來一局", callbacks["rematch"]])
 	buttons.append([str(callbacks.get("leave_text", "返回主選單")), func(): ui_leave()])
-	hud.show_game_over(title, sub, UiTheme.HEAD if won else UiTheme.DANGER, buttons)
+	hud.show_game_over(title, sub, UiTheme.HEAD if won else UiTheme.DANGER, buttons, recap_rows(ev, winners))
+
+
+## 結算畫面的戰績：一人一列，同隊排在一起（主機是舊版時沒有資料，就不顯示）
+func recap_rows(ev: Dictionary, winners: Array) -> Array:
+	var rows := []
+	var stats: Array = ev.get("stats", [])
+	for seat in stats.size():
+		rows.append({"seat": seat, "team": team_of(seat), "name": player_name(seat), "hero": CardDB.hero_name(_hero_of(seat)),
+			"won": seat in winners, "me": seat == local_seat, "stats": stats[seat]})
+	rows.sort_custom(func(a, b): return [a["team"], a["seat"]] < [b["team"], b["seat"]])
+	return rows
 
 
 # ---------------------------------------------------------------- 詐術與夢境

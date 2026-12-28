@@ -1421,7 +1421,7 @@ func floating_text(pos: Vector3, text: String, color: Color, size := 72, rise :=
 	l.render_priority = 125              # 跳出來的傷害數字蓋過所有單位的數字
 	l.outline_render_priority = 124
 	root.add_child(l)
-	pos = _keep_on_screen(pos, l.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * l.pixel_size * 0.5 + 0.1)
+	pos = _keep_on_screen(pos, l.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size) * l.pixel_size * 0.5 + Vector2(0.1, 0.0), rise)
 	l.global_position = pos
 	l.scale = Vector3.ONE * 0.4
 	var tw := tween().set_parallel(true)
@@ -1432,8 +1432,8 @@ func floating_text(pos: Vector3, text: String, color: Color, size := 72, rise :=
 	tw.chain().tween_callback(l.queue_free)
 
 
-## 自己的英雄站在畫面左緣，長一點的字會被切掉：把它沿著鏡頭的水平方向推回畫面裡
-func _keep_on_screen(pos: Vector3, half: float) -> Vector3:
+## 自己的英雄站在畫面左緣、對面的英雄站在上緣，字會被切掉：把它推回畫面裡（half 是字的一半大小，rise 是字會往上飄多高）
+func _keep_on_screen(pos: Vector3, half: Vector2, rise: float) -> Vector3:
 	var cam := root.get_viewport().get_camera_3d()
 	if cam == null or cam.is_position_behind(pos):
 		return pos
@@ -1443,5 +1443,10 @@ func _keep_on_screen(pos: Vector3, half: float) -> Vector3:
 	if per < 1.0:
 		return pos
 	var w := root.get_viewport().get_visible_rect().size.x
-	var lack := maxf(half * per + 8.0 - x, 0.0) - maxf(x + half * per + 8.0 - w, 0.0)
-	return pos + right * lack / per
+	var lack := maxf(half.x * per + 8.0 - x, 0.0) - maxf(x + half.x * per + 8.0 - w, 0.0)
+	pos += right * lack / per
+	var top := cam.unproject_position(pos + Vector3(0, rise, 0)).y          # 飄到最高的時候
+	var tall := cam.unproject_position(pos).y - top
+	if rise > 0.0 and tall > 1.0:
+		pos.y -= maxf(half.y * per + 8.0 - top, 0.0) * rise / tall
+	return pos

@@ -150,7 +150,11 @@ class Player extends RefCounted:
 	var dora_turns := 0
 	var end_turn_flag := false
 	var reshuffled_turn := -1      # 上次把棄牌區洗回牌庫是第幾回合：每回合最多一次，抽牌法術才不會無限循環
-	var stats := {"damage": 0, "healed": 0, "summoned": 0, "spells": 0, "kills": 0, "stolen": 0}
+	## 本局戰績（結算畫面用）：damage 只算打在敵方身上的；best 是傷害最高的一回合
+	var stats := {"damage": 0, "best": 0, "best_round": 0, "kills": 0, "summoned": 0, "spells": 0, "healed": 0,
+		"stolen": 0, "plague": 0, "bluffs": 0, "caught": 0}
+	var hit_turn := -1             # 正在累計哪一個回合的傷害
+	var hit_sum := 0
 
 
 var db
@@ -1137,7 +1141,8 @@ func _finish(team: int, reason: String) -> void:
 				winner = p.seat
 	if winner >= 0 and reason != "story":
 		note("%s 獲勝！" % "、".join(winners.map(func(s): return players[s].name)))
-	emit_ev({"t": "game_over", "winner": winner, "winners": winners.duplicate(), "reason": reason})
+	emit_ev({"t": "game_over", "winner": winner, "winners": winners.duplicate(), "reason": reason,
+		"stats": players.map(func(p): return p.stats.duplicate())})
 
 
 # ---------------------------------------------------------------- 合法動作
@@ -1490,6 +1495,7 @@ func play_bluff(p: Player, c: Card) -> void:
 	if by >= 0:
 		emit_ev({"t": "bluff_called", "seat": p.seat, "by": by, "claim": claim, "real": c.id, "caught": not truth})
 		if not truth:
+			players[by].stats["caught"] += 1
 			note("%s 抓到了！那其實是「%s」" % [players[by].name, cname(c.id)])
 			p.acted = true
 			p.cards_played += 1
@@ -1512,6 +1518,7 @@ func play_bluff(p: Player, c: Card) -> void:
 	p.cards_played -= 1
 	await play_open(p, fake, false)
 	p.acted = true
+	p.stats["bluffs"] += 1
 	emit_ev({"t": "bluff_reveal", "seat": p.seat, "claim": claim, "real": c.id})
 	note("揭曉：那張「%s」其實是「%s」" % [cname(claim), cname(c.id)])
 	if c.id == "pigeon" and p.alive and not game_over and p.board.size() < MAX_BOARD:
@@ -2050,7 +2057,8 @@ func damage(src, target: Card, amount: int, kind := "effect", area := false, tag
 		"hp": eff_hp(target), "shield": target.shield})
 	if src != null:
 		var sp: Player = players[src.owner]
-		sp.stats["damage"] += amount
+		if not allied(sp.seat, target.owner):
+			tally_hit(sp, amount)
 		if hero_is(sp, "mule") and current == sp.seat and not sp.mule_done and sp.alive:
 			sp.mule_done = true
 			emit_ev({"t": "hero_power", "seat": sp.seat, "hero": sp.hero_id})
@@ -2091,6 +2099,16 @@ func lose_hp(u: Card, n: int, reason := "") -> void:
 	if _cannot_die(u) and eff_hp(u) < 1:
 		cling(u)
 	emit_ev({"t": "lose_hp", "dst": u.uid, "amount": n, "reason": reason, "hp": eff_hp(u)})
+
+
+## 記戰績：對敵方造成的傷害，以及傷害最高的一回合
+func tally_hit(p: Player, amount: int) -> void:
+	p.stats["damage"] += amount
+	p.hit_sum = amount + (p.hit_sum if p.hit_turn == turn_number else 0)
+	p.hit_turn = turn_number
+	if p.hit_sum > int(p.stats["best"]):
+		p.stats["best"] = p.hit_sum
+		p.stats["best_round"] = round_number
 
 
 ## 回傳實際恢復量；override：卡牌明寫的恢復（無視瘟疫的禁止回血）
@@ -2187,6 +2205,8 @@ func add_plague(p: Player, n: int, src_seat := -1) -> void:
 	if n <= 0 or not p.alive:
 		return
 	p.plague += n
+	if src_seat >= 0 and not allied(src_seat, p.seat):
+		players[src_seat].stats["plague"] += n
 	emit_ev({"t": "plague", "seat": p.seat, "delta": n, "total": p.plague, "src": src_seat})
 
 

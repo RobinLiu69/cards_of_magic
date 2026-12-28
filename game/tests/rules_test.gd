@@ -98,6 +98,7 @@ func _init() -> void:
 	await opening_tests()
 	await combo_tests()
 	await balance_tests()
+	await recap_tests()
 	print("RULES passed=%d failed=%d" % [passed, fails])
 	quit(0 if fails == 0 else 1)
 
@@ -1253,3 +1254,43 @@ func combo_tests() -> void:
 		await E.perform(a, {"type": "device", "uid": md.uid})
 		await E.perform(a, {"type": "device", "uid": md.uid})
 	ok(20 - b.hero.hp == 12, "兩個千變裝置一回合 12 點（%d）" % (20 - b.hero.hp))
+
+
+## 結算畫面的戰績
+func recap_tests() -> void:
+	fresh(["patty", "sadin"])
+	var a = E.players[0]
+	var b = E.players[1]
+	ctl[0].answers = {"damage": b.hero.uid}
+	await play(0, give(0, "fireball"))
+	await play(0, give(0, "fireball"))
+	ok(a.stats["damage"] == 8 and a.stats["best"] == 8 and a.stats["best_round"] == 2 and a.stats["spells"] == 2, "同一回合的傷害加在一起 %s" % str(a.stats))
+	E.damage(a.hero, a.hero, 3)
+	ok(a.stats["damage"] == 8, "打到自己不算")
+	E.turn_number += 2
+	E.round_number += 1
+	await play(0, give(0, "fireball"))
+	ok(a.stats["damage"] == 12 and a.stats["best"] == 8 and a.stats["best_round"] == 2, "新的回合重新累計，最強的那回合不變")
+	E.add_plague(b, 3, 0)
+	E.add_plague(a, 2, 0)
+	ok(a.stats["plague"] == 3, "只算散播給敵方的瘟疫")
+	# 吹牛：騙成功、被識破
+	E.current = 1
+	ctl[1].answers = {"bluff_mode": 1, "claim": "fireball", "damage": a.hero.uid}
+	ctl[0].answers = {"call_bluff": false}
+	await play(1, give(1, "absorb", "stolen"))
+	ctl[0].answers = {"call_bluff": true}
+	await play(1, give(1, "absorb", "stolen"))
+	ok(b.stats["bluffs"] == 1 and b.stats["caught"] == 0 and a.stats["caught"] == 1, "騙成功一次、被識破一次")
+	# 結束時每個人的戰績都跟著送出去
+	var box := []
+	E.flushed.connect(func(batch): box.append_array(batch))
+	E.eliminate(b)
+	E.sync()
+	var over: Array = box.filter(func(ev): return ev["t"] == "game_over")
+	ok(over.size() == 1 and over[0]["stats"].size() == 2 and over[0]["stats"][0]["damage"] == 12, "結束事件帶著兩個人的戰績")
+	# 2v2：打到隊友不算
+	fresh(["patty", "sadin", "sadin", "patty"])
+	E.damage(E.players[0].hero, E.players[2].hero, 2)
+	E.damage(E.players[0].hero, E.players[3].hero, 2)
+	ok(E.players[0].stats["damage"] == 2, "打到隊友不算")
