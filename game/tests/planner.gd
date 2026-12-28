@@ -64,7 +64,7 @@ static func copy(E, rng_seed: int):
 	C.db = E.db
 	C.fx = EffectsScript.new(C)
 	C._muted = true
-	for k in ["next_uid", "current", "first_seat", "turn_number", "round_number", "direction", "game_over", "winner", "turn_jump", "req_counter", "duo"]:
+	for k in ["next_uid", "current", "first_seat", "last_seat", "turn_number", "round_number", "direction", "game_over", "winner", "turn_jump", "req_counter", "duo"]:
 		C.set(k, E.get(k))
 	C.rng.seed = rng_seed
 	var m := {}

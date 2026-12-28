@@ -128,6 +128,7 @@ func _packs() -> void:
 	await _wait(1.0)
 	_ok(nodes.all(func(n): return not is_instance_valid(n)), "五張卡都飛進大課本")
 	_ok(s.buy_btn.is_visible_in_tree() and s.card_nodes.is_empty(), "回到選課本")
+	await _fast(s)
 	# 沒錢
 	Profile.data["gold"] = 50
 	s._refresh()
@@ -141,6 +142,29 @@ func _packs() -> void:
 	main.show_screen("menu")
 	await _wait(3.0)
 	_ok(int(Profile.data["stats"]["packs"]) == packs + 1 and main.screen_name == "menu", "中途離開不會出錯")
+
+
+## 連續抽：按鈕一出現就馬上再開一包，不能搶在卡翻完之前
+func _fast(s) -> void:
+	Profile.data["gold"] = 99999
+	for way in 6:
+		s.play_pack(["fire_spirit", "water_spirit", "wood_spirit", "wind_spirit", "earth_spirit"].map(func(c): return {"id": c, "rarity": "common" if way < 3 else "rare", "new": false, "dust": 0}))
+		s.stage.skip()
+		await _until(func(): return not s.opening, 6.0, "連續抽：五張卡排好")
+		if way % 2 == 0:
+			s.flip_all()
+		else:
+			for i in 5:                                    # 自己一張一張很快地點
+				s.flip(4 - i)
+		await _until(func(): return s.again_btn.is_visible_in_tree(), 4.0, "連續抽：可以再開一包")
+		_ok(s.card_nodes.all(func(c): return not c["node"].face_down), "五張都翻到正面，才能再開一包")
+		s._buy()
+		_ok(s.opening and s.card_nodes.is_empty(), "馬上再開一包")
+		await _wait(0.8)                                   # 舊的卡還在收、還在翻的時候不能出錯
+		s.stage.skip()
+		await _until(func(): return not s.opening, 6.0, "連續抽：下一包排好")
+		s._to_home()
+		await _wait(0.7)
 
 
 # ---------------------------------------------------------------- 角色召喚

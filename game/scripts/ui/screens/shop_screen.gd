@@ -19,7 +19,7 @@ var flip_btn: Button
 var again_btn: Button
 var done_btn: Button
 var results: Array = []
-var card_nodes: Array = []           # [{node, data, open, aura, tag}]
+var card_nodes: Array = []           # [{node, data, open, busy, aura}]，busy = 正在翻面
 var opening := false                 # 從按下購買到五張卡排好
 var showing := -1                    # 正在單獨登場的那一張
 var queue: Array = []                # 「全部翻開」時，等著登場的史詩與傳說
@@ -108,16 +108,21 @@ func _refresh() -> void:
 	again_btn.disabled = opening or poor
 	var all: Array = CardDB.card_ids.filter(func(c): return CardDB.is_deckable(c))
 	kinds_label.text = "八個派系的卡都在裡面　已收集 %d／%d 種" % [all.filter(func(c): return Profile.owned(c) > 0).size(), all.size()]
-	var all_open: bool = card_nodes.all(func(c): return c["open"])
+	var all_open := _all_open()
 	flip_btn.visible = not all_open
 	again_btn.visible = all_open
 	done_btn.visible = all_open
 
 
+## 每一張都翻完了：還在翻的不算，不然會搶在動畫結束之前把卡收走
+func _all_open() -> bool:
+	return card_nodes.all(func(c): return c["open"] and not c["busy"])
+
+
 # ---------------------------------------------------------------- 拆書
 
 func _buy() -> void:
-	if opening or stage.playing or showing >= 0 or (not card_nodes.is_empty() and not card_nodes.all(func(c): return c["open"])):
+	if opening or stage.playing or showing >= 0 or not _all_open():
 		return
 	var got: Array = Profile.open_pack()
 	if got.is_empty():
@@ -287,7 +292,7 @@ func _make_card(i: int) -> void:
 	cv.set_face_down(true)
 	cv.pivot_offset = cv.custom_minimum_size * 0.5
 	table.add_child(cv)
-	var entry := {"node": cv, "data": r, "open": false, "aura": null}
+	var entry := {"node": cv, "data": r, "open": false, "busy": false, "aura": null}
 	if str(r["rarity"]) != "common":                      # 還沒翻開就看得到光的顏色
 		entry["aura"] = _aura(str(r["rarity"]), cv.size, 0.0, i * 0.37)
 		cv.add_child(entry["aura"])
@@ -334,6 +339,7 @@ func flip(i: int) -> void:
 func _turn(i: int, delay := 0.0) -> void:
 	var entry: Dictionary = card_nodes[i]
 	entry["open"] = true
+	entry["busy"] = true
 	var cv: Control = entry["node"]
 	var rarity := str(entry["data"]["rarity"])
 	var tw := cv.create_tween()
@@ -346,7 +352,7 @@ func _turn(i: int, delay := 0.0) -> void:
 	tw.tween_method(func(k: float):                      # 拿起來、轉過去、放回桌上
 		if k >= 0.5 and not half["done"]:
 			half["done"] = true
-			_face_up(i)
+			_face_up(entry)
 			_spark(cv.position + cv.size * 0.5, rarity, 1.0)
 			if rarity == "rare":
 				Sfx.play("reveal_rare", -4.0, 1.15)
@@ -358,11 +364,15 @@ func _turn(i: int, delay := 0.0) -> void:
 		cv.rotation = lerpf(tilt, 0.0, minf(k * 2.0, 1.0))
 		var dim := 1.0 - 0.45 * up * (1.0 if k < 0.5 else -0.5)      # 背面轉暗，正面迎著光
 		cv.modulate = Color(dim, dim, dim), 0.0, 1.0, 0.40 if rarity == "common" else 0.52).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_callback(func(): cv.modulate = Color.WHITE)
+	tw.tween_callback(func():
+		cv.modulate = Color.WHITE
+		entry["busy"] = false
+		if _all_open():
+			_refresh())
 
 
-func _face_up(i: int) -> void:
-	var entry: Dictionary = card_nodes[i]
+## 傳進來的是卡本身，不是第幾張：動畫播到這裡時，桌上可能已經換一包了
+func _face_up(entry: Dictionary) -> void:
 	var cv: Control = entry["node"]
 	entry["open"] = true
 	cv.set_face_down(false)
@@ -372,7 +382,7 @@ func _face_up(i: int) -> void:
 	_power(entry, {"common": 0.0, "rare": 0.65, "epic": 0.75, "legendary": 0.9}[entry["data"]["rarity"]])
 	slip(cv, CardDB.RARITY_NAMES[str(entry["data"]["rarity"])], str(entry["data"]["rarity"]), 18, Vector2(cv.size.x * 0.5, cv.size.y + 14), _note(entry["data"]))
 	refresh_money()
-	if card_nodes.all(func(c): return c["open"]):
+	if _all_open():
 		_refresh()
 
 
@@ -477,7 +487,7 @@ func _card_plate() -> void:
 func _end_show() -> void:
 	clear_plate()
 	_back_to_row()
-	_face_up(showing)
+	_face_up(card_nodes[showing])
 	showing = -1
 	if not queue.is_empty():
 		_show_card(queue.pop_front())
@@ -505,6 +515,6 @@ func _back_to_row() -> void:
 
 func _skip_queue() -> void:
 	for i in queue:
-		_face_up(i)
+		_face_up(card_nodes[i])
 	queue.clear()
 	_end_show()
